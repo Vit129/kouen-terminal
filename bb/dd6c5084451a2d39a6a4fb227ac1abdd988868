@@ -1,0 +1,27 @@
+Apps/Kouen/Sources/KouenApp/Services/FileExplorer/FileTreeWatcher.swift
+  s_7ac2221b411511::t_5fb50760e00662 75-76,78,138-144,148,165-166
+Packages/KouenCore/Sources/KouenCore/Agents/AgentHistoryScanner.swift
+  s_7ac2221b411511::t_29bd95c341baa9 823,1939,2236,2288,2300
+  s_7ac2221b411511::t_5fb50760e00662 352-355,357-367,2235,2290-2292,2322-2324
+Tests/KouenCoreTests/AgentHistoryReviewFixTests.swift
+  s_7ac2221b411511::t_bdaf0c6a44dec1 44-45
+  s_7ac2221b411511::t_54de879a745f68 1-43,46-115
+Apps/Kouen/Sources/KouenApp/UI/History/AgentSessionHistoryLiveUpdates.swift
+  s_7ac2221b411511::t_5fb50760e00662 17-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bbdd6c5084451a2d39a6a4fb227ac1abdd988868",
+  "prompts": {},
+  "sessions": {
+    "s_7ac2221b411511": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "161a185c-7908-4253-998f-f7df30a00191",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
