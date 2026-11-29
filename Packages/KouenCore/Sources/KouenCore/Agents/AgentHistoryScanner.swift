@@ -349,9 +349,22 @@ public actor AgentHistoryScanner {
         home.appendingPathComponent("Library/Application Support/Code - Insiders/User/workspaceStorage")
     ]
 
-    /// Observe directories so WAL commits, atomic replacements, and new files trigger scans.
+    /// Observe only what the scanner reads so WAL commits, atomic replacements, and new files
+    /// trigger scans. `~/.codex` is not watched as a whole: Codex continuously writes sqlite WAL
+    /// files, logs and shell snapshots there. `~/.copilot` has to be watched as a directory (the
+    /// db sits in it), so `isRelevantSourceEvent` filters its events.
     package static var sourceDirectories: [String] {
-        ([claudeStore, antigravityStore, codexStore, copilotStore] + vscodeStores).map(\.path)
+        ([claudeStore, antigravityStore,
+          codexStore.appendingPathComponent("sessions"),
+          codexStore.appendingPathComponent("archived_sessions"),
+          copilotStore] + vscodeStores).map(\.path)
+    }
+
+    /// Whether a filesystem event under `sourceDirectories` can change what the scanner reads.
+    package static func isRelevantSourceEvent(path: String) -> Bool {
+        let copilotPrefix = copilotStore.path + "/"
+        guard path.hasPrefix(copilotPrefix) else { return true }
+        return path.dropFirst(copilotPrefix.count).hasPrefix("session-store.db")
     }
 
     /// How many trailing lines/events of a transcript to scan for the "latest turns" preview.
@@ -807,7 +820,7 @@ public actor AgentHistoryScanner {
             if let trimmed = ClaudeTranscriptLine.humanText(ClaudeTranscriptLine.messageText(msg), isUser: role == "user") {
                 let turnRole = (role == "user") ? "YOU" : "AGENT"
                 if turns.count >= Self.maxLatestTurns { turns.removeFirst() }
-                let path = (json["cwd"] as? String) ?? cwd ?? Self.home.path
+                let path = (json["cwd"] as? String) ?? cwd
                 turns.append(AgentHistoryTurn(role: turnRole, content: String(trimmed.prefix(Self.turnContentLimit)),
                                               projectPath: path))
             }
@@ -1923,7 +1936,7 @@ public actor AgentHistoryScanner {
                         let turnRole = (role == "user") ? "YOU" : "AGENT"
                         if turns.count >= maxLatestTurns { turns.removeFirst() }
                         turns.append(AgentHistoryTurn(role: turnRole, content: String(text.prefix(turnContentLimit)),
-                                                      projectPath: turnCWD ?? cwd ?? Self.home.path))
+                                                      projectPath: turnCWD ?? cwd))
                     }
                 }
             }
@@ -2219,6 +2232,8 @@ public actor AgentHistoryScanner {
 
         var records: [AgentSessionRecord] = []
         var toSave: [CachedSessionEntry] = []
+        // Written only after the read finishes: a mid-read failure must not leave the index half-new.
+        var toIndex: [AgentHistoryFTSIndex.SessionIndexItem] = []
         var sessionStmt: OpaquePointer?
         var hasHostType = true
         let sessionSQL = "SELECT id, cwd, repository, branch, summary, updated_at, host_type FROM sessions ORDER BY updated_at DESC"
@@ -2270,21 +2285,19 @@ public actor AgentHistoryScanner {
             let modDate = parseDate(updatedAtStr) ?? Date()
             let transcriptSize = fullTranscript.utf8.count
 
-            ftsIndex?.indexSession(
+            toIndex.append(AgentHistoryFTSIndex.SessionIndexItem(
                 sessionID: id,
+                transcriptPath: dbPath,
+                mtime: modDate,
+                fileSize: transcriptSize,
                 title: title,
                 firstPrompt: firstPrompt ?? "",
                 fullTranscript: fullTranscript,
                 gitBranch: branch,
                 repoName: projectName,
                 agentName: AgentKind.copilot.displayName,
-                filesEdited: "",
-                toolsCalled: "",
-                transcriptPath: dbPath,
-                mtime: modDate,
-                fileSize: transcriptSize,
                 surfaceTag: surfaceTag
-            )
+            ))
 
             let record = AgentSessionRecord(
                 id: id,
@@ -2306,6 +2319,9 @@ public actor AgentHistoryScanner {
             records.append(record)
         }
         guard status == SQLITE_DONE else { return nil }
+        if !toIndex.isEmpty {
+            ftsIndex?.indexSessionsBatch(toIndex)
+        }
         if !toSave.isEmpty {
             ftsIndex?.saveRecordsBatch(toSave)
         }

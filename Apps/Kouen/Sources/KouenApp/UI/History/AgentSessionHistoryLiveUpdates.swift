@@ -14,7 +14,10 @@ extension AgentSessionHistoryModel {
                     FileManager.default.fileExists(atPath: $0)
                 }
                 if watchedPaths != paths {
-                    await watcher.startWatching(rootPaths: paths) { continuation.yield() }
+                    await watcher.startWatching(
+                        rootPaths: paths,
+                        eventFilter: { AgentHistoryScanner.isRelevantSourceEvent(path: $0) }
+                    ) { continuation.yield() }
                     watchedPaths = paths
                 }
                 continuation.yield()

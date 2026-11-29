@@ -72,8 +72,10 @@ public actor FileTreeWatcher {
 
     private final class WatcherContext: @unchecked Sendable {
         let onChange: @MainActor () -> Void
-        init(onChange: @MainActor @escaping () -> Void) {
+        let eventFilter: (@Sendable (String) -> Bool)?
+        init(onChange: @MainActor @escaping () -> Void, eventFilter: (@Sendable (String) -> Bool)? = nil) {
             self.onChange = onChange
+            self.eventFilter = eventFilter
         }
     }
 
@@ -133,11 +135,17 @@ public actor FileTreeWatcher {
         startWatching(rootPaths: [rootPath], onChange: onChange)
     }
 
-    func startWatching(rootPaths: [String], onChange: @MainActor @escaping () -> Void) {
+    /// `eventFilter`, when given, must return true for an event path to count (in addition to the
+    /// built-in exclusions).
+    func startWatching(
+        rootPaths: [String],
+        eventFilter: (@Sendable (String) -> Bool)? = nil,
+        onChange: @MainActor @escaping () -> Void
+    ) {
         stopWatching()
         guard !rootPaths.isEmpty else { return }
 
-        let contextWrapper = WatcherContext(onChange: onChange)
+        let contextWrapper = WatcherContext(onChange: onChange, eventFilter: eventFilter)
         let contextPointer = UnsafeMutableRawPointer(Unmanaged.passRetained(contextWrapper).toOpaque())
 
         var context = FSEventStreamContext(
@@ -154,8 +162,8 @@ public actor FileTreeWatcher {
             let cfPaths = Unmanaged<CFArray>.fromOpaque(eventPaths).takeUnretainedValue()
             for i in 0..<numEvents {
                 let p = unsafeBitCast(CFArrayGetValueAtIndex(cfPaths, i), to: CFString.self) as String
-                if !FileTreeWatcher.isExcludedPath(p) {
-                    let wrapper = Unmanaged<WatcherContext>.fromOpaque(clientInfo).takeUnretainedValue()
+                let wrapper = Unmanaged<WatcherContext>.fromOpaque(clientInfo).takeUnretainedValue()
+                if !FileTreeWatcher.isExcludedPath(p), wrapper.eventFilter?(p) ?? true {
                     Task { @MainActor in wrapper.onChange() }
                     return
                 }
