@@ -1,0 +1,50 @@
+Apps/Kouen/Sources/KouenApp/UI/Shared/KouenDesign.swift
+  s_7ac2221b411511::t_c3e009cdbb2e3f 160-172,192-193
+Tests/KouenAppTests/HistorySessionDetailsRecoveryTests.swift
+  s_1af9b8a5a4d097::t_72c2188806e504 1-29
+Tests/KouenAppTests/HistoryArchitectureGuardTests.swift
+  s_1af9b8a5a4d097::t_72c2188806e504 11-12
+  s_7ac2221b411511::t_b1bb22a5d63cbe 1-7,9-10,13-44
+  s_7ac2221b411511::t_993f5d53c9d2c2 8
+Apps/Kouen/Sources/KouenApp/UI/History/AgentSessionShortcutManagerView.swift
+  s_7ac2221b411511::t_c3e009cdbb2e3f 25-28,32-33,35,41-42,45-46,52,56-60,67,72,83,112-113,121,134-135,138
+Tests/KouenCoreTests/AgentHistoryGroupingTests.swift
+  s_7ac2221b411511::t_d98b9c550b8c81 1-46
+Apps/Kouen/Sources/KouenApp/UI/History/HistorySearchEvidence.swift
+  s_7ac2221b411511::t_c3e009cdbb2e3f 29-31,34,37,40,42-43,45,56-57
+Apps/Kouen/Sources/KouenApp/UI/History/AgentSessionHistoryView.swift
+  s_7ac2221b411511::t_c3e009cdbb2e3f 38,40,42,49,70,97-98,106,109,114,118,126,130-131,147-148,208,236,240,242,244,256,286,296,300-302,311,314,320,324,329-330,332,334,351,356,359-360,387,391,394-395,418,434,447-448,451-452,456-457,460-461,465,469-470,472-473,478-479,493-494,498,513-514,516-517,520-521,526-527,530-531,577,581,591,601,603,607,612,623,626,638,655,666,677,684,690,695,697,710,720,728,732,736,872-875
+Apps/Kouen/Sources/KouenApp/UI/History/AgentSessionHistoryModel.swift
+  s_7ac2221b411511::t_c3e009cdbb2e3f 312,317,336-341,349,572
+Packages/KouenCore/Sources/KouenCore/Agents/AgentHistoryGrouping.swift
+  s_7ac2221b411511::t_889fab77d9d71e 1-67
+Apps/Kouen/Sources/KouenApp/UI/History/HistoryStrings.swift
+  s_7ac2221b411511::t_3bac14907dc491 1-126
+Apps/Kouen/Sources/KouenApp/UI/History/HistorySessionDetailsView.swift
+  s_7ac2221b411511::t_c3e009cdbb2e3f 17-18,20-23,40,43,48,52,54,61,66-67,70,82,84,88,90-91,94,102-103,114,122,130,132,135
+  s_1af9b8a5a4d097::t_1974e3c69e43cc 19,104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "27eb54de907796fc4e009c4dc9a9300e6feca48d",
+  "prompts": {},
+  "sessions": {
+    "s_1af9b8a5a4d097": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "40ab957d-2e6d-430c-9fe6-fbd89d849ed3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    },
+    "s_7ac2221b411511": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "161a185c-7908-4253-998f-f7df30a00191",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
