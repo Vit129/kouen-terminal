@@ -158,7 +158,11 @@ final class VTParser {
     /// Reused decode buffer for the bulk printable (ASCII + UTF-8) run path — never allocated per
     /// run (cleared with `removeAll(keepingCapacity: true)`), matching the allocation-free contract
     /// of the CSI/OSC buffers.
-    private var codepointScratch: [UInt32] = []
+    /// Raw storage (not an Array) so the decode loop's per-scalar store has no uniqueness /
+    /// exclusivity bookkeeping; grown on demand to the largest run seen, freed in `deinit`.
+    private var codepointScratch = UnsafeMutablePointer<UInt32>.allocate(capacity: 1024)
+    private var codepointScratchCapacity = 1024
+    private var codepointScratchCount = 0
 
     /// Runtime kill-switch for the bulk codepoint run path (`KOUEN_DISABLE_BULK_UTF8=1` to fall
     /// back to the proven per-byte scalar decode). Read once at process start. The bulk path is
@@ -199,6 +203,7 @@ final class VTParser {
     deinit {
         paramValues.deallocate()
         groupStarts.deallocate()
+        codepointScratch.deallocate()
     }
 
     func reset() {
@@ -251,7 +256,8 @@ final class VTParser {
                 // replacement + cross-chunk carry semantics.
                 let j = decodePrintableRun(buf, from: i, end: n)
                 if j > i {
-                    codepointScratch.withUnsafeBufferPointer { handler.parserPrintCodepointRun($0) }
+                    handler.parserPrintCodepointRun(
+                        UnsafeBufferPointer(start: codepointScratch, count: codepointScratchCount))
                     i = j
                 } else {
                     feed(buf[i])
@@ -302,12 +308,20 @@ final class VTParser {
     /// is itself such an anomaly. ESC never reaches here (the caller's ASCII branch handles printable
     /// ASCII and this branch only starts on a `>= 0x80` lead; ESC `0x1B < 0x20` ends the run).
     private func decodePrintableRun(_ buf: UnsafeBufferPointer<UInt8>, from start: Int, end: Int) -> Int {
-        codepointScratch.removeAll(keepingCapacity: true)
+        // At most one scalar per input byte, so this capacity can never overflow below.
+        if end - start > codepointScratchCapacity {
+            codepointScratch.deallocate()
+            codepointScratchCapacity = end - start
+            codepointScratch = UnsafeMutablePointer<UInt32>.allocate(capacity: codepointScratchCapacity)
+        }
+        let out = codepointScratch
+        var outCount = 0
+        defer { codepointScratchCount = outCount }
         var p = start
         loop: while p < end {
             let b = buf[p]
             if b >= 0x20, b < 0x7F {            // printable ASCII
-                codepointScratch.append(UInt32(b))
+                out[outCount] = UInt32(b); outCount += 1
                 p += 1
                 continue
             }
@@ -331,7 +345,7 @@ final class VTParser {
             // Reject overlong, surrogates, and out-of-range here; the scalar path emits U+FFFD for
             // these, so leave them to it rather than reproduce the replacement inline.
             if value < minValue || (value >= 0xD800 && value <= 0xDFFF) || value > 0x10FFFF { break }
-            codepointScratch.append(value)
+            out[outCount] = value; outCount += 1
             p += length
         }
         return p

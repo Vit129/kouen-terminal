@@ -109,6 +109,18 @@ public struct TerminalGridCell: Equatable, Sendable {
     /// An empty default-styled cell (a space-equivalent with no attributes).
     public static let blank = TerminalGridCell()
 
+    /// `self == .blank`, spelled field by field with the cheap integer tests first so the
+    /// trailing-blank trim over a mostly-empty row bails out or finishes without the derived
+    /// `==`'s per-field enum compares and the lazy `.blank` global access.
+    @inline(__always)
+    var isDefaultBlank: Bool {
+        codepoint == 0 && combining0 == 0 && combining1 == 0 && hyperlinkID == 0
+            && width == .normal && foreground == .none && background == .none
+            && underlineColor == .none && underline == .none
+            && !(bold || faint || italic || blink || inverse || invisible || strikethrough
+                 || overline || excludedFromCopy)
+    }
+
     /// The cell's full grapheme as a string: the base scalar followed by any stacked combining
     /// marks. Every read-side surface (copy, search, capture, render) routes through this so the
     /// "one scalar per cell" assumption is removed in exactly one place. A no-mark cell yields a
