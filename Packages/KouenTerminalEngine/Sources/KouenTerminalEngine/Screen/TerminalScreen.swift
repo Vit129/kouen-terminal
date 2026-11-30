@@ -13,7 +13,7 @@ final class TerminalScreen {
     private(set) var rows: Int
 
     /// Row-major cell storage, `cols * rows` long.
-    private var cells: [TerminalGridCell]
+    private var cells: CellGrid
 
     /// 0-based cursor position. `pendingWrap` defers the autowrap that should happen
     /// *after* a glyph is written in the last column, matching xterm semantics (the
@@ -213,7 +213,7 @@ final class TerminalScreen {
         self.rows = r
         self.scrollBottom = r - 1
         self.recordsHistory = recordsHistory
-        self.cells = Array(repeating: .blank, count: c * r)
+        self.cells = CellGrid(Array(repeating: .blank, count: c * r), rowStride: c)
         self.rowWrapped = Array(repeating: false, count: r)
         self.rowMarks = Array(repeating: nil, count: r)
         self.tabStops = Self.defaultTabStops(c)
@@ -231,7 +231,7 @@ final class TerminalScreen {
         TerminalGridSnapshot(
             cols: cols,
             rows: rows,
-            cells: cells,
+            cells: cells.array,
             cursor: TerminalCursor(row: cursorRow, col: cursorCol, visible: cursorVisible, shape: cursorShape, blinking: cursorBlinking),
             images: imageSnapshots(topIndex: history.count),
             marks: markSnapshot(topIndex: history.count)
@@ -575,7 +575,7 @@ final class TerminalScreen {
                     next[r * nc + c] = cells[r * cols + c]
                 }
             }
-            cells = next
+            cells = CellGrid(next, rowStride: nc)
             cols = nc
             rows = nr
             rowWrapped = Array(repeating: false, count: nr)
@@ -707,7 +707,7 @@ final class TerminalScreen {
         let trimmedFront = max(0, boundary - maxHistoryLines)
         if history.count > maxHistoryLines { history.removeFirst(history.count - maxHistoryLines) }
 
-        cells = newCells
+        cells = CellGrid(newCells, rowStride: cols)
         rowWrapped = newWrapped
         rowMarks = newMarks
         rows = nr
@@ -1085,7 +1085,7 @@ final class TerminalScreen {
         }
 
         history = HistoryRingBuffer(newHistory)
-        cells = newCells
+        cells = CellGrid(newCells, rowStride: cols)
         rowWrapped = newWrapped
         rowMarks = newMarks
         cols = nc
@@ -1571,8 +1571,17 @@ final class TerminalScreen {
         if growsHistory {
             for k in 0 ..< count {
                 let r = scrollTop + k
-                let rawCells = Array(cells[r * cols ..< (r + 1) * cols])
-                let lineCells = rowWrapped[r] ? rawCells : Self.trimmedTrailingBlanks(rawCells)
+                // Copy the row once, already trimmed (a wrapped row keeps its trailing blanks).
+                let keepBlanks = rowWrapped[r]
+                let rowCols = cols
+                let lineCells: [TerminalGridCell] = cells.withUnsafeMutableBufferPointer { buf in
+                    let row = buf.baseAddress! + r * rowCols
+                    var end = rowCols
+                    if !keepBlanks {
+                        while end > 0, row[end - 1].codepoint == 0, row[end - 1] == .blank { end -= 1 }
+                    }
+                    return Array(UnsafeBufferPointer(start: row, count: end))
+                }
                 history.append(HistoryLine(cells: lineCells,
                                            wrapped: rowWrapped[r], mark: rowMarks[r]))
             }
@@ -1590,9 +1599,15 @@ final class TerminalScreen {
         // Shift the surviving region up by `count` rows in one contiguous block move, then blank the
         // freed bottom rows. `TerminalGridCell` is a trivial value type (no refs), so `memmove` over
         // the overlapping cell band is safe and replaces the old O(count × region × cols) cell loop.
+        // Whole-viewport scroll (the common case): advance the grid's origin instead of moving
+        // every surviving row; the new bottom rows are blanked below.
+        if scrollTop == 0 && scrollBottom == rows - 1 && survivors > 0 {
+            cells.slide(cells: count * cols)
+        }
+        let wholeViewportSlid = scrollTop == 0 && scrollBottom == rows - 1 && survivors > 0
         cells.withUnsafeMutableBufferPointer { buf in
             let base = buf.baseAddress!
-            if survivors > 0 {
+            if survivors > 0 && !wholeViewportSlid {
                 memmove(base + scrollTop * cols,
                         base + (scrollTop + count) * cols,
                         survivors * cols * MemoryLayout<TerminalGridCell>.stride)
@@ -1980,7 +1995,7 @@ final class TerminalScreen {
         cursorShape = .default
         cursorBlinking = nil
         history.removeAll()
-        cells = Array(repeating: .blank, count: cols * rows)
+        cells = CellGrid(Array(repeating: .blank, count: cols * rows), rowStride: cols)
         rowWrapped = Array(repeating: false, count: rows)
         rowMarks = Array(repeating: nil, count: rows)
         cursorRow = 0

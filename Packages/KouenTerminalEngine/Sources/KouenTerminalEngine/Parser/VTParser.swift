@@ -131,8 +131,12 @@ final class VTParser {
     // are stored flattened in `paramValues`; `groupStarts[g]` marks where group `g` begins. Both are
     // reused via `removeAll(keepingCapacity: true)` so a flood of SGR sequences never allocates.
     // `currentNumber` accumulates the in-progress digits.
-    private var paramValues: [Int] = []
-    private var groupStarts: [Int] = []
+    // Fixed-capacity raw storage (sized to the caps below) so per-sequence reset is two integer
+    // stores and no Array uniqueness/exclusivity bookkeeping; freed in `deinit`.
+    private let paramValues = UnsafeMutablePointer<Int>.allocate(capacity: 128)
+    private var paramValueCount = 0
+    private let groupStarts = UnsafeMutablePointer<Int>.allocate(capacity: 32)
+    private var groupStartCount = 1
     private var currentNumber: Int? = nil
     private var intermediates: [UInt8] = []
     private var csiPrivate = false
@@ -189,6 +193,12 @@ final class VTParser {
 
     init(handler: VTParserHandler) {
         self.handler = handler
+        groupStarts[0] = 0
+    }
+
+    deinit {
+        paramValues.deallocate()
+        groupStarts.deallocate()
     }
 
     func reset() {
@@ -533,17 +543,14 @@ final class VTParser {
         if !csiOverflow {
             // Borrow the reused buffers for the call only — `CSIParams` must not escape, so the
             // whole dispatch (incl. screen mutation) runs inside the buffer-pointer scope.
-            paramValues.withUnsafeBufferPointer { vbuf in
-                groupStarts.withUnsafeBufferPointer { gbuf in
-                    handler.parserCSI(
-                        final: final,
-                        params: CSIParams(values: vbuf, starts: gbuf),
-                        intermediates: intermediates,
-                        isPrivate: csiPrivate,
-                        privateMarker: csiPrivateMarker
-                    )
-                }
-            }
+            handler.parserCSI(
+                final: final,
+                params: CSIParams(values: UnsafeBufferPointer(start: paramValues, count: paramValueCount),
+                                  starts: UnsafeBufferPointer(start: groupStarts, count: groupStartCount)),
+                intermediates: intermediates,
+                isPrivate: csiPrivate,
+                privateMarker: csiPrivateMarker
+            )
         }
         state = .ground
         clearCSI()
@@ -560,8 +567,9 @@ final class VTParser {
 
     /// Append a value to the flattened store, dropping (and flagging overflow) past the cap.
     private func appendValue(_ value: Int) {
-        if paramValues.count >= maxParamValues { csiOverflow = true; return }
-        paramValues.append(value)
+        if paramValueCount >= maxParamValues { csiOverflow = true; return }
+        paramValues[paramValueCount] = value
+        paramValueCount += 1
     }
 
     /// End the current sub-parameter (`:`), staying within the same parameter group.
@@ -575,8 +583,9 @@ final class VTParser {
     private func pushParamSeparator() {
         appendValue(currentNumber ?? 0)
         currentNumber = nil
-        if groupStarts.count >= maxParams { csiOverflow = true; return }
-        groupStarts.append(paramValues.count)
+        if groupStartCount >= maxParams { csiOverflow = true; return }
+        groupStarts[groupStartCount] = paramValueCount
+        groupStartCount += 1
     }
 
     /// Flush the in-progress number into the final group at dispatch time so a trailing parameter is
@@ -587,9 +596,9 @@ final class VTParser {
     }
 
     private func clearCSI() {
-        paramValues.removeAll(keepingCapacity: true)
-        groupStarts.removeAll(keepingCapacity: true)
-        groupStarts.append(0) // group 0 always begins at the start of the (empty) value store
+        paramValueCount = 0
+        groupStartCount = 1
+        groupStarts[0] = 0 // group 0 always begins at the start of the (empty) value store
         currentNumber = nil
         intermediates.removeAll(keepingCapacity: true)
         csiPrivate = false
