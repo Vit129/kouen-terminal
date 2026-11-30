@@ -131,8 +131,12 @@ final class VTParser {
     // are stored flattened in `paramValues`; `groupStarts[g]` marks where group `g` begins. Both are
     // reused via `removeAll(keepingCapacity: true)` so a flood of SGR sequences never allocates.
     // `currentNumber` accumulates the in-progress digits.
-    private var paramValues: [Int] = []
-    private var groupStarts: [Int] = []
+    // Fixed-capacity raw storage (sized to the caps below) so per-sequence reset is two integer
+    // stores and no Array uniqueness/exclusivity bookkeeping; freed in `deinit`.
+    private let paramValues = UnsafeMutablePointer<Int>.allocate(capacity: 128)
+    private var paramValueCount = 0
+    private let groupStarts = UnsafeMutablePointer<Int>.allocate(capacity: 32)
+    private var groupStartCount = 1
     private var currentNumber: Int? = nil
     private var intermediates: [UInt8] = []
     private var csiPrivate = false
@@ -154,7 +158,11 @@ final class VTParser {
     /// Reused decode buffer for the bulk printable (ASCII + UTF-8) run path — never allocated per
     /// run (cleared with `removeAll(keepingCapacity: true)`), matching the allocation-free contract
     /// of the CSI/OSC buffers.
-    private var codepointScratch: [UInt32] = []
+    /// Raw storage (not an Array) so the decode loop's per-scalar store has no uniqueness /
+    /// exclusivity bookkeeping; grown on demand to the largest run seen, freed in `deinit`.
+    private var codepointScratch = UnsafeMutablePointer<UInt32>.allocate(capacity: 1024)
+    private var codepointScratchCapacity = 1024
+    private var codepointScratchCount = 0
 
     /// Runtime kill-switch for the bulk codepoint run path (`KOUEN_DISABLE_BULK_UTF8=1` to fall
     /// back to the proven per-byte scalar decode). Read once at process start. The bulk path is
@@ -189,6 +197,13 @@ final class VTParser {
 
     init(handler: VTParserHandler) {
         self.handler = handler
+        groupStarts[0] = 0
+    }
+
+    deinit {
+        paramValues.deallocate()
+        groupStarts.deallocate()
+        codepointScratch.deallocate()
     }
 
     func reset() {
@@ -241,7 +256,8 @@ final class VTParser {
                 // replacement + cross-chunk carry semantics.
                 let j = decodePrintableRun(buf, from: i, end: n)
                 if j > i {
-                    codepointScratch.withUnsafeBufferPointer { handler.parserPrintCodepointRun($0) }
+                    handler.parserPrintCodepointRun(
+                        UnsafeBufferPointer(start: codepointScratch, count: codepointScratchCount))
                     i = j
                 } else {
                     feed(buf[i])
@@ -292,12 +308,20 @@ final class VTParser {
     /// is itself such an anomaly. ESC never reaches here (the caller's ASCII branch handles printable
     /// ASCII and this branch only starts on a `>= 0x80` lead; ESC `0x1B < 0x20` ends the run).
     private func decodePrintableRun(_ buf: UnsafeBufferPointer<UInt8>, from start: Int, end: Int) -> Int {
-        codepointScratch.removeAll(keepingCapacity: true)
+        // At most one scalar per input byte, so this capacity can never overflow below.
+        if end - start > codepointScratchCapacity {
+            codepointScratch.deallocate()
+            codepointScratchCapacity = end - start
+            codepointScratch = UnsafeMutablePointer<UInt32>.allocate(capacity: codepointScratchCapacity)
+        }
+        let out = codepointScratch
+        var outCount = 0
+        defer { codepointScratchCount = outCount }
         var p = start
         loop: while p < end {
             let b = buf[p]
             if b >= 0x20, b < 0x7F {            // printable ASCII
-                codepointScratch.append(UInt32(b))
+                out[outCount] = UInt32(b); outCount += 1
                 p += 1
                 continue
             }
@@ -321,7 +345,7 @@ final class VTParser {
             // Reject overlong, surrogates, and out-of-range here; the scalar path emits U+FFFD for
             // these, so leave them to it rather than reproduce the replacement inline.
             if value < minValue || (value >= 0xD800 && value <= 0xDFFF) || value > 0x10FFFF { break }
-            codepointScratch.append(value)
+            out[outCount] = value; outCount += 1
             p += length
         }
         return p
@@ -533,17 +557,14 @@ final class VTParser {
         if !csiOverflow {
             // Borrow the reused buffers for the call only — `CSIParams` must not escape, so the
             // whole dispatch (incl. screen mutation) runs inside the buffer-pointer scope.
-            paramValues.withUnsafeBufferPointer { vbuf in
-                groupStarts.withUnsafeBufferPointer { gbuf in
-                    handler.parserCSI(
-                        final: final,
-                        params: CSIParams(values: vbuf, starts: gbuf),
-                        intermediates: intermediates,
-                        isPrivate: csiPrivate,
-                        privateMarker: csiPrivateMarker
-                    )
-                }
-            }
+            handler.parserCSI(
+                final: final,
+                params: CSIParams(values: UnsafeBufferPointer(start: paramValues, count: paramValueCount),
+                                  starts: UnsafeBufferPointer(start: groupStarts, count: groupStartCount)),
+                intermediates: intermediates,
+                isPrivate: csiPrivate,
+                privateMarker: csiPrivateMarker
+            )
         }
         state = .ground
         clearCSI()
@@ -560,8 +581,9 @@ final class VTParser {
 
     /// Append a value to the flattened store, dropping (and flagging overflow) past the cap.
     private func appendValue(_ value: Int) {
-        if paramValues.count >= maxParamValues { csiOverflow = true; return }
-        paramValues.append(value)
+        if paramValueCount >= maxParamValues { csiOverflow = true; return }
+        paramValues[paramValueCount] = value
+        paramValueCount += 1
     }
 
     /// End the current sub-parameter (`:`), staying within the same parameter group.
@@ -575,8 +597,9 @@ final class VTParser {
     private func pushParamSeparator() {
         appendValue(currentNumber ?? 0)
         currentNumber = nil
-        if groupStarts.count >= maxParams { csiOverflow = true; return }
-        groupStarts.append(paramValues.count)
+        if groupStartCount >= maxParams { csiOverflow = true; return }
+        groupStarts[groupStartCount] = paramValueCount
+        groupStartCount += 1
     }
 
     /// Flush the in-progress number into the final group at dispatch time so a trailing parameter is
@@ -587,9 +610,9 @@ final class VTParser {
     }
 
     private func clearCSI() {
-        paramValues.removeAll(keepingCapacity: true)
-        groupStarts.removeAll(keepingCapacity: true)
-        groupStarts.append(0) // group 0 always begins at the start of the (empty) value store
+        paramValueCount = 0
+        groupStartCount = 1
+        groupStarts[0] = 0 // group 0 always begins at the start of the (empty) value store
         currentNumber = nil
         intermediates.removeAll(keepingCapacity: true)
         csiPrivate = false

@@ -13,7 +13,7 @@ final class TerminalScreen {
     private(set) var rows: Int
 
     /// Row-major cell storage, `cols * rows` long.
-    private var cells: [TerminalGridCell]
+    private var cells: CellGrid
 
     /// 0-based cursor position. `pendingWrap` defers the autowrap that should happen
     /// *after* a glyph is written in the last column, matching xterm semantics (the
@@ -132,10 +132,11 @@ final class TerminalScreen {
     /// coordinates at all times, which is what every consumer (hint-aware or not) expects.
     private func shiftContentDamage(by delta: Int) {
         guard !contentDamage.isEmpty else { return }
+        // Shift whole runs, not single rows: a scrolling screen's damage is a few contiguous runs.
         var shifted = IndexSet()
-        for r in contentDamage {
-            let nr = r + delta
-            if nr >= 0, nr < rows { shifted.insert(nr) }
+        for run in contentDamage.rangeView {
+            let lo = max(0, run.lowerBound + delta), hi = min(rows, run.upperBound + delta)
+            if lo < hi { shifted.insert(integersIn: lo ..< hi) }
         }
         contentDamage = shifted
     }
@@ -213,7 +214,7 @@ final class TerminalScreen {
         self.rows = r
         self.scrollBottom = r - 1
         self.recordsHistory = recordsHistory
-        self.cells = Array(repeating: .blank, count: c * r)
+        self.cells = CellGrid(Array(repeating: .blank, count: c * r), rowStride: c)
         self.rowWrapped = Array(repeating: false, count: r)
         self.rowMarks = Array(repeating: nil, count: r)
         self.tabStops = Self.defaultTabStops(c)
@@ -231,7 +232,7 @@ final class TerminalScreen {
         TerminalGridSnapshot(
             cols: cols,
             rows: rows,
-            cells: cells,
+            cells: cells.array,
             cursor: TerminalCursor(row: cursorRow, col: cursorCol, visible: cursorVisible, shape: cursorShape, blinking: cursorBlinking),
             images: imageSnapshots(topIndex: history.count),
             marks: markSnapshot(topIndex: history.count)
@@ -575,7 +576,7 @@ final class TerminalScreen {
                     next[r * nc + c] = cells[r * cols + c]
                 }
             }
-            cells = next
+            cells = CellGrid(next, rowStride: nc)
             cols = nc
             rows = nr
             rowWrapped = Array(repeating: false, count: nr)
@@ -595,12 +596,12 @@ final class TerminalScreen {
 
     /// True when a cell is the default blank (no glyph, default bg, no attributes) — used to
     /// trim trailing padding so reflow doesn't manufacture spurious blank rows.
-    private func isBlank(_ cell: TerminalGridCell) -> Bool { cell == .blank }
+    private func isBlank(_ cell: TerminalGridCell) -> Bool { cell.isDefaultBlank }
 
     /// Trim trailing default-blank cells from a row before storing into history.
     private static func trimmedTrailingBlanks(_ cells: [TerminalGridCell]) -> [TerminalGridCell] {
         var end = cells.count
-        while end > 0 && cells[end - 1] == .blank {
+        while end > 0 && cells[end - 1].isDefaultBlank {
             end -= 1
         }
         return (end == cells.count) ? cells : Array(cells[0 ..< end])
@@ -707,7 +708,7 @@ final class TerminalScreen {
         let trimmedFront = max(0, boundary - maxHistoryLines)
         if history.count > maxHistoryLines { history.removeFirst(history.count - maxHistoryLines) }
 
-        cells = newCells
+        cells = CellGrid(newCells, rowStride: cols)
         rowWrapped = newWrapped
         rowMarks = newMarks
         rows = nr
@@ -1085,7 +1086,7 @@ final class TerminalScreen {
         }
 
         history = HistoryRingBuffer(newHistory)
-        cells = newCells
+        cells = CellGrid(newCells, rowStride: cols)
         rowWrapped = newWrapped
         rowMarks = newMarks
         cols = nc
@@ -1223,17 +1224,20 @@ final class TerminalScreen {
                 // raw buffer to drop the per-store bounds check on this tight inner loop. (Only the
                 // fill is wrapped — `wrapLine`/`scrollUp` above open their own mutable-buffer scope,
                 // so they must stay outside this one to preserve exclusive access.)
-                let endCol = Swift.min(cols, cursorCol + (n - i))
+                let startCol = cursorCol
+                let endCol = Swift.min(cols, startCol + (n - i))
+                let src = bytes.baseAddress! + i
+                let tmpl = template
                 cells.withUnsafeMutableBufferPointer { buf in
-                    let base = buf.baseAddress!
-                    var c = cursorCol
-                    while c < endCol {
-                        template.codepoint = UInt32(bytes[i])
-                        base[rowBase + c] = template
-                        i += 1
-                        c += 1
+                    // Locals only inside the loop: no class-property (exclusivity-checked) access.
+                    let dst = buf.baseAddress! + rowBase
+                    var t = tmpl
+                    for k in 0 ..< (endCol - startCol) {
+                        t.codepoint = UInt32(src[k])
+                        dst[startCol + k] = t
                     }
                 }
+                i += endCol - startCol
                 // Mirror `advance(by: 1)` for the last byte written.
                 if endCol >= cols {
                     cursorCol = cols - 1
@@ -1276,7 +1280,58 @@ final class TerminalScreen {
         var template = makeCell(0, width: .normal)
         var lastMarkedRow = -1
         var i = 0
+        let sara = Self.saraAm
         while i < n {
+            // Burst: write the leading stretch of plain width-1 / width-2 scalars that fit the row
+            // without touching the right margin straight into the row, with every cursor/grid
+            // value in locals (no per-scalar exclusivity checks, `advance`, or dirty-set insert).
+            // Anything else (pending wrap, margin, zero-width, SARA AM) stops the burst and takes
+            // the per-scalar path below, so semantics are exactly those of `print`.
+            if !pendingWrap, cursorRow >= 0, cursorRow < rows {
+                let colsLocal = cols
+                let rowBase = cursorRow * colsLocal
+                let src = codepoints.baseAddress!
+                let tmpl = template
+                var c = cursorCol
+                var k = i
+                cells.withUnsafeMutableBufferPointer { buf in
+                    let dst = buf.baseAddress! + rowBase
+                    var t = tmpl
+                    while k < n {
+                        let cp = src[k]
+                        if cp == sara { break }
+                        let w = CharacterWidth.width(of: cp)
+                        if w == 1 {
+                            if c + 1 >= colsLocal { break }
+                            t.codepoint = cp
+                            t.width = .normal
+                            dst[c] = t
+                            c += 1
+                        } else if w == 2 {
+                            if c + 2 >= colsLocal { break }
+                            t.codepoint = cp
+                            t.width = .wide
+                            dst[c] = t
+                            t.codepoint = 0
+                            t.width = .spacerTail
+                            dst[c + 1] = t
+                            c += 2
+                        } else {
+                            break
+                        }
+                        k += 1
+                    }
+                }
+                if k > i {
+                    cursorCol = c
+                    if cursorRow != lastMarkedRow {
+                        markRowDirty(cursorRow)
+                        lastMarkedRow = cursorRow
+                    }
+                    i = k
+                    if i >= n { break }
+                }
+            }
             var scalar = codepoints[i]
             i += 1
             // Thai SARA AM: fold its NIKHAHIT onto the current base, then print its SARA AA as the
@@ -1571,8 +1626,17 @@ final class TerminalScreen {
         if growsHistory {
             for k in 0 ..< count {
                 let r = scrollTop + k
-                let rawCells = Array(cells[r * cols ..< (r + 1) * cols])
-                let lineCells = rowWrapped[r] ? rawCells : Self.trimmedTrailingBlanks(rawCells)
+                // Copy the row once, already trimmed (a wrapped row keeps its trailing blanks).
+                let keepBlanks = rowWrapped[r]
+                let rowCols = cols
+                let lineCells: [TerminalGridCell] = cells.withUnsafeMutableBufferPointer { buf in
+                    let row = buf.baseAddress! + r * rowCols
+                    var end = rowCols
+                    if !keepBlanks {
+                        while end > 0, row[end - 1].isDefaultBlank { end -= 1 }
+                    }
+                    return Array(UnsafeBufferPointer(start: row, count: end))
+                }
                 history.append(HistoryLine(cells: lineCells,
                                            wrapped: rowWrapped[r], mark: rowMarks[r]))
             }
@@ -1590,24 +1654,31 @@ final class TerminalScreen {
         // Shift the surviving region up by `count` rows in one contiguous block move, then blank the
         // freed bottom rows. `TerminalGridCell` is a trivial value type (no refs), so `memmove` over
         // the overlapping cell band is safe and replaces the old O(count × region × cols) cell loop.
+        // Whole-viewport scroll (the common case): advance the grid's origin instead of moving
+        // every surviving row; the new bottom rows are blanked below.
+        if scrollTop == 0 && scrollBottom == rows - 1 && survivors > 0 {
+            cells.slide(cells: count * cols)
+        }
+        let wholeViewportSlid = scrollTop == 0 && scrollBottom == rows - 1 && survivors > 0
         cells.withUnsafeMutableBufferPointer { buf in
             let base = buf.baseAddress!
-            if survivors > 0 {
+            if survivors > 0 && !wholeViewportSlid {
                 memmove(base + scrollTop * cols,
                         base + (scrollTop + count) * cols,
                         survivors * cols * MemoryLayout<TerminalGridCell>.stride)
             }
-            (base + (scrollTop + survivors) * cols).update(repeating: blank, count: count * cols)
+            Self.fillCells(base + (scrollTop + survivors) * cols, count: count * cols, with: blank)
         }
-        if survivors > 0 {
-            for r in scrollTop ..< (scrollTop + survivors) {
-                rowWrapped[r] = rowWrapped[r + count]
-                rowMarks[r] = rowMarks[r + count]
-            }
+        let top = scrollTop, bottom = scrollBottom
+        rowWrapped.withUnsafeMutableBufferPointer { wrapped in
+            let p = wrapped.baseAddress!
+            if survivors > 0 { (p + top).update(from: p + top + count, count: survivors) }
+            (p + top + survivors).update(repeating: false, count: bottom - (top + survivors) + 1)
         }
-        for r in (scrollTop + survivors) ... scrollBottom {
-            rowWrapped[r] = false
-            rowMarks[r] = nil
+        rowMarks.withUnsafeMutableBufferPointer { marks in
+            let p = marks.baseAddress!
+            if survivors > 0 { (p + top).update(from: p + top + count, count: survivors) }
+            (p + top + survivors).update(repeating: nil, count: bottom - (top + survivors) + 1)
         }
         recordScroll(by: -count,
                      blankBand: (scrollTop + survivors) ..< (scrollBottom + 1),
@@ -1664,10 +1735,28 @@ final class TerminalScreen {
 
     /// Fill a contiguous run of cells `[start, start + count)` with `cell` via a single
     /// vectorizable bulk write instead of a per-cell loop. `count <= 0` is a no-op.
+    /// Bulk-write `count` copies of `cell` at `dst`: store the first, then double the filled prefix
+    /// with `memcpy` (`TerminalGridCell` is trivial; source and destination never overlap). Much
+    /// faster than a per-element store for a whole-row blank (the scroll path) because the cell is
+    /// wide and its default blank is not all-zero bytes (`TerminalGridColor.none` has a nonzero tag).
+    @inline(__always)
+    private static func fillCells(_ dst: UnsafeMutablePointer<TerminalGridCell>, count: Int,
+                                  with cell: TerminalGridCell) {
+        guard count > 0 else { return }
+        dst.initialize(to: cell)
+        var filled = 1
+        let stride = MemoryLayout<TerminalGridCell>.stride
+        while filled < count {
+            let n = Swift.min(filled, count - filled)
+            memcpy(dst + filled, dst, n * stride)
+            filled += n
+        }
+    }
+
     private func fillCells(_ start: Int, _ count: Int, with cell: TerminalGridCell) {
         guard count > 0 else { return }
         cells.withUnsafeMutableBufferPointer { buf in
-            (buf.baseAddress! + start).update(repeating: cell, count: count)
+            Self.fillCells(buf.baseAddress! + start, count: count, with: cell)
         }
     }
 
@@ -1980,7 +2069,7 @@ final class TerminalScreen {
         cursorShape = .default
         cursorBlinking = nil
         history.removeAll()
-        cells = Array(repeating: .blank, count: cols * rows)
+        cells = CellGrid(Array(repeating: .blank, count: cols * rows), rowStride: cols)
         rowWrapped = Array(repeating: false, count: rows)
         rowMarks = Array(repeating: nil, count: rows)
         cursorRow = 0
