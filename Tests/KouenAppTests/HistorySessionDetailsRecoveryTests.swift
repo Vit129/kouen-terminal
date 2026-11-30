@@ -26,4 +26,11 @@ final class HistorySessionDetailsRecoveryTests: XCTestCase {
             HistorySessionDetailsView.recoveryKey(for: record(count: 5, turns: missing)),
             HistorySessionDetailsView.recoveryKey(for: record(count: 6, turns: missing)))
     }
+
+    /// Switching sessions must not show the previous session's recovered headers.
+    func test_TS_2914_FE_UT_RecoveryFromOtherSessionIsNotShown() {
+        let stored: (id: String, value: Int)? = ("s1", 7)
+        XCTAssertEqual(HistorySessionDetailsView.visibleRecovery(stored, currentID: "s1"), 7)
+        XCTAssertNil(HistorySessionDetailsView.visibleRecovery(stored, currentID: "s2"))
+    }
 }

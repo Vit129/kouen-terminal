@@ -89,6 +89,7 @@ enum HistoryStrings {
     // MARK: Details
     static let firstPrompt = "First Prompt"
     static let latestTurns = "Latest Turns"
+    static let scopePicker = "Scope"
     static let noPrompt = "No prompt was captured"
     static let noTurns = "No conversation turns were captured"
     static let you = "You"

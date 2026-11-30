@@ -5,7 +5,17 @@ struct HistorySessionDetailsView: View {
     let record: AgentSessionRecord
     let projectRoot: (String) -> String
     let recoverTurnProjects: (AgentSessionRecord) async -> AgentSessionHistoryModel.RecoveredTurnProjects?
-    @State private var recovered: AgentSessionHistoryModel.RecoveredTurnProjects?
+    @State private var recoveredState: (id: String, value: AgentSessionHistoryModel.RecoveredTurnProjects)?
+
+    /// Same-session result survives live updates (no flicker); another session's is dropped.
+    nonisolated static func visibleRecovery<T>(_ stored: (id: String, value: T)?, currentID: String) -> T? {
+        guard let stored, stored.id == currentID else { return nil }
+        return stored.value
+    }
+
+    private var recovered: AgentSessionHistoryModel.RecoveredTurnProjects? {
+        Self.visibleRecovery(recoveredState, currentID: record.id)
+    }
 
     private var hasAvailableWorktree: Bool {
         var isDirectory: ObjCBool = false
@@ -16,7 +26,7 @@ struct HistorySessionDetailsView: View {
 
     /// Re-recover when the session changes, or when it grows while some turn still lacks a
     /// project; the previous result stays on screen while the new one loads.
-    static func recoveryKey(for record: AgentSessionRecord) -> String {
+    nonisolated static func recoveryKey(for record: AgentSessionRecord) -> String {
         let needsRecovery = record.latestTurns.contains { $0.projectPath == nil }
         return "\(record.id)|\(needsRecovery ? record.messageCount : -1)"
     }
@@ -103,7 +113,7 @@ struct HistorySessionDetailsView: View {
         // the transcript unless turns without a project are still present (see `recoveryKey`).
         .task(id: Self.recoveryKey(for: record)) {
             let projects = await recoverTurnProjects(record)
-            if !Task.isCancelled { recovered = projects }
+            if !Task.isCancelled, let projects { recoveredState = (record.id, projects) }
         }
     }
 

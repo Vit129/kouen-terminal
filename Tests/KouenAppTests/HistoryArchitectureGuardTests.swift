@@ -7,7 +7,9 @@ final class HistoryArchitectureGuardTests: XCTestCase {
         ("hardcoded font size", #"\.system\(size:"#, "use a KouenDesign.Typography.SUI.history(...) token", false),
         ("hardcoded color", #"Color\.purple|Color\.accentColor|Color\(red:|#[0-9A-Fa-f]{6}\b"#,
          "use a KouenDesign chrome / Colors.SUI token", false),
-        ("string literal in Text", #"Text\(""#, "use HistoryStrings", true),
+        ("string literal in UI text API",
+         #"(Text|Button|Label|Toggle|TextField|Picker|Menu|Section|\.help|\.accessibilityLabel|\.navigationTitle)\(""#,
+         "use HistoryStrings", true),
         ("grouping logic in UI", #"Dictionary\(grouping:.*projectRoot|\.sorted \{[^}]*updatedAt"#,
          "use KouenCore AgentHistoryGrouping", false),
     ]
