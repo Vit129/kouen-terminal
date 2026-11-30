@@ -157,6 +157,19 @@ enum KouenDesign {
             public static var caption2: Font { .system(size: 9.5, weight: .regular) }
             public static var body: Font { .system(size: 12, weight: .regular) }
             public static var bodyStrong: Font { .system(size: 12, weight: .semibold) }
+
+            /// History list type scale; maps the former ad-hoc sizes to the nearest step.
+            public enum HistoryStep: CGFloat {
+                case micro = 8, caption = 9, label = 10, body = 11, title = 13, display = 24
+            }
+
+            public static func history(
+                _ step: HistoryStep,
+                weight: Font.Weight = .regular,
+                design: Font.Design = .default
+            ) -> Font {
+                .system(size: step.rawValue, weight: weight, design: design)
+            }
         }
     }
 
@@ -176,6 +189,8 @@ enum KouenDesign {
             public static let error = Color(red: 1.0, green: 0.42, blue: 0.40)
             public static let errorBadge = Color(red: 1.0, green: 0.45, blue: 0.42)
             public static let warning = Color.orange
+            /// Marks AI-derived (semantic) results.
+            public static let semantic = Color.purple
         }
     }
 

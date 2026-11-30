@@ -14,6 +14,13 @@ struct HistorySessionDetailsView: View {
             && isDirectory.boolValue
     }
 
+    /// Re-recover when the session changes, or when it grows while some turn still lacks a
+    /// project; the previous result stays on screen while the new one loads.
+    static func recoveryKey(for record: AgentSessionRecord) -> String {
+        let needsRecovery = record.latestTurns.contains { $0.projectPath == nil }
+        return "\(record.id)|\(needsRecovery ? record.messageCount : -1)"
+    }
+
     private var cleanPrompt: String? {
         let prompt = record.firstPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         return prompt.isEmpty ? nil : prompt
@@ -30,37 +37,37 @@ struct HistorySessionDetailsView: View {
         let showProjects = roots.contains { $0 != sessionRoot }
         let latestTurns = showProjects ? turns : Array(turns.suffix(4))
         VStack(alignment: .leading, spacing: 7) {
-            detailSection(title: "First Prompt") {
+            detailSection(title: HistoryStrings.firstPrompt) {
                 if let cleanPrompt {
                     Text(cleanPrompt)
-                        .font(.system(size: 9.5))
+                        .font(KouenDesign.Typography.SUI.history(.label))
                         .foregroundStyle(Color(nsColor: c.textSecondary))
                         .textSelection(.enabled)
                         .lineLimit(5)
                 } else {
-                    unavailableText("No prompt was captured")
+                    unavailableText(HistoryStrings.noPrompt)
                 }
             }
 
-            detailSection(title: "Latest Turns") {
+            detailSection(title: HistoryStrings.latestTurns) {
                 if latestTurns.isEmpty {
-                    unavailableText("No conversation turns were captured")
+                    unavailableText(HistoryStrings.noTurns)
                 } else {
                     VStack(alignment: .leading, spacing: 5) {
                         ForEach(Array(latestTurns.enumerated()), id: \.offset) { index, turn in
                             VStack(alignment: .leading, spacing: 2) {
                                 if showProjects && (index == 0 || roots[index] != roots[index - 1]) {
                                     Text(ProjectGroupResolver.projectGroupDisplayName(forRootPath: roots[index]))
-                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .font(KouenDesign.Typography.SUI.history(.label, weight: .semibold))
                                         .foregroundStyle(Color(nsColor: c.textPrimary))
                                         .lineLimit(1)
                                         .help(roots[index])
                                 }
-                                Text(turn.role == "YOU" ? "You" : "Agent")
-                                    .font(.system(size: 8.5, weight: .semibold))
+                                Text(turn.role == "YOU" ? HistoryStrings.you : HistoryStrings.agent)
+                                    .font(KouenDesign.Typography.SUI.history(.caption, weight: .semibold))
                                     .foregroundStyle(Color(nsColor: c.textTertiary))
                                 Text(turn.content.trimmingCharacters(in: .whitespacesAndNewlines))
-                                    .font(.system(size: 9.5))
+                                    .font(KouenDesign.Typography.SUI.history(.label))
                                     .foregroundStyle(Color(nsColor: c.textSecondary))
                                     .textSelection(.enabled)
                                     .lineLimit(4)
@@ -72,19 +79,19 @@ struct HistorySessionDetailsView: View {
 
             HStack(spacing: 4) {
                 Image(systemName: hasAvailableWorktree ? "folder" : "folder.badge.questionmark")
-                Text(hasAvailableWorktree ? "Worktree available" : "Worktree unavailable")
+                Text(hasAvailableWorktree ? HistoryStrings.worktreeAvailableDetail : HistoryStrings.worktreeUnavailableDetail)
             }
-            .font(.system(size: 8.5, weight: .medium))
+            .font(KouenDesign.Typography.SUI.history(.caption, weight: .medium))
             .foregroundStyle(Color(nsColor: hasAvailableWorktree ? c.success : c.danger))
 
             if let usage = record.usage {
-                detailSection(title: "Usage") {
+                detailSection(title: HistoryStrings.usage) {
                     HStack(spacing: 8) {
-                        usageValue("Context", value: usage.contextTokens ?? usage.inputTokens)
-                        usageValue("Output", value: usage.outputTokens)
+                        usageValue(HistoryStrings.context, value: usage.contextTokens ?? usage.inputTokens)
+                        usageValue(HistoryStrings.output, value: usage.outputTokens)
                         if let cost = usage.totalCostUSD {
                             Text(String(format: "$%.3f", cost))
-                                .font(.system(size: 8.5, weight: .medium))
+                                .font(KouenDesign.Typography.SUI.history(.caption, weight: .medium))
                                 .foregroundStyle(Color(nsColor: c.textSecondary))
                         }
                     }
@@ -92,8 +99,9 @@ struct HistorySessionDetailsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: record) {
-            recovered = nil
+        // Not keyed on the whole record: a live update must not blank the headers or re-read
+        // the transcript unless turns without a project are still present (see `recoveryKey`).
+        .task(id: Self.recoveryKey(for: record)) {
             let projects = await recoverTurnProjects(record)
             if !Task.isCancelled { recovered = projects }
         }
@@ -103,7 +111,7 @@ struct HistorySessionDetailsView: View {
     private func detailSection<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 8.5, weight: .bold))
+                .font(KouenDesign.Typography.SUI.history(.caption, weight: .bold))
                 .foregroundStyle(Color(nsColor: KouenDesign.chrome.textTertiary))
             content()
         }
@@ -111,7 +119,7 @@ struct HistorySessionDetailsView: View {
 
     private func unavailableText(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 9))
+            .font(KouenDesign.Typography.SUI.history(.caption))
             .foregroundStyle(Color(nsColor: KouenDesign.chrome.textTertiary))
     }
 
@@ -119,12 +127,12 @@ struct HistorySessionDetailsView: View {
     private func usageValue(_ title: String, value: Int?) -> some View {
         if let value {
             HStack(spacing: 2) {
-                Text(title + ":")
+                Text(HistoryStrings.labelColon(title))
                     .foregroundStyle(Color(nsColor: KouenDesign.chrome.textTertiary))
-                Text("\(value)")
+                Text(String(value))
                     .foregroundStyle(Color(nsColor: KouenDesign.chrome.textSecondary))
             }
-            .font(.system(size: 8.5, weight: .medium))
+            .font(KouenDesign.Typography.SUI.history(.caption, weight: .medium))
         }
     }
 }

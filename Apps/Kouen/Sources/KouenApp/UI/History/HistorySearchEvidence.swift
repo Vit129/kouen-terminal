@@ -26,23 +26,23 @@ struct HistorySearchEvidence: View {
         if !terms.isEmpty {
             VStack(alignment: .leading, spacing: 3) {
                 if matches(title) {
-                    Text("Title match")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(Color.accentColor)
+                    Text(HistoryStrings.titleMatch)
+                        .font(KouenDesign.Typography.SUI.history(.caption, weight: .medium))
+                        .foregroundStyle(Color(nsColor: KouenDesign.chrome.accent))
                 }
                 if let branch, matches(branch) {
-                    evidenceRow("Branch", text: branch, lineLimit: 3)
+                    evidenceRow(HistoryStrings.branch, text: branch, lineLimit: 3)
                 }
                 if matches(repo) {
-                    evidenceRow("Repo", text: repo, lineLimit: 2)
+                    evidenceRow(HistoryStrings.repo, text: repo, lineLimit: 2)
                 }
                 if matches(agent) {
-                    evidenceRow("Agent", text: agent, lineLimit: 2)
+                    evidenceRow(HistoryStrings.agent, text: agent, lineLimit: 2)
                 }
-                if let file { evidenceRow("File", text: file, lineLimit: 2) }
-                if let tool { evidenceRow("Tool", text: tool, lineLimit: 2) }
+                if let file { evidenceRow(HistoryStrings.file, text: file, lineLimit: 2) }
+                if let tool { evidenceRow(HistoryStrings.tool, text: tool, lineLimit: 2) }
                 if let snippet, !snippet.isEmpty {
-                    evidenceRow(isSemantic ? "Related" : "Content", text: snippet, lineLimit: 3)
+                    evidenceRow(isSemantic ? HistoryStrings.related : HistoryStrings.content, text: snippet, lineLimit: 3)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -53,8 +53,8 @@ struct HistorySearchEvidence: View {
     private func evidenceRow(_ label: String, text: String, lineLimit: Int) -> some View {
         HStack(alignment: .top, spacing: 5) {
             Text(label)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
+                .font(KouenDesign.Typography.SUI.history(.caption, weight: .semibold))
+                .foregroundStyle(Color(nsColor: KouenDesign.chrome.accent))
             highlighted(text)
                 .lineLimit(lineLimit)
                 .frame(maxWidth: .infinity, alignment: .leading)

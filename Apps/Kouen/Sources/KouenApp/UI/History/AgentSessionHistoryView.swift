@@ -35,18 +35,18 @@ public struct AgentSessionHistoryView: View {
             // Search bar on top
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11))
+                    .font(KouenDesign.Typography.SUI.history(.body))
                     .foregroundStyle(Color(nsColor: c.textTertiary))
-                TextField("Search prompts, conversations, and session details", text: $model.searchQuery)
+                TextField(HistoryStrings.searchPlaceholder, text: $model.searchQuery)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 11))
+                    .font(KouenDesign.Typography.SUI.history(.body))
                     .focused($isSearchFocused)
                 if !model.searchQuery.isEmpty {
                     Button {
                         model.searchQuery = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 10))
+                            .font(KouenDesign.Typography.SUI.history(.label))
                             .foregroundStyle(Color(nsColor: c.textTertiary))
                     }
                     .buttonStyle(.plain)
@@ -67,7 +67,7 @@ public struct AgentSessionHistoryView: View {
             // Scope selector follows the active workspace, project, or full history index.
             Picker("", selection: $model.selectedScope) {
                 ForEach(HistoryScope.allCases) { scope in
-                    Text(scope.rawValue).tag(scope)
+                    Text(HistoryStrings.scopeTitle(scope)).tag(scope)
                 }
             }
             .pickerStyle(.segmented)
@@ -94,8 +94,8 @@ public struct AgentSessionHistoryView: View {
                     Spacer()
                     ProgressView()
                         .controlSize(.small)
-                    Text("Scanning agent transcripts...")
-                        .font(.system(size: 11))
+                    Text(HistoryStrings.scanningTranscripts)
+                        .font(KouenDesign.Typography.SUI.history(.body))
                         .foregroundStyle(Color(nsColor: c.textTertiary))
                     Spacer()
                 }
@@ -103,19 +103,19 @@ public struct AgentSessionHistoryView: View {
                 VStack(spacing: 8) {
                     Spacer()
                     Image(systemName: "clock.arrow.circlepath")
-                        .font(.system(size: 24))
+                        .font(KouenDesign.Typography.SUI.history(.display))
                         .foregroundStyle(Color(nsColor: c.textTertiary))
                     Text(emptyStateTitle)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(KouenDesign.Typography.SUI.history(.body, weight: .medium))
                         .foregroundStyle(Color(nsColor: c.textSecondary))
                     if !model.searchQuery.isEmpty || model.selectedScope != .repo || !model.selectedAgents.isEmpty {
                         HStack(spacing: 8) {
                             if !model.searchQuery.isEmpty {
-                                Button("Clear search") { model.searchQuery = "" }
+                                Button(HistoryStrings.clearSearch) { model.searchQuery = "" }
                                     .buttonStyle(.plain)
                                     .foregroundStyle(Color(nsColor: c.accent))
                             }
-                            Button("Reset filters") {
+                            Button(HistoryStrings.resetFilters) {
                                 model.searchQuery = ""
                                 model.selectedScope = .repo
                                 model.selectedAgents.removeAll()
@@ -123,12 +123,12 @@ public struct AgentSessionHistoryView: View {
                             .buttonStyle(.plain)
                             .foregroundStyle(Color(nsColor: c.accent))
                         }
-                        .font(.system(size: 10))
+                        .font(KouenDesign.Typography.SUI.history(.label))
                     }
                     if model.records.isEmpty && model.searchQuery.isEmpty {
                         // Cloud Agents started on the web leave no local transcript to scan (P55).
-                        Text("Antigravity Cloud Agents live on antigravity.google.com")
-                            .font(.system(size: 10))
+                        Text(HistoryStrings.cloudAgentsNote)
+                            .font(KouenDesign.Typography.SUI.history(.label))
                             .foregroundStyle(Color(nsColor: c.textTertiary))
                     }
                     Spacer()
@@ -144,8 +144,8 @@ public struct AgentSessionHistoryView: View {
                                 Button {
                                     model.loadMore()
                                 } label: {
-                                    Text("Load More")
-                                        .font(.system(size: 10.5, weight: .medium))
+                                    Text(HistoryStrings.loadMore)
+                                        .font(KouenDesign.Typography.SUI.history(.body, weight: .medium))
                                         .foregroundStyle(Color(nsColor: c.textSecondary))
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 6)
@@ -205,7 +205,7 @@ public struct AgentSessionHistoryView: View {
     private var agentFilterMenu: some View {
         let c = KouenDesign.chrome
         HStack(spacing: 4) {
-            agentFilterChip(title: "All", kind: nil)
+            agentFilterChip(title: HistoryStrings.allAgents, kind: nil)
                 .fixedSize()
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -233,15 +233,15 @@ public struct AgentSessionHistoryView: View {
                 Button {
                     isManagingAgentShortcuts = true
                 } label: {
-                    Label("Manage shortcuts…", systemImage: "slider.horizontal.3")
+                    Label(HistoryStrings.manageShortcutsMenu, systemImage: "slider.horizontal.3")
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text("More")
+                    Text(HistoryStrings.more)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(KouenDesign.Typography.SUI.history(.micro, weight: .semibold))
                 }
-                .font(.system(size: 10, weight: .medium))
+                .font(KouenDesign.Typography.SUI.history(.label, weight: .medium))
                 .foregroundStyle(Color(nsColor: c.textSecondary))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 4)
@@ -253,7 +253,7 @@ public struct AgentSessionHistoryView: View {
             .fixedSize()
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
-            .help("More agent filters and shortcut settings")
+            .help(HistoryStrings.moreFiltersHelp)
         }
         .accessibilityElement(children: .contain)
         .popover(isPresented: $isManagingAgentShortcuts, arrowEdge: .bottom) {
@@ -283,7 +283,7 @@ public struct AgentSessionHistoryView: View {
                         .foregroundStyle(Color(nsColor: tint))
                 }
                 Text(title)
-                    .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
+                    .font(KouenDesign.Typography.SUI.history(.label, weight: isSelected ? .semibold : .regular))
                     .foregroundStyle(Color(nsColor: isSelected ? c.textPrimary : c.textSecondary))
             }
             .padding(.horizontal, 6)
@@ -293,13 +293,13 @@ public struct AgentSessionHistoryView: View {
             .overlay(Capsule().stroke(isSelected ? Color(nsColor: tint).opacity(0.55) : Color(nsColor: c.border), lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .help(kind.map { "Show only \($0.displayName) sessions" } ?? "Show sessions from all agents")
+        .help(HistoryStrings.filterChipHelp(agentName: kind?.displayName))
     }
 
     private var emptyStateTitle: String {
-        if !model.searchQuery.isEmpty { return "No sessions match this search" }
-        if !model.selectedAgents.isEmpty || model.selectedScope != .repo { return "No sessions match these filters" }
-        return "No session history found"
+        if !model.searchQuery.isEmpty { return HistoryStrings.noMatchSearch }
+        if !model.selectedAgents.isEmpty || model.selectedScope != .repo { return HistoryStrings.noMatchFilters }
+        return HistoryStrings.noHistory
     }
 
     // MARK: - Sub-header
@@ -308,30 +308,30 @@ public struct AgentSessionHistoryView: View {
         let c = KouenDesign.chrome
         HStack(alignment: .center) {
             Text(historyCountText)
-                .font(.system(size: 10))
+                .font(KouenDesign.Typography.SUI.history(.label))
                 .foregroundStyle(Color(nsColor: c.textTertiary))
                 .lineLimit(1)
-                .help("Counts use the current repository scope and selected agent filters")
+                .help(HistoryStrings.countsHelp)
             Spacer()
             Button {
                 model.refresh(force: true)
             } label: {
                 Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 10, weight: .medium))
+                    .font(KouenDesign.Typography.SUI.history(.label, weight: .medium))
                     .foregroundStyle(Color(nsColor: c.textSecondary))
             }
             .buttonStyle(.plain)
-            .help("Refresh history from disk")
+            .help(HistoryStrings.refreshHelp)
         }
     }
 
     private var historyCountText: String {
-        if model.isLoading { return "Scanning history… results may be incomplete" }
-        if model.isSearching { return "Searching…" }
+        if model.isLoading { return HistoryStrings.scanningIncomplete }
+        if model.isSearching { return HistoryStrings.searching }
         if !model.searchQuery.isEmpty {
-            return "\(model.filteredRecords.count) of \(model.searchableRecordsCount) sessions"
+            return HistoryStrings.sessionsOf(model.filteredRecords.count, model.searchableRecordsCount)
         }
-        return "\(model.windowedRecords.count) of \(model.filteredRecords.count) sessions"
+        return HistoryStrings.sessionsOf(model.windowedRecords.count, model.filteredRecords.count)
     }
 
     // MARK: - Section
@@ -348,16 +348,16 @@ public struct AgentSessionHistoryView: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(KouenDesign.Typography.SUI.history(.micro, weight: .semibold))
                         .foregroundStyle(Color(nsColor: c.textTertiary))
                     Text(group.title.uppercased())
                         .lineLimit(1)
                         .help(group.projectRoot ?? group.title)
-                        .font(.system(size: 9.5, weight: .bold))
+                        .font(KouenDesign.Typography.SUI.history(.label, weight: .bold))
                         .foregroundStyle(Color(nsColor: c.textTertiary))
                     Spacer()
-                    Text("\(group.records.count)")
-                        .font(.system(size: 9, weight: .medium))
+                    Text(String(group.records.count))
+                        .font(KouenDesign.Typography.SUI.history(.caption, weight: .medium))
                         .foregroundStyle(Color(nsColor: c.textTertiary))
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
@@ -384,16 +384,15 @@ public struct AgentSessionHistoryView: View {
     private var footerView: some View {
         let c = KouenDesign.chrome
         let totalCount = model.displayRecords.count
-        let repoSuffix = model.selectedScope == .all ? " · all repos" : ""
-        let countText = "\(totalCount) session\(totalCount == 1 ? "" : "s")\(repoSuffix)"
+        let countText = HistoryStrings.footerCount(totalCount, allRepos: model.selectedScope == .all)
 
         HStack {
             Text(countText)
-                .font(.system(size: 10))
+                .font(KouenDesign.Typography.SUI.history(.label))
                 .foregroundStyle(Color(nsColor: c.textTertiary))
             Spacer()
-            Text("↑↓ · ⏎ resume · ⌥⏎ menu")
-                .font(.system(size: 9.5))
+            Text(HistoryStrings.footerHints)
+                .font(KouenDesign.Typography.SUI.history(.label))
                 .foregroundStyle(Color(nsColor: c.textTertiary))
         }
     }
@@ -416,7 +415,7 @@ public struct AgentSessionHistoryView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     // Line 1: Title
                     highlightedText(
-                        record.title.isEmpty ? "Untitled Session" : record.title,
+                        record.title.isEmpty ? HistoryStrings.untitledSession : record.title,
                         query: model.searchQuery,
                         baseColor: isSelected ? c.textPrimary : c.textSecondary,
                         highlightColor: NSColor.controlAccentColor,
@@ -432,7 +431,7 @@ public struct AgentSessionHistoryView: View {
 
                         if let tag = record.surfaceTag {
                             Text(tag)
-                                .font(.system(size: 8, weight: .semibold))
+                                .font(KouenDesign.Typography.SUI.history(.micro, weight: .semibold))
                                 .padding(.horizontal, 3)
                                 .padding(.vertical, 1)
                                 .background(Color(nsColor: c.surfaceElevated))
@@ -445,39 +444,39 @@ public struct AgentSessionHistoryView: View {
                                 Circle()
                                     .fill(Color(nsColor: c.success))
                                     .frame(width: 5, height: 5)
-                                Text("live")
-                                    .font(.system(size: 9, weight: .medium))
+                                Text(HistoryStrings.live)
+                                    .font(KouenDesign.Typography.SUI.history(.caption, weight: .medium))
                                     .foregroundStyle(Color(nsColor: c.success))
                             }
-                            Text("·")
-                                .font(.system(size: 8))
+                            Text(HistoryStrings.separator)
+                                .font(KouenDesign.Typography.SUI.history(.micro))
                                 .foregroundStyle(Color(nsColor: c.textTertiary))
                         }
 
-                        Text("\(record.messageCount) msgs")
-                            .font(.system(size: 9))
+                        Text(HistoryStrings.messages(record.messageCount))
+                            .font(KouenDesign.Typography.SUI.history(.caption))
                             .foregroundStyle(Color(nsColor: c.textTertiary))
 
-                        Text("·")
-                            .font(.system(size: 8))
+                        Text(HistoryStrings.separator)
+                            .font(KouenDesign.Typography.SUI.history(.micro))
                             .foregroundStyle(Color(nsColor: c.textTertiary))
 
                         Text(relativeDate(record.updatedAt))
-                            .font(.system(size: 9))
+                            .font(KouenDesign.Typography.SUI.history(.caption))
                             .foregroundStyle(Color(nsColor: c.textTertiary))
 
                         if !record.worktreeAvailable {
-                            Text("·")
-                                .font(.system(size: 8))
+                            Text(HistoryStrings.separator)
+                                .font(KouenDesign.Typography.SUI.history(.micro))
                                 .foregroundStyle(Color(nsColor: c.textTertiary))
-                            Text("worktree unavailable")
-                                .font(.system(size: 8.5, weight: .medium))
+                            Text(HistoryStrings.worktreeUnavailable)
+                                .font(KouenDesign.Typography.SUI.history(.caption, weight: .medium))
                                 .foregroundStyle(Color(nsColor: c.danger))
                         }
 
                         if showRepo {
-                            Text("·")
-                                .font(.system(size: 8))
+                            Text(HistoryStrings.separator)
+                                .font(KouenDesign.Typography.SUI.history(.micro))
                                 .foregroundStyle(Color(nsColor: c.textTertiary))
                             highlightedText(
                                 model.projectName(for: record.projectPath),
@@ -491,12 +490,12 @@ public struct AgentSessionHistoryView: View {
                         }
 
                         if isNotMainBranch, let branch = record.gitBranch {
-                            Text("·")
-                                .font(.system(size: 8))
+                            Text(HistoryStrings.separator)
+                                .font(KouenDesign.Typography.SUI.history(.micro))
                                 .foregroundStyle(Color(nsColor: c.textTertiary))
                             HStack(spacing: 2) {
                                 Image(systemName: "arrow.triangle.branch")
-                                    .font(.system(size: 7.5))
+                                    .font(KouenDesign.Typography.SUI.history(.micro))
                                 highlightedText(
                                     branch,
                                     query: model.searchQuery,
@@ -511,25 +510,25 @@ public struct AgentSessionHistoryView: View {
                         }
 
                         if model.isSemanticMatch(for: record) {
-                            Text("·")
-                                .font(.system(size: 8))
+                            Text(HistoryStrings.separator)
+                                .font(KouenDesign.Typography.SUI.history(.micro))
                                 .foregroundStyle(Color(nsColor: c.textTertiary))
-                            Text("Semantic")
-                                .font(.system(size: 7.5, weight: .semibold))
+                            Text(HistoryStrings.semantic)
+                                .font(KouenDesign.Typography.SUI.history(.micro, weight: .semibold))
                                 .padding(.horizontal, 3.5)
                                 .padding(.vertical, 0.5)
-                                .background(Color.purple.opacity(0.18))
-                                .foregroundStyle(Color.purple)
+                                .background(KouenDesign.Colors.SUI.semantic.opacity(0.18))
+                                .foregroundStyle(KouenDesign.Colors.SUI.semantic)
                                 .clipShape(RoundedRectangle(cornerRadius: 2.5))
                         }
 
                         if !model.searchQuery.isEmpty, let loc = model.matchLocation(for: record) {
-                            Text("·")
-                                .font(.system(size: 8))
+                            Text(HistoryStrings.separator)
+                                .font(KouenDesign.Typography.SUI.history(.micro))
                                 .foregroundStyle(Color(nsColor: c.textTertiary))
                             Text(loc.description)
-                                .font(.system(size: 8.5, weight: .medium))
-                                .foregroundStyle(Color.accentColor)
+                                .font(KouenDesign.Typography.SUI.history(.caption, weight: .medium))
+                                .foregroundStyle(Color(nsColor: KouenDesign.chrome.accent))
                                 .lineLimit(1)
                         }
 
@@ -575,11 +574,11 @@ public struct AgentSessionHistoryView: View {
         .id(record.id)
         .padding(.horizontal, 7)
         .padding(.vertical, 5)
-        .background(isSelected ? Color.accentColor.opacity(0.12) : Color(nsColor: c.surfaceElevated))
+        .background(isSelected ? Color(nsColor: KouenDesign.chrome.accent).opacity(0.12) : Color(nsColor: c.surfaceElevated))
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .stroke(isSelected ? Color.accentColor.opacity(0.4) : Color(nsColor: c.border), lineWidth: 1)
+                .stroke(isSelected ? Color(nsColor: KouenDesign.chrome.accent).opacity(0.4) : Color(nsColor: c.border), lineWidth: 1)
         )
         .contextMenu {
             sessionContextMenuItems(for: record)
@@ -589,7 +588,7 @@ public struct AgentSessionHistoryView: View {
     // MARK: - Split Action Button
     @ViewBuilder
     private func splitActionButton(for record: AgentSessionRecord, isLive: Bool) -> some View {
-        let mainTitle = isLive ? "Go to tab" : "Resume"
+        let mainTitle = isLive ? HistoryStrings.goToTab : HistoryStrings.resume
         let mainIcon = isLive ? "arrow.right.circle.fill" : "play.fill"
 
         HStack(spacing: 0) {
@@ -599,18 +598,18 @@ public struct AgentSessionHistoryView: View {
             } label: {
                 HStack(spacing: 3) {
                     Image(systemName: mainIcon)
-                        .font(.system(size: 8.5))
+                        .font(KouenDesign.Typography.SUI.history(.caption))
                     Text(mainTitle)
-                        .font(.system(size: 9.5, weight: .semibold))
+                        .font(KouenDesign.Typography.SUI.history(.label, weight: .semibold))
                 }
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3.5)
-                .background(Color.accentColor)
+                .background(Color(nsColor: KouenDesign.chrome.accent))
                 .foregroundStyle(Color.white)
             }
             .buttonStyle(.plain)
             .disabled(!isLive && !canResume(record))
-            .help(!isLive && !canResume(record) ? "This session's worktree is unavailable" : mainTitle)
+            .help(!isLive && !canResume(record) ? HistoryStrings.resumeUnavailableHelp : mainTitle)
 
             Divider()
                 .frame(height: 12)
@@ -621,10 +620,10 @@ public struct AgentSessionHistoryView: View {
                 sessionContextMenuItems(for: record)
             } label: {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 7.5, weight: .bold))
+                    .font(KouenDesign.Typography.SUI.history(.micro, weight: .bold))
                     .padding(.horizontal, 5)
                     .padding(.vertical, 3.5)
-                    .background(Color.accentColor)
+                    .background(Color(nsColor: KouenDesign.chrome.accent))
                     .foregroundStyle(Color.white)
             }
             .menuStyle(.borderlessButton)
@@ -636,7 +635,7 @@ public struct AgentSessionHistoryView: View {
     @ViewBuilder
     private func sessionContextMenuItems(for record: AgentSessionRecord) -> some View {
         let isLive = record.liveStatus != nil || record.placement == .cloud || record.placement == .background || record.placement == .remoteControl
-        let mainTitle = isLive ? "Go to tab" : "Resume"
+        let mainTitle = isLive ? HistoryStrings.goToTab : HistoryStrings.resume
         let mainIcon = isLive ? "arrow.right.circle.fill" : "play.fill"
         let candidates = AgentLaunchCommands.configs.keys
             .filter { $0 != .cursor && $0 != record.agentKind }
@@ -653,7 +652,7 @@ public struct AgentSessionHistoryView: View {
             Button {
                 onResume?(record)
             } label: {
-                Label("Resume in new tab", systemImage: "play.fill")
+                Label(HistoryStrings.resumeInNewTab, systemImage: "play.fill")
             }
             .disabled(!canResume(record))
         }
@@ -664,7 +663,7 @@ public struct AgentSessionHistoryView: View {
                 Button {
                     onHandoff?(record, target)
                 } label: {
-                    Text("Hand off to \(target.displayName)")
+                    Text(HistoryStrings.handOff(to: target.displayName))
                 }
             }
         }
@@ -675,27 +674,27 @@ public struct AgentSessionHistoryView: View {
             Button {
                 copyResumeCommand(record, turnIndex: turn)
             } label: {
-                Label("Copy command for turn #\(turn + 1) (\(loc.relativePosition))", systemImage: "arrow.turn.down.right")
+                Label(HistoryStrings.copyCommandForTurn(turn + 1, position: loc.relativePosition), systemImage: "arrow.turn.down.right")
             }
         }
 
         Button {
             copyResumeCommand(record)
         } label: {
-            Label("Copy resume command", systemImage: "doc.on.doc")
+            Label(HistoryStrings.copyResumeCommand, systemImage: "doc.on.doc")
         }
 
         Button {
             copyToPasteboard(record.id)
         } label: {
-            Label("Copy session ID", systemImage: "number")
+            Label(HistoryStrings.copySessionID, systemImage: "number")
         }
     }
 
     private func showOptionMenu(for record: AgentSessionRecord) {
-        let menu = NSMenu(title: "Session Options")
+        let menu = NSMenu(title: HistoryStrings.sessionOptions)
         let isLive = record.liveStatus != nil || record.placement == .cloud || record.placement == .background || record.placement == .remoteControl
-        let mainTitle = isLive ? "Go to tab" : "Resume"
+        let mainTitle = isLive ? HistoryStrings.goToTab : HistoryStrings.resume
         let mainIcon = isLive ? "arrow.right.circle.fill" : "play.fill"
         let candidates = AgentLaunchCommands.configs.keys
             .filter { $0 != .cursor && $0 != record.agentKind }
@@ -708,7 +707,7 @@ public struct AgentSessionHistoryView: View {
         menu.addItem(primaryItem)
 
         if isLive {
-            let resumeItem = makeMenuItem(title: "Resume in new tab", systemImage: "play.fill") { [self] in
+            let resumeItem = makeMenuItem(title: HistoryStrings.resumeInNewTab, systemImage: "play.fill") { [self] in
                 self.onResume?(record)
             }
             resumeItem.isEnabled = canResume(record)
@@ -718,7 +717,7 @@ public struct AgentSessionHistoryView: View {
         if !candidates.isEmpty {
             menu.addItem(NSMenuItem.separator())
             for target in candidates {
-                menu.addItem(makeMenuItem(title: "Hand off to \(target.displayName)") { [self] in
+                menu.addItem(makeMenuItem(title: HistoryStrings.handOff(to: target.displayName)) { [self] in
                     self.onHandoff?(record, target)
                 })
             }
@@ -726,15 +725,15 @@ public struct AgentSessionHistoryView: View {
 
         menu.addItem(NSMenuItem.separator())
         if let loc = model.matchLocation(for: record), let turn = loc.turnIndex {
-            menu.addItem(makeMenuItem(title: "Copy command for turn #\(turn + 1) (\(loc.relativePosition))", systemImage: "arrow.turn.down.right") { [self] in
+            menu.addItem(makeMenuItem(title: HistoryStrings.copyCommandForTurn(turn + 1, position: loc.relativePosition), systemImage: "arrow.turn.down.right") { [self] in
                 self.copyResumeCommand(record, turnIndex: turn)
             })
         }
-        menu.addItem(makeMenuItem(title: "Copy resume command", systemImage: "doc.on.doc") { [self] in
+        menu.addItem(makeMenuItem(title: HistoryStrings.copyResumeCommand, systemImage: "doc.on.doc") { [self] in
             self.copyResumeCommand(record)
         })
         // Antigravity 2.0 / summary-only rows have no CLI resume; the ID is what the app needs.
-        menu.addItem(makeMenuItem(title: "Copy session ID", systemImage: "number") { [self] in
+        menu.addItem(makeMenuItem(title: HistoryStrings.copySessionID, systemImage: "number") { [self] in
             self.copyToPasteboard(record.id)
         })
 
@@ -870,10 +869,10 @@ private final class HistoryMenuProxy: NSObject {
 private extension AgentKind {
     var filterChipName: String {
         switch self {
-        case .claudeCode: return "Claude"
-        case .copilot: return "Copilot"
-        case .codex: return "Codex"
-        case .antigravity: return "Antigravity"
+        case .claudeCode: return HistoryStrings.chipClaude
+        case .copilot: return HistoryStrings.chipCopilot
+        case .codex: return HistoryStrings.chipCodex
+        case .antigravity: return HistoryStrings.chipAntigravity
         default: return displayName
         }
     }

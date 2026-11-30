@@ -309,12 +309,12 @@ public final class AgentSessionHistoryModel: ObservableObject {
 
         if !searchQuery.isEmpty {
             cachedGroupedRecords = rawWindowed.isEmpty ? [] : [
-                Section(id: "search", title: "Best matches", records: rawWindowed, projectRoot: nil)
+                Section(id: "search", title: HistoryStrings.bestMatches, records: rawWindowed, projectRoot: nil)
             ]
         } else if selectedScope == .repo {
             let byDate = Dictionary(grouping: rawWindowed) { AgentHistoryDateGroup.group(for: $0.updatedAt) }
             cachedGroupedRecords = AgentHistoryDateGroup.allCases.compactMap { group in
-                byDate[group].map { Section(id: group.rawValue, title: group.rawValue, records: $0, projectRoot: nil) }
+                byDate[group].map { Section(id: group.rawValue, title: HistoryStrings.dateGroupTitle(group), records: $0, projectRoot: nil) }
             }
         } else {
             cachedGroupedRecords = projectSections(for: rawWindowed)
@@ -332,30 +332,13 @@ public final class AgentSessionHistoryModel: ObservableObject {
     }
 
     private func projectSections(for records: [AgentSessionRecord]) -> [Section] {
-        var orderedRoots: [String] = []
-        var byProject: [String: [AgentSessionRecord]] = [:]
-        for record in records {
-            let root = projectRoot(for: record.projectPath)
-            if byProject[root] == nil { orderedRoots.append(root) }
-            byProject[root, default: []].append(record)
-        }
-
         let activeRoot = selectedScope == .workspace ? repoRootCache[activeCWDProvider()] : nil
-        if let activeRoot, let index = orderedRoots.firstIndex(of: activeRoot) {
-            orderedRoots.remove(at: index)
-            orderedRoots.insert(activeRoot, at: 0)
-        }
-
-        let nameCounts = Dictionary(grouping: orderedRoots, by: projectName(for:)).mapValues(\.count)
-        return orderedRoots.compactMap { root in
-            guard let records = byProject[root] else { return nil }
-            let name = projectName(for: root)
-            let label = nameCounts[name, default: 0] > 1
-                ? "\(name) · \((root as NSString).deletingLastPathComponent)"
-                : name
-            let title = root == activeRoot ? "Current Project · \(label)" : label
-            return Section(id: "project:\(root)", title: title, records: records, projectRoot: root)
-        }
+        return AgentHistoryGrouping.projectGroups(
+            records: records,
+            rootFor: projectRoot(for:),
+            activeRoot: activeRoot,
+            labels: HistoryStrings.groupingLabels
+        ).map { Section(id: "project:\($0.root)", title: $0.title, records: $0.records, projectRoot: $0.root) }
     }
 
     func projectRoot(for path: String) -> String {
@@ -363,9 +346,7 @@ public final class AgentSessionHistoryModel: ObservableObject {
     }
 
     func projectName(for path: String) -> String {
-        let root = projectRoot(for: path)
-        let name = (root as NSString).lastPathComponent
-        return name.isEmpty ? "Unknown Project" : name
+        AgentHistoryGrouping.projectName(forRoot: projectRoot(for: path), unknown: HistoryStrings.unknownProject)
     }
 
     struct RecoveredTurnProjects: Sendable {
@@ -588,10 +569,7 @@ public final class AgentSessionHistoryModel: ObservableObject {
             return (hits.map(\.record), cache, snippets, matchLocations, semanticMatchIDs, metadata, Set(hits.prefix(50).map { $0.record.id }), scopedRecords.count)
         }
 
-        let newestFirst = scopedRecords.sorted {
-            if $0.updatedAt == $1.updatedAt { return $0.id < $1.id }
-            return $0.updatedAt > $1.updatedAt
-        }
+        let newestFirst = AgentHistoryGrouping.newestFirst(scopedRecords)
         return (newestFirst, cache, [:], [:], [], [:], [], scopedRecords.count)
     }
 

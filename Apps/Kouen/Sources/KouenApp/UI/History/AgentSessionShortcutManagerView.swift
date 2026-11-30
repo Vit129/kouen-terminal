@@ -22,54 +22,54 @@ struct AgentSessionShortcutManagerView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Manage shortcuts")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text("Choose up to five visible agents")
-                        .font(.system(size: 10))
+                    Text(HistoryStrings.manageShortcutsTitle)
+                        .font(KouenDesign.Typography.SUI.history(.title, weight: .semibold))
+                    Text(HistoryStrings.chooseUpToFive)
+                        .font(KouenDesign.Typography.SUI.history(.label))
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
-                Text("\(model.agentShortcutKinds.count) of 5")
-                    .font(.system(size: 10, weight: .medium))
+                Text(HistoryStrings.shortcutsCount(model.agentShortcutKinds.count))
+                    .font(KouenDesign.Typography.SUI.history(.label, weight: .medium))
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel("\(model.agentShortcutKinds.count) of 5 shortcuts selected")
+                    .accessibilityLabel(HistoryStrings.shortcutsSelected(model.agentShortcutKinds.count))
             }
 
             Divider()
 
             VStack(alignment: .leading, spacing: 5) {
-                Text("Shortcut order")
-                    .font(.system(size: 10, weight: .semibold))
+                Text(HistoryStrings.shortcutOrder)
+                    .font(KouenDesign.Typography.SUI.history(.label, weight: .semibold))
                     .foregroundStyle(.secondary)
                 if model.agentShortcutKinds.isEmpty {
-                    Text("No shortcuts selected")
-                        .font(.system(size: 10))
+                    Text(HistoryStrings.noShortcuts)
+                        .font(KouenDesign.Typography.SUI.history(.label))
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(Array(model.agentShortcutKinds.enumerated()), id: \.element) { index, kind in
                         HStack(spacing: 7) {
                             Image(systemName: "line.3.horizontal")
-                                .font(.system(size: 9, weight: .medium))
+                                .font(KouenDesign.Typography.SUI.history(.caption, weight: .medium))
                                 .foregroundStyle(.secondary)
                                 .frame(width: 12, height: 18)
                                 .contentShape(Rectangle())
-                                .accessibilityLabel("Reorder \(kind.displayName) shortcut")
-                                .accessibilityHint("Drag to change shortcut order")
-                                .help("Drag to reorder")
-                            Text("\(index + 1)")
-                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .accessibilityLabel(HistoryStrings.reorderLabel(kind.displayName))
+                                .accessibilityHint(HistoryStrings.reorderHint)
+                                .help(HistoryStrings.dragToReorder)
+                            Text(String(index + 1))
+                                .font(KouenDesign.Typography.SUI.history(.label, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(.secondary)
                                 .frame(width: 16, alignment: .trailing)
                             Image(nsImage: AgentIconRenderer.templateOrMonogramImage(for: kind, size: 12))
                                 .resizable()
                                 .frame(width: 12, height: 12)
                             Text(kind.displayName)
-                                .font(.system(size: 11))
+                                .font(KouenDesign.Typography.SUI.history(.body))
                             Spacer()
                         }
                         .padding(.horizontal, 5)
                         .padding(.vertical, 3)
-                        .background(targetedShortcut == kind ? Color.accentColor.opacity(0.16) : Color.clear)
+                        .background(targetedShortcut == kind ? Color(nsColor: KouenDesign.chrome.accent).opacity(0.16) : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                         .contentShape(Rectangle())
                         .onDrag { beginShortcutDrag(kind) } preview: {
@@ -80,7 +80,7 @@ struct AgentSessionShortcutManagerView: View {
                                     .resizable()
                                     .frame(width: 12, height: 12)
                                 Text(kind.displayName)
-                                    .font(.system(size: 11, weight: .medium))
+                                    .font(KouenDesign.Typography.SUI.history(.body, weight: .medium))
                             }
                             .padding(8)
                             .background(.regularMaterial)
@@ -109,8 +109,8 @@ struct AgentSessionShortcutManagerView: View {
                         Toggle(isOn: shortcutBinding(for: kind)) {
                             HStack(spacing: 7) {
                                 if let shortcutIndex = model.agentShortcutKinds.firstIndex(of: kind) {
-                                    Text("\(shortcutIndex + 1)")
-                                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                                    Text(String(shortcutIndex + 1))
+                                        .font(KouenDesign.Typography.SUI.history(.caption, weight: .semibold, design: .monospaced))
                                         .foregroundStyle(.secondary)
                                         .frame(width: 14, alignment: .trailing)
                                 }
@@ -118,7 +118,7 @@ struct AgentSessionShortcutManagerView: View {
                                     .resizable()
                                     .frame(width: 12, height: 12)
                                 Text(kind.displayName)
-                                    .font(.system(size: 11))
+                                    .font(KouenDesign.Typography.SUI.history(.body))
                             }
                         }
                         .toggleStyle(.checkbox)
@@ -131,11 +131,11 @@ struct AgentSessionShortcutManagerView: View {
             Divider()
 
             HStack {
-                Text("Changes are saved automatically")
-                    .font(.system(size: 9.5))
+                Text(HistoryStrings.autoSaved)
+                    .font(KouenDesign.Typography.SUI.history(.label))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Done", action: onDone)
+                Button(HistoryStrings.done, action: onDone)
                     .keyboardShortcut(.defaultAction)
             }
         }
