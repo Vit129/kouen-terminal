@@ -1,12 +1,12 @@
-// Generated from the CHANGELOG.md [4.24.3] block by Scripts/generate-release-notes.swift.
+// Generated from the CHANGELOG.md [4.24.4] block by Scripts/generate-release-notes.swift.
 // DO NOT EDIT BY HAND — regenerate in release prep after updating CHANGELOG.md:
 //   swift Scripts/generate-release-notes.swift
 // Drift guards: ReleaseNotesGuardTests (version + changelog digest), package-app.sh.
 
 extension ReleaseNotes {
     public static let current = ReleaseNotes(
-        version: "4.24.3",
-        changelogDigest: "fe8204a7536077df",
+        version: "4.24.4",
+        changelogDigest: "e2fd45f09972d71e",
         sections: [
             Section(title: "Documentation", items: [
                 "Allow headless packages in the CLI thin-client rule (2d8d199)",
