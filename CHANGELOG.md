@@ -5,6 +5,18 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [Unreleased]
+
+### Changed
+- Speed up VT parser, scroll and UTF-8 print hot paths (5-11x throughput)
+
+## [4.24.5] - 2026-11-30
+
+### Changed
+- Speed up VT parser and screen hot paths ([`1d1dd25`](https://github.com/Vit129/kouen-terminal/commit/1d1dd2556ee4c005400aa4261f28782f0e869e97))
+- Second pass on print/scroll/decode hot paths ([`9f65867`](https://github.com/Vit129/kouen-terminal/commit/9f65867e335e9e8dc2ec0ed11614b40860d5b6fa))
+
+
 ## [4.24.4] - 2026-11-30
 
 ### Documentation
