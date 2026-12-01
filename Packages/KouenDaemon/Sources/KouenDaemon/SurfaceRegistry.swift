@@ -43,6 +43,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
     /// can re-enter `handle` (which locks) without deadlocking. Serial so hook
     /// reactions run in the order their events occurred.
     private let hookQueue = DispatchQueue(label: "com.vit129.kouen.hooks")
+    private let precheckQueue = DispatchQueue(label: "com.vit129.kouen.automation-precheck", attributes: .concurrent)
     private var hookExecutor: DaemonCommandExecutor?
     private let hookExecutionHelper: HookExecutor
     /// Invoked after every layout commit with the new revision. `DaemonServer` uses
@@ -1266,15 +1267,25 @@ public final class SurfaceRegistry: @unchecked Sendable {
             return .automations(automationStore.list().map(Self.automationSummary))
         case let .automationGet(id):
             return .automationInfo(automationStore.get(id: id).map(Self.automationSummary))
-        case let .automationCreate(repoPath, workspaceID, agent, prompt, intervalMinutes):
+        case let .automationCreate(repoPath, workspaceID, agent, prompt, intervalMinutes, schedule, options):
+            if let err = Self.validateAutomationInputs(schedule: schedule, options: options) {
+                return .error(err)
+            }
             let automation = automationStore.create(
                 repoPath: repoPath, workspaceID: workspaceID, agent: agent, prompt: prompt,
-                intervalMinutes: intervalMinutes
+                intervalMinutes: intervalMinutes,
+                schedule: schedule,
+                options: options ?? AutomationOptions()
             )
             return .automationInfo(Self.automationSummary(automation))
-        case let .automationUpdate(id, repoPath, agent, prompt, intervalMinutes):
+        case let .automationUpdate(id, repoPath, agent, prompt, intervalMinutes, schedule, options):
+            if let err = Self.validateAutomationInputs(schedule: schedule, options: options) {
+                return .error(err)
+            }
             guard let updated = automationStore.update(
-                id: id, repoPath: repoPath, agent: agent, prompt: prompt, intervalMinutes: intervalMinutes
+                id: id, repoPath: repoPath, agent: agent, prompt: prompt, intervalMinutes: intervalMinutes,
+                schedule: schedule,
+                options: options
             ) else {
                 return .error("Automation not found")
             }
@@ -2712,11 +2723,64 @@ public final class SurfaceRegistry: @unchecked Sendable {
     /// per tick. Mirrors how `AgentScanner` calls plain registry methods directly.
     public func tickAutomations() {
         acquireRegistryLock()
-        let due = automationStore.dueAutomations(asOf: Date())
+        let now = Date()
+        let due = automationStore.dueAutomations(asOf: now)
+        var prechecks: [KouenAutomation] = []
         for automation in due {
-            _ = fireAutomationLocked(automation)
+            if let cmd = automation.precheckCommand, !cmd.isEmpty {
+                automationStore.advanceSchedule(id: automation.id, from: now)
+                prechecks.append(automation)
+            } else {
+                _ = fireAutomationLocked(automation)
+            }
         }
         lock.unlock()
+        for automation in prechecks {
+            runPrecheckThenFire(automation)
+        }
+    }
+
+    private func runPrecheckThenFire(_ automation: KouenAutomation) {
+        precheckQueue.async { [weak self] in
+            let result = PrecheckRunner.run(
+                command: automation.precheckCommand ?? "",
+                cwd: automation.repoPath,
+                timeoutSeconds: automation.precheckTimeoutSeconds ?? AutomationOptions.defaultPrecheckTimeoutSeconds
+            )
+            guard let self else { return }
+            switch result {
+            case .passed:
+                self.acquireRegistryLock()
+                defer { self.lock.unlock() }
+                guard let fresh = self.automationStore.get(id: automation.id), fresh.enabled else { return }
+                _ = self.fireAutomationLocked(fresh)
+            case .failed(let code):
+                self.automationStore.recordRun(id: automation.id, status: "skipped: precheck exit \(code)")
+            case .timedOut:
+                self.automationStore.recordRun(id: automation.id, status: "skipped: precheck timed out")
+            case .launchFailed(let msg):
+                self.automationStore.recordRun(id: automation.id, status: "skipped: precheck failed to start (\(msg))")
+            }
+        }
+    }
+
+    private static func validateAutomationInputs(
+        schedule: AutomationSchedule?,
+        options: AutomationOptions?
+    ) -> String? {
+        if let err = schedule?.syntaxError() {
+            return err
+        }
+        if let model = options?.model, !model.isEmpty, !AutomationOptions.isValidModel(model) {
+            return "invalid model"
+        }
+        if let effort = options?.effort, !effort.isEmpty, !AutomationOptions.allowedEfforts.contains(effort) {
+            return "invalid effort"
+        }
+        if let cmd = options?.precheckCommand, cmd.count > 4096 {
+            return "precheck command too long"
+        }
+        return nil
     }
 
     /// Spawns a session, launches `automation.agent`, then (after a short delay) types
@@ -2754,7 +2818,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         } else {
             resolvedAgent = automation.agent
         }
-        sessions[surfaceID]?.write(Self.automationLaunchCommand(for: resolvedAgent))
+        sessions[surfaceID]?.write(Self.automationLaunchCommand(for: resolvedAgent, automation: automation))
 
         // ponytail: fixed 3s delay before typing the prompt — heuristic for CLI
         // cold-start, not a readiness check. Ceiling: a slow/cold CLI start could still
@@ -2771,8 +2835,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
         return true
     }
 
-    private static func automationLaunchCommand(for agent: String) -> String {
-        KouenSettings.load().resolvedLaunchCommand(for: agent)
+    private static func automationLaunchCommand(for agent: String, automation: KouenAutomation) -> String {
+        KouenSettings.load().resolvedLaunchCommand(for: agent, model: automation.model, effort: automation.effort)
     }
 
     private static func automationSummary(_ automation: KouenAutomation) -> AutomationSummary {
@@ -2781,7 +2845,12 @@ public final class SurfaceRegistry: @unchecked Sendable {
             agent: automation.agent, prompt: automation.prompt, intervalMinutes: automation.intervalMinutes,
             enabled: automation.enabled, lastRunAt: automation.lastRunAt, lastRunStatus: automation.lastRunStatus,
             nextRunAt: automation.nextRunAt, createdAt: automation.createdAt, updatedAt: automation.updatedAt,
-            workspaceMode: automation.workspaceMode, baseBranch: automation.baseBranch
+            workspaceMode: automation.workspaceMode, baseBranch: automation.baseBranch,
+            schedule: automation.effectiveSchedule,
+            precheckCommand: automation.precheckCommand,
+            precheckTimeoutSeconds: automation.precheckTimeoutSeconds,
+            model: automation.model,
+            effort: automation.effort
         )
     }
 

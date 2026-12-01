@@ -17,12 +17,22 @@ public struct AutomationSummary: Codable, Sendable, Equatable, Identifiable {
     public let updatedAt: Date
     public let workspaceMode: String?
     public let baseBranch: String?
+    public let schedule: AutomationSchedule?
+    public let precheckCommand: String?
+    public let precheckTimeoutSeconds: Int?
+    public let model: String?
+    public let effort: String?
 
     public init(
         id: UUID, repoPath: String, workspaceID: UUID?, agent: String, prompt: String,
         intervalMinutes: Int, enabled: Bool, lastRunAt: Date?, lastRunStatus: String?,
         nextRunAt: Date?, createdAt: Date, updatedAt: Date,
-        workspaceMode: String? = nil, baseBranch: String? = nil
+        workspaceMode: String? = nil, baseBranch: String? = nil,
+        schedule: AutomationSchedule? = nil,
+        precheckCommand: String? = nil,
+        precheckTimeoutSeconds: Int? = nil,
+        model: String? = nil,
+        effort: String? = nil
     ) {
         self.id = id
         self.repoPath = repoPath
@@ -38,5 +48,10 @@ public struct AutomationSummary: Codable, Sendable, Equatable, Identifiable {
         self.updatedAt = updatedAt
         self.workspaceMode = workspaceMode
         self.baseBranch = baseBranch
+        self.schedule = schedule
+        self.precheckCommand = precheckCommand
+        self.precheckTimeoutSeconds = precheckTimeoutSeconds
+        self.model = model
+        self.effort = effort
     }
 }
