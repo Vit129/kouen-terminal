@@ -1,0 +1,19 @@
+Apps/Kouen/Sources/KouenApp/Services/DefaultTerminalManager.swift
+  s_76298e3caa9768::t_6ed2a9ee18e8d6 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "da5985f6a518c4e0bb3acdcf3ba69c187a4e664d",
+  "prompts": {},
+  "sessions": {
+    "s_76298e3caa9768": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5f461495-a3ce-4c51-99c8-12ec1d8f236f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
