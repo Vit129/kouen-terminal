@@ -1,0 +1,19 @@
+Apps/Kouen/Sources/KouenApp/Settings/SwiftUI/SettingsTerminalView.swift
+  s_76298e3caa9768::t_ae5edf21fbffa4 22-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1d9bab22920f43fa1ad95952ff7211b1b1525923",
+  "prompts": {},
+  "sessions": {
+    "s_76298e3caa9768": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5f461495-a3ce-4c51-99c8-12ec1d8f236f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}

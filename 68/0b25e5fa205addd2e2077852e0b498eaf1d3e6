@@ -1,0 +1,34 @@
+PRODUCT.md
+  s_76298e3caa9768::t_25cc4255180715 25
+docs/MODES.md
+  s_76298e3caa9768::t_bd759995bc6221 1,3-5,7-12,14-16,18,20-21,23,25-26,28-33,35,48-49,51
+docs/MULTIPLEXER_GUIDE.md
+  s_76298e3caa9768::t_13a7c00fc34695 48-49
+  s_76298e3caa9768::t_c2c7a20908439b 14
+docs/features.md
+  s_76298e3caa9768::t_a1879dea90c940 41-43
+docs/AGENT-HANDBOOK.md
+  s_76298e3caa9768::t_af4e7a956500c1 418-419
+docs/USAGE.md
+  s_76298e3caa9768::t_e1117ae2f71865 115
+  s_76298e3caa9768::t_35dac7114ebba3 57,59-61
+docs/MIGRATION.md
+  s_76298e3caa9768::t_125bf9ead820ad 41
+  s_76298e3caa9768::t_55c99d0392d3df 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "680b25e5fa205addd2e2077852e0b498eaf1d3e6",
+  "prompts": {},
+  "sessions": {
+    "s_76298e3caa9768": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5f461495-a3ce-4c51-99c8-12ec1d8f236f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
