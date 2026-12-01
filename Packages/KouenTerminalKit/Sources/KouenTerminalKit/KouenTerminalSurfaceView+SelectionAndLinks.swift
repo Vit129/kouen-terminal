@@ -541,6 +541,15 @@ extension KouenTerminalSurfaceView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
+    func clearLinkDots() {
+        guard linkDotsLayer.path != nil else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        linkDotsLayer.path = nil
+        CATransaction.commit()
+        scheduleLinkDotsRefresh()
+    }
+
     private func refreshLinkDots() {
         let path = CGMutablePath()
         if copyMode == nil, window != nil {

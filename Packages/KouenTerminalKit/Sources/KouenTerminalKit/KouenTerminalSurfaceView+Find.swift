@@ -87,7 +87,12 @@ extension KouenTerminalSurfaceView {
     }
 
     public override func scrollWheel(with event: NSEvent) {
-        if event.scrollingDeltaY != 0 { clearLinkHover() }
+        if event.scrollingDeltaY != 0 {
+            clearLinkHover()
+            // The dotted link underlines are in view coordinates and only re-scan once rendering
+            // goes quiet; hide them now so they don't sit on the wrong rows while the text moves.
+            clearLinkDots()
+        }
         // In copy mode, the wheel moves the copy-mode cursor through scrollback.
         if copyMode != nil, let renderer, event.scrollingDeltaY != 0 {
             let scale = window?.backingScaleFactor ?? 2.0
