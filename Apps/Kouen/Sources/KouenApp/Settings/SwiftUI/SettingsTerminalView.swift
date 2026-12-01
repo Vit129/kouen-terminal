@@ -21,7 +21,7 @@ struct SettingsTerminalView: View {
     private var experienceSection: some View {
         Section("Multiplexer") {
             Toggle("Command prefix", isOn: Binding(
-                get: { model.settings.effectivePrefixKeyEnabled },
+                get: { model.settings.prefixKeyEnabled },
                 set: { model.update(\.prefixKeyEnabled, $0) }
             ))
             .help("Press the prefix key (default Ctrl-A, change in Keys), then a command key: layouts, mark/join pane, resize, sync panes. Off also disables custom bind-key shortcuts.")
