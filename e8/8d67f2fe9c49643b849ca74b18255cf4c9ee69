@@ -1,0 +1,29 @@
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerLogic.swift
+  s_581db59343cee9::t_c1288036f96fcc 1-192
+Tests/KouenAppTests/NewTabAgentPickerLogicTests.swift
+  s_76298e3caa9768::t_fd2b0e4e994693 1-170
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e88d67f2fe9c49643b849ca74b18255cf4c9ee69",
+  "prompts": {},
+  "sessions": {
+    "s_581db59343cee9": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "56abce47-b590-4f87-9ffb-b078390f45eb",
+        "model": "claude-haiku-5.5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    },
+    "s_76298e3caa9768": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5f461495-a3ce-4c51-99c8-12ec1d8f236f",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
