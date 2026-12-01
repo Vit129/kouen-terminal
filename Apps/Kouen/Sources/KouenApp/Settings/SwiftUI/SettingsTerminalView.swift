@@ -19,25 +19,12 @@ struct SettingsTerminalView: View {
     // MARK: - Experience
 
     private var experienceSection: some View {
-        Section("Experience") {
-            Picker("Mode", selection: Binding(
-                get: { model.settings.experienceMode },
-                set: { model.update(\.experienceMode, $0) }
-            )) {
-                Text("Plain").tag(ExperienceMode.plain)
-                Text("Full").tag(ExperienceMode.full)
-                Text("Agent Workspace").tag(ExperienceMode.agent)
-            }
-            .pickerStyle(.segmented)
-
-            Picker("Command prefix", selection: Binding(
-                get: { TriState(model.settings.prefixKeyEnabled) },
-                set: { model.update(\.prefixKeyEnabled, $0.boolValue) }
-            )) {
-                ForEach(TriState.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .help("Auto follows the mode above.")
+        Section("Multiplexer") {
+            Toggle("Command prefix", isOn: Binding(
+                get: { model.settings.prefixKeyEnabled },
+                set: { model.update(\.prefixKeyEnabled, $0) }
+            ))
+            .help("Press the prefix key (default Ctrl-A, change in Keys), then a command key: layouts, mark/join pane, resize, sync panes. Off also disables custom bind-key shortcuts.")
 
             Toggle("Show status line", isOn: Binding(
                 get: { model.settings.effectiveStatusLineEnabled },
@@ -154,35 +141,5 @@ struct SettingsTerminalView: View {
         let mgr = NSFontManager.shared
         mgr.setSelectedFont(font, isMultiple: false)
         mgr.orderFrontFontPanel(nil)
-    }
-}
-
-// MARK: - Tri-state helper for Bool?
-
-private enum TriState: CaseIterable {
-    case auto, on, off
-
-    init(_ value: Bool?) {
-        switch value {
-        case .none: self = .auto
-        case .some(true): self = .on
-        case .some(false): self = .off
-        }
-    }
-
-    var boolValue: Bool? {
-        switch self {
-        case .auto: nil
-        case .on: true
-        case .off: false
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .auto: "Auto"
-        case .on: "On"
-        case .off: "Off"
-        }
     }
 }

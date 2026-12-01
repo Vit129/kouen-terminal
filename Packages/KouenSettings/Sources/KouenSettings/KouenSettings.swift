@@ -58,6 +58,8 @@ public enum ResizeOverlayPosition: String, Codable, Sendable, CaseIterable {
 
 private enum LegacyKouenSettingsCodingKeys: String, CodingKey {
     case tmuxControlsEnabled
+    /// Umbrella for the prefix and status line in files written before they had their own keys.
+    case kouenControlsEnabled
     /// Removed in favor of the per-event `notificationEvents` map; still read here to migrate
     /// an existing on/off choice into `notificationEvents[.commandFinished]`.
     case commandFinishedNotifications
@@ -245,23 +247,10 @@ public struct KouenSettings: Codable, Sendable, Equatable {
     /// hidden and the terminal split extends to the window bottom. Read by
     /// `StatusLineView.refresh` (alongside the `status` option and `effectiveStatusLineEnabled`).
     public var showStatusLine: Bool
-    /// The user-facing experience (Plain / Persistent / Full / Agent). Drives which chrome
-    /// is shown, the default session-persistence policy, and onboarding copy — all on top of
-    /// the same daemon session core. See `ExperienceMode`.
-    public var experienceMode: ExperienceMode
-    /// Explicit override for Kouen controls visibility (prefix key + status line) as a single
-    /// umbrella. `nil` derives from `experienceMode`. Lets a Persistent/Agent user opt into both
-    /// the prefix and status line without switching to Full Terminal, or a Full Terminal user turn
-    /// them both off without changing modes. The finer-grained `prefixKeyEnabled` /
-    /// `statusLineEnabled` below take precedence over this when set.
-    public var kouenControlsEnabled: Bool?
-    /// Per-component override for the command prefix, independent of the status line. `nil` falls
-    /// back to `kouenControlsEnabled`, then the mode's `showsPrefixByDefault`. Lets any preset be
-    /// tuned one piece at a time (e.g. Full Terminal with the status line but no prefix).
-    public var prefixKeyEnabled: Bool?
-    /// Per-component override for the bottom status line, independent of the prefix. `nil` falls
-    /// back to `kouenControlsEnabled`, then the mode's `showsStatusLineByDefault`. Lets a Plain
-    /// terminal show a status line without arming the prefix, and vice versa.
+    /// Whether the command prefix is armed (the key is `prefixKey`). Off by default. Older files
+    /// that said "Auto" decode to Off (see `init(from:)`).
+    public var prefixKeyEnabled: Bool
+    /// Override for the bottom status line. `nil` falls back to `showStatusLine`.
     public var statusLineEnabled: Bool?
     /// When the live resize dimensions overlay ("120 × 32") is shown while resizing the window.
     public var resizeOverlay: ResizeOverlayMode
@@ -320,34 +309,16 @@ public struct KouenSettings: Codable, Sendable, Equatable {
     /// Default URL opened when a new browser pane or tab is created.
     public var browserHomePage: String
 
-    /// Whether the *umbrella* Kouen controls are on (prefix or status line). Kept for onboarding
-    /// copy and tests; the prefix and status line each resolve independently via the effective
-    /// accessors below, so a preset can show one without the other.
-    public var showsKouenControls: Bool {
-        kouenControlsEnabled ?? experienceMode.showsKouenControlsByDefault
-    }
-
-    /// Whether the command prefix should be armed. Precedence: the per-component override wins,
-    /// then the legacy umbrella `kouenControlsEnabled`, then the mode default. Consulted by
-    /// `PrefixKeymap` (via `effectivePrefixKey`).
-    public var effectivePrefixKeyEnabled: Bool {
-        prefixKeyEnabled ?? kouenControlsEnabled ?? experienceMode.showsPrefixByDefault
-    }
-
-    /// Whether the bottom status line should show. Same precedence as the prefix, but resolved
-    /// separately. Consulted by `StatusLineView`.
-    /// Final fallback is `showStatusLine` (default true) — acts as a migration shim for users
-    /// who never explicitly toggled the status line in Settings after the SwiftUI migration
-    /// (2159a77). Without it, plain-mode users silently inherit showsStatusLineByDefault=false.
+    /// Whether the bottom status line should show. Consulted by `StatusLineView`.
     public var effectiveStatusLineEnabled: Bool {
-        statusLineEnabled ?? kouenControlsEnabled ?? showStatusLine
+        statusLineEnabled ?? showStatusLine
     }
 
     /// The prefix shortcut string to actually arm, or `nil` to disable the prefix entirely.
-    /// `nil` when the prefix is disabled (by mode/override) or when the user blanked the prefix in
+    /// `nil` when the prefix is off or when the user blanked the prefix in
     /// Settings — fixes the old bug where an empty `prefixKey` silently fell back to Ctrl-A.
     public var effectivePrefixKey: String? {
-        guard effectivePrefixKeyEnabled else { return nil }
+        guard prefixKeyEnabled else { return nil }
         let trimmed = prefixKey.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
@@ -408,12 +379,7 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         liveResizeReflow: Bool = true,
         showPromptGutter: Bool = true,
         showStatusLine: Bool = true,
-        // Fresh installs default to the simplest experience — a fast native terminal.
-        // Existing installs migrate to `.full` in `init(from:)` so no
-        // current user loses the prefix/status they already have.
-        experienceMode: ExperienceMode = .plain,
-        kouenControlsEnabled: Bool? = nil,
-        prefixKeyEnabled: Bool? = nil,
+        prefixKeyEnabled: Bool = false,
         statusLineEnabled: Bool? = nil,
         resizeOverlay: ResizeOverlayMode = .afterFirst,
         resizeOverlayPosition: ResizeOverlayPosition = .center,
@@ -493,8 +459,6 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         self.liveResizeReflow = liveResizeReflow
         self.showPromptGutter = showPromptGutter
         self.showStatusLine = showStatusLine
-        self.experienceMode = experienceMode
-        self.kouenControlsEnabled = kouenControlsEnabled
         self.prefixKeyEnabled = prefixKeyEnabled
         self.statusLineEnabled = statusLineEnabled
         self.resizeOverlay = resizeOverlay
@@ -672,20 +636,16 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         liveResizeReflow = try container.decodeIfPresent(Bool.self, forKey: .liveResizeReflow) ?? true
         showPromptGutter = try container.decodeIfPresent(Bool.self, forKey: .showPromptGutter) ?? fallback.showPromptGutter
         showStatusLine = try container.decodeIfPresent(Bool.self, forKey: .showStatusLine) ?? fallback.showStatusLine
-        // Behavior-preserving migration: a settings file that predates modes was written by a
-        // user who already had the prefix + status line, i.e. the full Kouen experience.
-        // Default the absent key to `.full` (NOT the fresh-install `.plain`) so upgrading never
-        // silently strips features. New installs get `.plain` via `makeDefaults`.
-        experienceMode = try container.decodeIfPresent(ExperienceMode.self, forKey: .experienceMode) ?? .full
-        kouenControlsEnabled =
-            try container.decodeIfPresent(Bool.self, forKey: .kouenControlsEnabled)
+        // Experience modes were removed. The stored `experienceMode` is not read at all, so any value
+        // loads. The old umbrella `kouenControlsEnabled` (or `tmuxControlsEnabled`) fills in whichever
+        // of the prefix and status line is absent; with neither, the prefix is Off.
+        let legacyUmbrella = try legacyContainer.decodeIfPresent(Bool.self, forKey: .kouenControlsEnabled)
             ?? legacyContainer.decodeIfPresent(Bool.self, forKey: .tmuxControlsEnabled)
-        // Per-component overrides — absent in older files, so they decode to nil and fall back to
-        // the legacy umbrella `kouenControlsEnabled` (then the mode) via the effective accessors.
-        // No data migration needed: an existing file with `kouenControlsEnabled` keeps behaving
-        // exactly as before until the user touches a finer toggle.
-        prefixKeyEnabled = try container.decodeIfPresent(Bool.self, forKey: .prefixKeyEnabled)
-        statusLineEnabled = try container.decodeIfPresent(Bool.self, forKey: .statusLineEnabled)
+        // `try?`: the old "Auto" value (absent, null, or a string such as "auto") must not fail the
+        // whole file. It falls through to the umbrella, then to Off.
+        let storedPrefix = try? container.decodeIfPresent(Bool.self, forKey: .prefixKeyEnabled)
+        prefixKeyEnabled = storedPrefix ?? legacyUmbrella ?? false
+        statusLineEnabled = try container.decodeIfPresent(Bool.self, forKey: .statusLineEnabled) ?? legacyUmbrella
         resizeOverlay = try container.decodeIfPresent(ResizeOverlayMode.self, forKey: .resizeOverlay) ?? fallback.resizeOverlay
         resizeOverlayPosition = try container.decodeIfPresent(ResizeOverlayPosition.self, forKey: .resizeOverlayPosition) ?? fallback.resizeOverlayPosition
         windowPaddingBalance = try container.decodeIfPresent(Bool.self, forKey: .windowPaddingBalance) ?? fallback.windowPaddingBalance

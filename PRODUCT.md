@@ -22,7 +22,7 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - **Multi-agent awareness** — Agents/Tasks/Board UI, per-agent status/color tinting
 - Built-in code editor + LSP (21 languages)
 - Sidebar Git workflows, Recipes/Composer/zoxide picker, hint mode
-- Four experience modes: Plain Terminal, Persistent Terminal, Full Terminal, Agent Workspace
+- One behavior, no modes: sessions persist across quit; optional command prefix (off by default) with panes, copy mode and status line
 - **Agent safety net** — automatic per-turn checkpoints (`kouen-cli undo`), two-tier build/test verification (`kouen-cli verify`, opt-in `verify-on-turn`), and write-origin guards refusing an automation write onto a protected branch, a dirty unisolated checkout, or a surface a human is actively typing in
 - **Review Changes (⌘L)** — review staged, unstaged, and new files next to the terminal, add line comments, and send them to a selected agent in the same worktree. LazyGit handles Git operations. Review Last Checkpoint remains available in View.
 - **Quick Context Injector (⌘K)** — resolves `@diff`/`@file`/`@last`/`@error`/`@builderror` tokens into a prompt.

@@ -11,7 +11,7 @@ This guide is the narrative "how it works + shortcuts" tour. For exhaustive refe
 - [KEYBINDINGS.md](KEYBINDINGS.md) — every default binding + the key-spec syntax.
 - [COMMANDS.md](COMMANDS.md) — the full command grammar.
 - [MIGRATION.md](MIGRATION.md) — moving an existing terminal/multiplexer setup over.
-- [MODES.md](MODES.md) — Plain / Persistent / Full / Agent experience modes.
+- [MODES.md](MODES.md) — sessions, persistence, the command prefix and the status line.
 
 ---
 
@@ -45,8 +45,8 @@ Most multiplexer commands start with a **prefix** keystroke, then a second key.
   entirely (then drive everything from the `:` prompt, the `Cmd-P` palette, and macOS shortcuts).
 - Press **`prefix ?`** any time for a live cheatsheet generated from your current bindings.
 
-> The prefix layer only appears in modes that show Kouen controls (Full/Agent modes, or when
-> Kouen controls are set to On). In Plain mode you lean on the macOS `Cmd` shortcuts instead.
+> The prefix is off by default. Turn it on in Settings ▸ Terminal ▸ Command prefix. While it is
+> off, use the macOS `Cmd` shortcuts instead.
 
 Everything below that says "`prefix X`" means: tap the prefix, release, then tap `X`.
 

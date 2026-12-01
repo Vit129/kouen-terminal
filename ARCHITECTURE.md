@@ -87,7 +87,7 @@ on AppKit, SwiftUI or Metal (accepted by the owner, 2026-11-22).
 | Package | Path | Role | Target Platform |
 |---|---|---|---|
 | `KouenIPC` | `Packages/KouenIPC/` | Wire contracts: `IPCMessage`/`IPCCodec`, agent snapshots/summaries, `AgentSessionMode`, `AgentLaunchCommands` (data-driven per-agent launch table). | All |
-| `KouenSettings` | `Packages/KouenSettings/` | `KouenSettings` model, `ExperienceMode`, project config, shell RC wiring. | All |
+| `KouenSettings` | `Packages/KouenSettings/` | `KouenSettings` model, project config, shell RC wiring. | All |
 | `KouenCommands` | `Packages/KouenCommands/` | Command parser/executor, tmux-style command set, SGR mouse, board model. | All |
 | `KouenCore` | `Packages/KouenCore/` | Shared domain logic: worktree manager, `TaskStore`, `AgentHistoryScanner`, paths/LaunchAgent installer, keybindings, persistence. | All |
 | `KouenTerminalEngine` | `Packages/KouenTerminalEngine/` | Pure-Swift VT100/Xterm parser and screen grid model. No AppKit/Metal. | All |
