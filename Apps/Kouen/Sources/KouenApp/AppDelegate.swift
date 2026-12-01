@@ -102,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // lands), then refresh the window chrome to match.
                 SessionCoordinator.shared.applyAutoThemeForCurrentAppearance()
                 self.mainWindowController?.applyChrome()
-                Self.reconcileSessionPersistenceWithMode()
+                Self.migrateLegacyModePersistence()
                 OnboardingController.presentIfNeeded()
                 Task { await Self.checkForGitCloneUpdate() }
                 self.externalOpenReady = true
@@ -120,21 +120,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private static let modePersistenceLastAppliedKey = "KouenModePersistenceLastAppliedMode"
 
-    /// Record that `mode`'s keep-on-quit default has been applied to the daemon, so the next
-    /// launch's reconcile treats the mode as settled. Called after the launch-time apply below and
-    /// from Settings when a preset switch applies the default live — without the latter, that
-    /// switch would look like a cross-launch mode change and re-clobber any keep-on-quit override
-    /// the user made after switching.
-    static func recordModePersistenceApplied(_ mode: ExperienceMode) {
-        UserDefaults.standard.set(mode.rawValue, forKey: modePersistenceLastAppliedKey)
-    }
-
-    /// Align the daemon's keep-on-quit default with the chosen experience whenever the mode
-    /// *changes* across launches. Switching presets (Plain ⇄ Persistent/Full/Agent) re-applies that
-    /// preset's default; a stable mode is left untouched so an explicit in-Settings keep-on-quit
-    /// override — or a per-session / per-tab pin — is never clobbered on relaunch. (The old V1 flag
-    /// was a permanent one-shot, so a later mode switch silently failed to re-sync persistence.)
-    /// A fresh Plain install becomes ephemeral; an upgraded Full install keeps sessions.
     /// macOS has no static asset-catalog mechanism for a "mac" idiom app icon to auto-swap with
     /// system appearance (that's iOS/iPadOS-only, or Xcode 26's GUI-only Icon Composer `.icon`
     /// format) — so the Dock tile is swapped here instead, at runtime, the same way many
@@ -152,26 +137,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.dockTile.display()
     }
 
-    private static func reconcileSessionPersistenceWithMode() {
+    /// One-time: the removed Plain mode made keep-on-quit false. Sessions now always persist,
+    /// so lift that once, then forget the old keys. The key is cleared only after the daemon accepts,
+    /// so a launch while the daemon is still spawning retries next time.
+    private static func migrateLegacyModePersistence() {
         let defaults = UserDefaults.standard
-        let mode = SessionCoordinator.shared.settings.experienceMode
-        // Upgrade seed: installs that ran the old one-shot (V1) reconcile already have a settled —
-        // possibly user-overridden — keep-on-quit value in the daemon. Treat the current mode as
-        // already applied instead of re-imposing its default, which would clobber an explicit
-        // Settings override (e.g. a Plain user who pinned keep-on-quit on would lose sessions on
-        // the next quit).
-        if defaults.string(forKey: modePersistenceLastAppliedKey) == nil,
-           defaults.bool(forKey: "KouenModePersistenceReconciledV1") {
-            recordModePersistenceApplied(mode)
-            return
+        guard let last = defaults.string(forKey: modePersistenceLastAppliedKey) else { return }
+        if last == "plain" {
+            guard SessionCoordinator.shared.requestDaemon(.setKeepSessionsOnQuit(true)) != nil else { return }
         }
-        guard defaults.string(forKey: modePersistenceLastAppliedKey) != mode.rawValue else { return }
-        let keep = mode.persistsSessionsByDefault
-        // Record the applied mode ONLY after the daemon accepts the default. A launch while the
-        // daemon is still spawning would otherwise burn the key without ever applying the mode's
-        // keep-on-quit default — leaving a fresh Plain install wrongly persistent forever.
-        guard SessionCoordinator.shared.requestDaemon(.setKeepSessionsOnQuit(keep)) != nil else { return }
-        recordModePersistenceApplied(mode)
+        defaults.removeObject(forKey: modePersistenceLastAppliedKey)
+        defaults.removeObject(forKey: "KouenModePersistenceReconciledV1")
     }
 
     /// Best-effort, one-shot per launch: offers to pull a newer git-clone checkout. Fired as its
