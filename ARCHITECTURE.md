@@ -87,7 +87,7 @@ on AppKit, SwiftUI or Metal (accepted by the owner, 2026-11-22).
 | Package | Path | Role | Target Platform |
 |---|---|---|---|
 | `KouenIPC` | `Packages/KouenIPC/` | Wire contracts: `IPCMessage`/`IPCCodec`, agent snapshots/summaries, `AgentSessionMode`, `AgentLaunchCommands` (data-driven per-agent launch table). | All |
-| `KouenSettings` | `Packages/KouenSettings/` | `KouenSettings` model, `ExperienceMode`, notch visibility, project config, shell RC wiring. | All |
+| `KouenSettings` | `Packages/KouenSettings/` | `KouenSettings` model, `ExperienceMode`, project config, shell RC wiring. | All |
 | `KouenCommands` | `Packages/KouenCommands/` | Command parser/executor, tmux-style command set, SGR mouse, board model. | All |
 | `KouenCore` | `Packages/KouenCore/` | Shared domain logic: worktree manager, `TaskStore`, `AgentHistoryScanner`, paths/LaunchAgent installer, keybindings, persistence. | All |
 | `KouenTerminalEngine` | `Packages/KouenTerminalEngine/` | Pure-Swift VT100/Xterm parser and screen grid model. No AppKit/Metal. | All |
@@ -102,7 +102,7 @@ on AppKit, SwiftUI or Metal (accepted by the owner, 2026-11-22).
 | `KouenOnboarding` | `Packages/KouenOnboarding/` | First-run onboarding flow. | macOS |
 | `KouenTerminalRenderer` | `Packages/KouenTerminalRenderer/` | CoreText & Metal glyph atlas, GPU frame builder, wide-gamut sRGB/Display P3. | macOS |
 | `KouenTerminalKit` | `Packages/KouenTerminalKit/` | AppKit terminal host view (`TerminalHostView`, gesture/input handling). | macOS |
-| `KouenApp` | `Apps/Kouen/Sources/KouenApp/` | Native macOS application: windows, sidebar, Fleet/Jobs/History views, Agent Notch HUD, diff and file editor. | macOS |
+| `KouenApp` | `Apps/Kouen/Sources/KouenApp/` | Native macOS application: windows, sidebar, Fleet/Jobs/History views, diff and file editor. | macOS |
 
 ## Communication Protocols
 

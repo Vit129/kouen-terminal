@@ -536,7 +536,7 @@ public enum AgentHookInstaller {
     /// P38 Phase B — signals a Task-tool subagent starting/stopping. Deliberately NOT routed
     /// through `osc26Emit`/`AgentActivity`: a subagent start/stop is not an activity-state
     /// transition for the pane's PRIMARY agent, and must not be misparsed as one by anything
-    /// that switches on that enum (`AgentNotchPeekDecider`, `AgentApprovalBar`, etc.).
+    /// that switches on that enum (`AgentApprovalBar`, etc.).
     private static func subagentHintCommand(active: Bool) -> String {
         "\(notifyPrefix) --surface \"$KOUEN_SURFACE\" --subagent \(active ? "start" : "stop")"
     }

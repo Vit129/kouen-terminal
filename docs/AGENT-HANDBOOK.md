@@ -221,7 +221,7 @@ kouen/
 │   ├── Settings/              # settings window
 │   ├── Scripting/, AppIntents/
 │   └── UI/                    # Agents, Archive, Automations, Chrome, CommandPalette, Diff,
-│                              # FileEditor, FileTree, History, Notch, Notifications,
+│                              # FileEditor, FileTree, History, Notifications,
 │                              # Shared, Sidebar, Tasks, Terminal
 ├── Packages/
 │   ├── CKouenSys/               # C ioctl shim (variadic PTY sizing on Linux)
@@ -229,7 +229,7 @@ kouen/
 │   │                              # Layouts, Buffers, Agents, ShellIntegration, JSONRPC, release notes
 │   ├── KouenIPC/                # IPC wire contracts (IPCMessage, AgentSnapshot, AgentSessionMode)
 │   ├── KouenCommands/           # Command grammar, board columns, SGR mouse
-│   ├── KouenSettings/           # KouenSettings model, ExperienceMode, notch visibility
+│   ├── KouenSettings/           # KouenSettings model, ExperienceMode
 │   ├── KouenLSP/                # LSP client for the built-in editor
 │   ├── KouenSyntaxResources/    # Bundled syntax resources
 │   ├── KouenTerminalEngine/     # VT parser, screen/scrollback, images, input encoder
@@ -267,7 +267,7 @@ kouen/
 |---------|--------|------|
 | `KouenCore` | `KouenCore` | Shared library |
 | `KouenIPC` | `KouenIPC` | IPC wire contracts shared by app, daemon, CLI and MCP |
-| `KouenSettings` | `KouenSettings` | Settings model, experience modes, notch visibility |
+| `KouenSettings` | `KouenSettings` | Settings model, experience modes |
 | `KouenCommands` | `KouenCommands` | Command grammar and shared command types |
 | `KouenLSP` | `KouenLSP` | LSP client for the built-in editor |
 | `KouenSyntaxResources` | `KouenSyntaxResources` | Bundled syntax resources |
@@ -460,9 +460,8 @@ kouen-cli notify --surface "$KOUEN_SURFACE" --body "Approval required"
 
 Per-agent guides: [docs/agent-hooks/](agent-hooks/). Daemon hooks (`hooks.json`): `after-new-tab`, `after-new-session`, `after-kill-tab`, `after-split-pane`, `after-kill-pane`, `after-resize-pane`, `pane-exited`, `client-attached`, `client-detached`, `agent-state-changed`, `notification-posted` (full list in [docs/COMMANDS.md](COMMANDS.md)).
 
-**UI:** `SessionCardRowView`, `TabPillView`, **`AgentChipView`** in sidebar/session rows when agent kind is detected or inferred (static chip, not activity-gated), `NotificationBellButton` / `NotificationDropdownPanelView`, `Cmd+Shift+I` toggles the Agent Notch for direct agent/session selection, and `Cmd+Shift+U` opens the notifications inbox (skips still-`working` agents when jumping). OS banners gated per-event by `notificationEvents` then by `systemNotificationsEnabled`, and presented in-process through `DesktopNotifier` so the banner is attributed to Kouen.
+**UI:** `SessionCardRowView`, `TabPillView`, **`AgentChipView`** in sidebar/session rows when agent kind is detected or inferred (static chip, not activity-gated), `NotificationBellButton` / `NotificationDropdownPanelView`, `Cmd+Shift+U` opens the notifications inbox (skips still-`working` agents when jumping). OS banners gated per-event by `notificationEvents` then by `systemNotificationsEnabled`, and presented in-process through `DesktopNotifier` so the banner is attributed to Kouen.
 
-**Agent Notch HUD:** `NotchPanelController` + `AgentNotchViewModel` + `AgentNotchRootView` (`UI/Notch/`) show at-a-glance agent rows on Macs with a notch; data comes from `AgentNotchProjection`. `Cmd+Shift+I` toggles the panel, waiting rows keep the notification body as the subtitle, and row titles include agent + source tab/session so the user can see where the alert came from. Click a row → `SessionCoordinator` focuses that session/tab.
 
 **Notification delivery (one path):** `SessionCoordinator.deliverAgentAlert(event:title:body:)` is the single sink. It first gates on the per-event "which events notify me" choice (`settings.isEventEnabled(event)`, backed by `notificationEvents`), then honors the two delivery toggles — banner (`systemNotificationsEnabled`) and chime (`notificationSoundEnabled`). The `NotificationEvent` cases and their sites: `.agentWaiting` — the explicit `kouen-cli notify` path (`pushNewRemoteNotifications`, rich message, owns `.waiting` tabs) plus `terminalHostDidRequestDesktopNotification`; `.agentFinished` — the **hook-independent** `pushAgentActivityNotifications` path firing on the agent-activity `working → idle/awaiting` edge (the AI stopped producing output), so a ping lands for **any detected agent under any shell** with no hook install; `.bell` — `terminalHostDidRingBell`; `.commandFinished` — `terminalHostDidFinishCommand`. The activity path skips `.waiting` tabs (so the two never double-fire), skips the pane you're actively watching, and has a 30s per-surface cooldown so a streaming agent can't spam. Only the OS banner is gated by these settings — the in-app sidebar ring/waiting state (`requestDaemon(.notify)`) is independent.
 
@@ -510,7 +509,6 @@ Or configure a single agent via **Settings ▸ Agents** — each supported agent
 | Copy mode | `KouenCopyMode`, `TerminalHostView` / `KouenTerminalSurfaceView` | Shared reducer over engine grids; vim/emacs tables; yank to pasteboard + buffer |
 | Status line | `StatusLineView` | `OptionStore` + `FormatString` |
 | Notifications | `NotificationBellButton`, `NotificationDropdownPanelView` | Waiting-tab badge + dropdown |
-| Agent Notch HUD | `NotchPanelController`, `AgentNotchViewModel`, `AgentNotchRootView` | macOS notch overlay; `AgentNotchProjection` in KouenCore |
 | Title strip | `WindowTitleStripView` | Draggable strip above the tab bar (30 pt); shows active tab's `folder · basename` (Ghostty-style); hidden while an agent owns the pane; traffic-light leading inset slides in via `setLeadingInset` when sidebar collapses; hosted by `ContentAreaViewController` |
 | Window edge border | `WindowBorderOverlayView` | Click-through hairline overlay on the window's inner edge; color/opacity from `windowBorderHex` / `windowBorderOpacity` settings; auto-hidden in fullscreen |
 | Scrollbar | `TerminalScrollbarView` | Transient auto-hide overlay scrollbar in `TerminalHostView`; purely decorative (click-through, no track chrome); shares debounced-fade timing with `ResizeHUDView` |
@@ -568,7 +566,7 @@ launchctl kickstart -k gui/$(id -u)/com.robert.kouen.daemon
 
 App/renderer changes (colors, chrome, opacity, Settings) need only ⌘R. The launchd plist points at the build it was installed from (often DerivedData Debug); `make release` users run `kouen-cli install` once to repoint it at the release bundle, else the old binary keeps running.
 
-**KouenCoreTests:** `SessionEditor`, `SessionEditorPhase4`, `IPCCodec`, `KeyTokenParser`, `KeyTable`, `FormatString`, `CommandParser`, `CommandIPCTranslator`, `PasteBufferStore`, `LaunchAgentInstaller`, `KouenSettings`, `AgentDetector`, `AgentNotchProjectionTests`, `DaemonClient`, `KouenPaths`, `TerminalConfigImporter`, `PaneRectSolver`, `JSONMerge`, `AgentHookInstaller`, `ShellIntegration`, `EnvironmentStore`, targeting, options, alerts, and tmux migration.
+**KouenCoreTests:** `SessionEditor`, `SessionEditorPhase4`, `IPCCodec`, `KeyTokenParser`, `KeyTable`, `FormatString`, `CommandParser`, `CommandIPCTranslator`, `PasteBufferStore`, `LaunchAgentInstaller`, `KouenSettings`, `AgentDetector`, `DaemonClient`, `KouenPaths`, `TerminalConfigImporter`, `PaneRectSolver`, `JSONMerge`, `AgentHookInstaller`, `ShellIntegration`, `EnvironmentStore`, targeting, options, alerts, and tmux migration.
 
 **KouenDaemonTests:** `SurfaceRegistry`, `ShellLaunchProfile`, `ScrollbackFileTests`, `DaemonRoundTrip`, `RealPtyLifecycle` (`DaemonRoundTrip` and `RealPtyLifecycle` opt-in via `KOUEN_LIVE_DAEMON_TESTS=1`).
 

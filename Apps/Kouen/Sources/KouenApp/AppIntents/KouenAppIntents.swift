@@ -42,7 +42,7 @@ struct KouenShortcutsProvider: AppShortcutsProvider {
 /// Shared by every intent below: the daemon-tracked surface for whatever pane the GUI
 /// currently considers active. Intents intentionally don't accept a raw pane-ID parameter
 /// (Shortcuts has no sensible picker for one, and the active pane is what "run a command"
-/// means in every other Kouen entry point — menu items, keyboard shortcuts, the notch).
+/// means in every other Kouen entry point — menu items, keyboard shortcuts).
 @available(macOS 13.0, *)
 @MainActor
 private func requireActiveSurfaceID() throws -> SurfaceID {

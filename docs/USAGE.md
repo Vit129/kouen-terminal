@@ -75,7 +75,7 @@ kouen-cli install-hooks codex
 kouen-cli install-hooks cursor
 ```
 
-`⌘⇧I` opens the Agent Notch (off by default; enable in Settings). `⌘⌃I` opens the notifications inbox.
+`⌘⌃I` opens the notifications inbox.
 
 → [agent-hooks/README.md](agent-hooks/README.md)
 

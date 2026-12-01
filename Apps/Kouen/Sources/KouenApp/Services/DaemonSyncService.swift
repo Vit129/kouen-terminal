@@ -65,9 +65,8 @@ final class DaemonSyncService {
                     }
                 },
                 onActivateWindow: {
-                    // `kouen-cli workspace-open` drove the select; bring the Mac window forward to it
-                    // (same activation the notch uses when a background agent event needs attention).
-                    Task { @MainActor in AgentNotchWindowActivator.bringKouenToFront() }
+                    // `kouen-cli workspace-open` drove the select; bring the Mac window forward to it.
+                    Task { @MainActor in WindowActivator.bringKouenToFront() }
                 },
                 onEnd: onEnd
             )

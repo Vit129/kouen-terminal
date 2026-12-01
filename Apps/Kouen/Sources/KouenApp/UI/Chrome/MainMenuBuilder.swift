@@ -177,10 +177,6 @@ enum MainMenuBuilder {
         jumpItem.keyEquivalentModifierMask = [.command, .control]
         jumpItem.target = MenuTarget.shared
         view.submenu?.addItem(jumpItem)
-        let notchItem = NSMenuItem(title: "Toggle Agent Notch", action: #selector(MenuTarget.toggleAgentNotch), keyEquivalent: "i")
-        notchItem.keyEquivalentModifierMask = [.command, .shift]
-        notchItem.target = MenuTarget.shared
-        view.submenu?.addItem(notchItem)
         let paletteItem = menuItem("Command Palette", action: #selector(MenuTarget.commandPalette), binding: BannerShortcutRegistry.commandPalette)
         view.submenu?.addItem(paletteItem)
         let promptItem = menuItem("Command Prompt", action: #selector(MenuTarget.commandPrompt), binding: BannerShortcutRegistry.commandPrompt)
@@ -718,10 +714,6 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
                 return
             }
         }
-    }
-
-    @objc func toggleAgentNotch() {
-        NotchPanelController.shared.toggleFromMenu()
     }
 
     @objc func openComposer() {

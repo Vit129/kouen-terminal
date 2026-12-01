@@ -101,7 +101,6 @@ These are fixed `NSMenuItem` bindings defined in `MainMenuBuilder` — not prefi
 | Composer | `⌘⇧E` |
 | Fork tab | `⌘⇧K` |
 | Floating terminal | `⌘⌥F` |
-| Toggle Agent Notch | `⌘⇧I` |
 | Notifications inbox (Show Notifications) | `⌘⌃I` |
 | Hint mode (open link) | `⌘⇧U` — the View menu also binds Toggle Solid/Glass Opacity to `⌘⇧U` (duplicate binding in code) |
 | Open Browser Pane | `⌘B` |
