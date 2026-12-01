@@ -1,0 +1,33 @@
+Tests/KouenAppTests/FleetViewModelTests.swift
+  s_76298e3caa9768::t_d803b56a1f4b57 6
+Packages/KouenCore/Sources/KouenCore/Fleet/FleetSessionList.swift
+  s_76298e3caa9768::t_d803b56a1f4b57 4,44
+PRODUCT.md
+  s_76298e3caa9768::t_7b80d4f5d32cda 50
+Packages/KouenIPC/Sources/KouenIPC/NotificationBus.swift
+  s_76298e3caa9768::t_5bd05c956bf6d4 57
+Apps/Kouen/Sources/KouenApp/Services/NotificationCoordinator.swift
+  s_76298e3caa9768::t_450c0d37fc04c9 117
+Apps/Kouen/Sources/KouenApp/Services/TaskDaemonBridge.swift
+  s_76298e3caa9768::t_d803b56a1f4b57 4
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarWorkspaceViews.swift
+  s_76298e3caa9768::t_a33dd38559044d 389
+CONTEXT.md
+  s_76298e3caa9768::t_b208c4d256d576 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "af5cfa26dba892c84f809c37a8245c4e99005e01",
+  "prompts": {},
+  "sessions": {
+    "s_76298e3caa9768": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5f461495-a3ce-4c51-99c8-12ec1d8f236f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
