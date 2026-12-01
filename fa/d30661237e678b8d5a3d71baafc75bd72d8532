@@ -1,0 +1,29 @@
+Packages/KouenCore/Sources/KouenCore/Automations/AutomationStore.swift
+  s_581db59343cee9::t_b740862d70c78d 29-30,40-43,53-55,74-75,125-127,174-179
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  s_581db59343cee9::t_de7032b37806b4 2785-2786
+Packages/KouenIPC/Sources/KouenIPC/AutomationSchedule.swift
+  s_581db59343cee9::t_4043a8ae1e2d22 135-136,142-144,150-151,155,175-194
+Packages/KouenIPC/Sources/KouenIPC/AutomationSummary.swift
+  s_581db59343cee9::t_ccf02f2988ff4b 18-19,24-25,39-40
+Tests/KouenCoreTests/AutomationScheduleTests.swift
+  s_581db59343cee9::t_b3a73b3566aa1f 66-80
+Tests/KouenCoreTests/AutomationStoreTests.swift
+  s_581db59343cee9::t_3fec65ba2155fb 225-252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fad30661237e678b8d5a3d71baafc75bd72d8532",
+  "prompts": {},
+  "sessions": {
+    "s_581db59343cee9": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "56abce47-b590-4f87-9ffb-b078390f45eb",
+        "model": "claude-haiku-5.5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
