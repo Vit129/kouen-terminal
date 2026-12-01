@@ -86,18 +86,18 @@ public enum URLDetection {
     ]
 
     /// Determines whether a token looks like a file path:
-    /// - Contains `/` or starts with `~`
+    /// - Starts with `/`, `~`, `./` or `../`
+    /// - Otherwise (including `a/b/c.ext`) its file name is a hidden file or has a known extension
     /// - Starts with `.` as a hidden file (e.g. `.gitignore`, `.env`, `.zshrc`)
     /// - Ends with a recognized file extension (e.g. `README.md`, `diagram.mermaid`, `spec.markdown:14:2`)
     public static func isLikelyFilePath(_ token: String) -> Bool {
         if token.contains("://") { return false }
         if token.hasPrefix("~") || token.hasPrefix("/") || token.hasPrefix("./") || token.hasPrefix("../") { return true }
-        // Thai is written without spaces, so a "/" in a sentence ("แถว/คอลัมน์") turns the whole
-        // sentence into one token; a relative path in Thai still matches via the prefixes above.
-        if token.contains("/") { return !token.unicodeScalars.contains { (0x0E00 ... 0x0E7F).contains($0.value) } }
-
+        // A relative "a/b" token is only a path when its file name passes the checks below: a bare
+        // slash also appears in prose ("and/or", Thai "แถว/คอลัมน์" with no spaces around it).
         // Strip line:col suffix if present (e.g. "README.md:14:2" or "notes.txt:5")
-        let clean = token.replacingOccurrences(of: #":\d+(?::\d+)?$"#, with: "", options: .regularExpression)
+        let stripped = token.replacingOccurrences(of: #":\d+(?::\d+)?$"#, with: "", options: .regularExpression)
+        let clean = stripped.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? stripped
 
         // Hidden files like .gitignore, .env, .zshrc
         if clean.hasPrefix(".") && clean.count > 1 {

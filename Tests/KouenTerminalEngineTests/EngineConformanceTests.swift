@@ -395,6 +395,18 @@ final class EngineConformanceTests: XCTestCase {
         XCTAssertEqual(URLDetection.allFileMatches(in: "./รูป/a.png").map(\.url), ["./รูป/a.png"])
     }
 
+    /// A relative token with "/" is a link only when its file name has a known extension, so
+    /// English prose like "and/or" or "macOS/Linux" stays plain text.
+    func testSlashWordWithoutExtensionIsNotAFilePath() {
+        for prose in ["and/or", "macOS/Linux", "input/output", "src/components"] {
+            XCTAssertTrue(URLDetection.allFileMatches(in: "use \(prose) here").isEmpty, prose)
+        }
+        for path in ["apps/ui/index.html", "notes/todo.txt", "docs/a.md", "Sources/App.swift",
+                     "tests/login.spec.ts", "src/main.ts:12:3", "config/.env"] {
+            XCTAssertEqual(URLDetection.allFileMatches(in: "see \(path) now").map(\.url), [path], path)
+        }
+    }
+
     func testDetectLocalhostBarePortPrependsHTTPScheme() {
         let line = "Local:   http://localhost:3000"
         let col = line.distance(from: line.startIndex, to: line.range(of: "localhost")!.lowerBound)
