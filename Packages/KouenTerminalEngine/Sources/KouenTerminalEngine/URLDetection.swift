@@ -65,7 +65,7 @@ public enum URLDetection {
     public static let knownFileExtensions: Set<String> = [
         // Docs & Markdown
         "md", "markdown", "mdown", "mkd", "txt", "text", "rst", "adoc", "pdf", "rtf", "mdx", "tex", "bib",
-        "doc", "docx", "ppt", "pptx", "pages", "key", "epub",
+        "doc", "docx", "ppt", "pptx", "pages", "key", "keynote", "epub", "odt", "ods", "odp",
         // Code & Scripts
         "swift", "c", "h", "cpp", "hpp", "cc", "cxx", "m", "mm", "rs", "go", "py",
         "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "rb", "php", "sh",
@@ -81,6 +81,7 @@ public enum URLDetection {
         // Diagrams & Media
         "mermaid", "mmd", "svg", "png", "jpg", "jpeg", "gif", "webp", "ico", "heic", "heif", "tiff", "tif",
         "raw", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2",
+        "mp4", "mov", "m4v", "webm", "mkv", "mp3", "wav", "m4a",
         // Build & Package
         "diff", "patch", "podspec", "dockerfile", "cmake", "gradle", "proto", "mod", "sum"
     ]

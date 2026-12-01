@@ -402,7 +402,8 @@ final class EngineConformanceTests: XCTestCase {
             XCTAssertTrue(URLDetection.allFileMatches(in: "use \(prose) here").isEmpty, prose)
         }
         for path in ["apps/ui/index.html", "notes/todo.txt", "docs/a.md", "Sources/App.swift",
-                     "tests/login.spec.ts", "src/main.ts:12:3", "config/.env"] {
+                     "tests/login.spec.ts", "src/main.ts:12:3", "config/.env",
+                     "rec/demo.mp4", "rec/clip.mov", "a/b.png", "a/b.jpg", "a/b.jpeg", "a/song.mp3"] {
             XCTAssertEqual(URLDetection.allFileMatches(in: "see \(path) now").map(\.url), [path], path)
         }
     }
