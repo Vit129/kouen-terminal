@@ -222,4 +222,32 @@ final class AutomationStoreTests: XCTestCase {
         XCTAssertNil(cleared?.effort)
         XCTAssertEqual(cleared?.precheckTimeoutSeconds, 45)
     }
+
+    func testWorkspaceModeAndBaseBranchPersistAndClear() throws {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AutomationStore(url: url)
+        let created = store.create(
+            repoPath: "/repo", workspaceID: nil, agent: "claude", prompt: "wt",
+            intervalMinutes: 0,
+            schedule: .manual,
+            options: AutomationOptions(workspaceMode: "worktree", baseBranch: "main")
+        )
+        XCTAssertEqual(created.effectiveWorkspaceMode, "worktree")
+        XCTAssertEqual(created.baseBranch, "main")
+
+        let reopened = AutomationStore(url: url)
+        let loaded = try XCTUnwrap(reopened.get(id: created.id))
+        XCTAssertEqual(loaded.workspaceMode, "worktree")
+        XCTAssertEqual(loaded.baseBranch, "main")
+        XCTAssertEqual(loaded.effectiveWorkspaceMode, "worktree")
+
+        let cleared = reopened.update(
+            id: created.id, repoPath: nil, agent: nil, prompt: nil, intervalMinutes: nil,
+            options: AutomationOptions(workspaceMode: "", baseBranch: "")
+        )
+        XCTAssertNil(cleared?.workspaceMode)
+        XCTAssertNil(cleared?.baseBranch)
+        XCTAssertEqual(cleared?.effectiveWorkspaceMode, "current")
+    }
 }

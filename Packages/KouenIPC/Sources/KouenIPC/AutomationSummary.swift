@@ -15,11 +15,14 @@ public struct AutomationSummary: Codable, Sendable, Equatable, Identifiable {
     public let nextRunAt: Date?
     public let createdAt: Date
     public let updatedAt: Date
+    public let workspaceMode: String?
+    public let baseBranch: String?
 
     public init(
         id: UUID, repoPath: String, workspaceID: UUID?, agent: String, prompt: String,
         intervalMinutes: Int, enabled: Bool, lastRunAt: Date?, lastRunStatus: String?,
-        nextRunAt: Date?, createdAt: Date, updatedAt: Date
+        nextRunAt: Date?, createdAt: Date, updatedAt: Date,
+        workspaceMode: String? = nil, baseBranch: String? = nil
     ) {
         self.id = id
         self.repoPath = repoPath
@@ -33,5 +36,7 @@ public struct AutomationSummary: Codable, Sendable, Equatable, Identifiable {
         self.nextRunAt = nextRunAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.workspaceMode = workspaceMode
+        self.baseBranch = baseBranch
     }
 }

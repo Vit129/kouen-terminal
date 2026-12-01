@@ -132,20 +132,27 @@ public struct AutomationOptions: Codable, Sendable, Equatable {
     public var precheckTimeoutSeconds: Int?
     public var model: String?
     public var effort: String?
+    public var workspaceMode: String?
+    public var baseBranch: String?
 
     public init(
         precheckCommand: String? = nil,
         precheckTimeoutSeconds: Int? = nil,
         model: String? = nil,
-        effort: String? = nil
+        effort: String? = nil,
+        workspaceMode: String? = nil,
+        baseBranch: String? = nil
     ) {
         self.precheckCommand = precheckCommand
         self.precheckTimeoutSeconds = precheckTimeoutSeconds
         self.model = model
         self.effort = effort
+        self.workspaceMode = workspaceMode
+        self.baseBranch = baseBranch
     }
 
     public static let allowedEfforts = ["low", "medium", "high", "xhigh", "max"]
+    public static let allowedWorkspaceModes = ["current", "worktree"]
     public static let defaultPrecheckTimeoutSeconds = 60
 
     public func clampedTimeout() -> Int {
@@ -161,6 +168,26 @@ public struct AutomationOptions: Codable, Sendable, Equatable {
                 || (v >= 0x61 && v <= 0x7A) // a-z
                 || (v >= 0x30 && v <= 0x39) // 0-9
                 || scalar == "." || scalar == "_" || scalar == ":" || scalar == "/" || scalar == "-"
+            if !ok { return false }
+        }
+        return true
+    }
+
+    /// Validates a git branch name (1...100 chars, starts with alphanumeric, no `..`, no trailing `/` or `.lock`).
+    public static func isValidBranchName(_ s: String) -> Bool {
+        guard !s.isEmpty, s.count <= 100 else { return false }
+        guard !s.contains(".."), !s.hasSuffix("/"), !s.hasSuffix(".lock") else { return false }
+        guard let first = s.unicodeScalars.first else { return false }
+        let firstOk = (first.value >= 0x41 && first.value <= 0x5A)
+            || (first.value >= 0x61 && first.value <= 0x7A)
+            || (first.value >= 0x30 && first.value <= 0x39)
+        guard firstOk else { return false }
+        for scalar in s.unicodeScalars {
+            let v = scalar.value
+            let ok = (v >= 0x41 && v <= 0x5A)
+                || (v >= 0x61 && v <= 0x7A)
+                || (v >= 0x30 && v <= 0x39)
+                || scalar == "." || scalar == "_" || scalar == "/" || scalar == "-"
             if !ok { return false }
         }
         return true

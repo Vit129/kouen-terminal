@@ -63,4 +63,19 @@ final class AutomationScheduleTests: XCTestCase {
         XCTAssertEqual(AutomationOptions(precheckTimeoutSeconds: 999).clampedTimeout(), 600)
         XCTAssertEqual(AutomationOptions(precheckTimeoutSeconds: 120).clampedTimeout(), 120)
     }
+
+    func testIsValidBranchName() {
+        XCTAssertTrue(AutomationOptions.isValidBranchName("main"))
+        XCTAssertTrue(AutomationOptions.isValidBranchName("release/1.2"))
+        XCTAssertTrue(AutomationOptions.isValidBranchName("feature/x_y"))
+
+        XCTAssertFalse(AutomationOptions.isValidBranchName("-rf"))
+        XCTAssertFalse(AutomationOptions.isValidBranchName("a b"))
+        XCTAssertFalse(AutomationOptions.isValidBranchName("x;y"))
+        XCTAssertFalse(AutomationOptions.isValidBranchName("a..b"))
+        XCTAssertFalse(AutomationOptions.isValidBranchName(""))
+        XCTAssertFalse(AutomationOptions.isValidBranchName("feature/"))
+        XCTAssertFalse(AutomationOptions.isValidBranchName("main.lock"))
+        XCTAssertFalse(AutomationOptions.isValidBranchName(String(repeating: "a", count: 101)))
+    }
 }

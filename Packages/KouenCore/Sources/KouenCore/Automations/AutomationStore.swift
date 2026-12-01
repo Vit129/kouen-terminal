@@ -26,6 +26,8 @@ public struct KouenAutomation: Codable, Sendable, Equatable, Identifiable {
     public var precheckTimeoutSeconds: Int?
     public var model: String?
     public var effort: String?
+    public var workspaceMode: String?
+    public var baseBranch: String?
 
     public var effectiveSchedule: AutomationSchedule {
         schedule ?? (intervalMinutes > 0 ? .interval(intervalMinutes) : .manual)
@@ -33,6 +35,10 @@ public struct KouenAutomation: Codable, Sendable, Equatable, Identifiable {
 
     public var autoFires: Bool {
         effectiveSchedule.kind != .manual
+    }
+
+    public var effectiveWorkspaceMode: String {
+        workspaceMode == "worktree" ? "worktree" : "current"
     }
 
     public init(
@@ -44,7 +50,9 @@ public struct KouenAutomation: Codable, Sendable, Equatable, Identifiable {
         precheckCommand: String? = nil,
         precheckTimeoutSeconds: Int? = nil,
         model: String? = nil,
-        effort: String? = nil
+        effort: String? = nil,
+        workspaceMode: String? = nil,
+        baseBranch: String? = nil
     ) {
         self.id = id
         self.repoPath = repoPath
@@ -63,6 +71,8 @@ public struct KouenAutomation: Codable, Sendable, Equatable, Identifiable {
         self.precheckTimeoutSeconds = precheckTimeoutSeconds
         self.model = model
         self.effort = effort
+        self.workspaceMode = workspaceMode
+        self.baseBranch = baseBranch
     }
 }
 
@@ -112,7 +122,9 @@ public final class AutomationStore: @unchecked Sendable {
             precheckCommand: Self.nonEmpty(options.precheckCommand),
             precheckTimeoutSeconds: options.precheckTimeoutSeconds,
             model: Self.nonEmpty(options.model),
-            effort: Self.nonEmpty(options.effort)
+            effort: Self.nonEmpty(options.effort),
+            workspaceMode: Self.nonEmpty(options.workspaceMode),
+            baseBranch: Self.nonEmpty(options.baseBranch)
         )
         automation.nextRunAt = Self.nextRunAt(for: effective, from: now, firstFire: true)
         automations.append(automation)
@@ -158,6 +170,12 @@ public final class AutomationStore: @unchecked Sendable {
             }
             if let effort = options.effort {
                 automations[index].effort = Self.nonEmpty(effort)
+            }
+            if let workspaceMode = options.workspaceMode {
+                automations[index].workspaceMode = Self.nonEmpty(workspaceMode)
+            }
+            if let baseBranch = options.baseBranch {
+                automations[index].baseBranch = Self.nonEmpty(baseBranch)
             }
         }
         automations[index].updatedAt = now

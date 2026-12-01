@@ -2780,7 +2780,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
             id: automation.id, repoPath: automation.repoPath, workspaceID: automation.workspaceID,
             agent: automation.agent, prompt: automation.prompt, intervalMinutes: automation.intervalMinutes,
             enabled: automation.enabled, lastRunAt: automation.lastRunAt, lastRunStatus: automation.lastRunStatus,
-            nextRunAt: automation.nextRunAt, createdAt: automation.createdAt, updatedAt: automation.updatedAt
+            nextRunAt: automation.nextRunAt, createdAt: automation.createdAt, updatedAt: automation.updatedAt,
+            workspaceMode: automation.workspaceMode, baseBranch: automation.baseBranch
         )
     }
 
