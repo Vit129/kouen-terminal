@@ -1,0 +1,35 @@
+Packages/KouenCore/Sources/KouenCore/Platform/ClaudeModelCatalog.swift
+  s_1d723996553b64::t_02e4ae605aa70f 34-41,46-48
+  s_1d723996553b64::t_6f385be0a3801d 1-33,42-45,49-67
+Tests/KouenAppTests/NewTabAgentPickerLogicTests.swift
+  s_1d723996553b64::t_c110a5735e6d7f 215-236
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerLogic.swift
+  s_1d723996553b64::t_27d57baf1d9801 14-15,23-24,32,36-49,153-156,158,202
+  s_1d723996553b64::t_c7fafe5e2cdb99 100,115-119,121
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerWhereSection.swift
+  s_1d723996553b64::t_907fb1a688d4d2 8
+  s_1d723996553b64::t_21d6033112a597 1-7,9-160
+Apps/Kouen/Sources/KouenApp/Services/SessionLifecycleService.swift
+  s_1d723996553b64::t_c7fafe5e2cdb99 79-82
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerView.swift
+  s_1d723996553b64::t_c7fafe5e2cdb99 68,130,133-140,143-144,220-221
+  s_1d723996553b64::t_a53ca24535629b 66,183-188,222-234
+Tests/KouenCoreTests/ModelCatalogTests.swift
+  s_1d723996553b64::t_9c05ba66dfa2ed 1-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3b2dc8753d9aebab5f71caffe208007eeb107d19",
+  "prompts": {},
+  "sessions": {
+    "s_1d723996553b64": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d7b70d90-b1ae-4ca1-8a51-0bde318b3252",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
