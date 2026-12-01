@@ -140,9 +140,6 @@ final class SidebarListModel {
     }()
     private var repoRootCache: [String: (repoRoot: String?, fetchedAt: Date)] = [:]
     private var repoRootUpdatesInProgress: Set<String> = []
-    // Stored as var so @Observable tracks mutations for badge re-renders
-    @ObservationIgnored private var gitMetadataCache: [String: (metadata: RepoGitMetadata, fetchedAt: Date)] = [:]
-    @ObservationIgnored private var gitMetadataUpdatesInProgress: Set<String> = []
     private var lastWorktreeFetchTime: [String: Date] = [:]
     /// Reflog/worktree-dir mtimes seen at the last `git worktree list` per repo; unchanged → skip.
     private var lastWorktreeSignature: [String: [Date]] = [:]
@@ -178,9 +175,6 @@ final class SidebarListModel {
         let now = Date()
         if repoRootCache.count > 100 {
             repoRootCache = repoRootCache.filter { now.timeIntervalSince($0.value.fetchedAt) < 300 }
-        }
-        if gitMetadataCache.count > 100 {
-            gitMetadataCache = gitMetadataCache.filter { now.timeIntervalSince($0.value.fetchedAt) < 300 }
         }
         if gitStatusFetchedAt.count > 100 {
             gitStatusFetchedAt = gitStatusFetchedAt.filter { now.timeIntervalSince($0.value) < 300 }
@@ -246,16 +240,6 @@ final class SidebarListModel {
         rebuildRows()
     }
 
-    func togglePinRepo(rootPath: String) {
-        if pinnedRepos.contains(rootPath) {
-            pinnedRepos.remove(rootPath)
-        } else {
-            pinnedRepos.insert(rootPath)
-        }
-        SidebarPinnedReposPersistence.save(Array(pinnedRepos))
-        rebuildRows()
-    }
-
     func toggleWorktreeCollapse(rootPath: String) {
         if expandedWorktreeGroups.contains(rootPath) {
             expandedWorktreeGroups.remove(rootPath)
@@ -263,26 +247,6 @@ final class SidebarListModel {
             expandedWorktreeGroups.insert(rootPath)
         }
         rebuildRows()
-    }
-
-    // MARK: - Git metadata (badge data for session rows)
-
-    func gitMetadata(forPath path: String, branch: String) -> RepoGitMetadata? {
-        guard !branch.isEmpty else { return nil }
-        let key = "\(path)|\(branch)"
-        let now = Date()
-        if let cached = gitMetadataCache[key], now.timeIntervalSince(cached.fetchedAt) < 60.0 {
-            return cached.metadata
-        }
-        if gitMetadataUpdatesInProgress.insert(key).inserted {
-            Task {
-                let metadata = await self.fetchGitMetadata(for: path, branch: branch)
-                self.gitMetadataCache[key] = (metadata: metadata, fetchedAt: Date())
-                self.gitMetadataUpdatesInProgress.remove(key)
-                self.scheduleRebuild()
-            }
-        }
-        return gitMetadataCache[key]?.metadata
     }
 
     // MARK: - Worktrees
@@ -663,73 +627,6 @@ final class SidebarListModel {
     private func resolveGitRepoRoot(for path: String) async -> String? {
         await Task.detached(priority: .utility) {
             GitService.shared.resolveRepoRoot(for: path)
-        }.value
-    }
-
-    private func highestBoardStatus(for sessions: [SessionGroup]) -> BoardColumnKind {
-        func priority(_ s: BoardColumnKind) -> Int {
-            switch s {
-            case .needsAttention: 4
-            case .running: 3
-            case .done: 2
-            case .error: 1
-            case .idle: 0
-            }
-        }
-        var highest = BoardColumnKind.idle
-        for session in sessions {
-            for tab in session.tabs {
-                let status = BoardModel.columnKind(for: tab)
-                if priority(status) > priority(highest) { highest = status }
-            }
-        }
-        return highest
-    }
-
-    // MARK: - Async git fetches
-
-    private static let knownGhPaths = [
-        "/opt/homebrew/bin/gh",
-        "/usr/local/bin/gh",
-        "/usr/bin/gh",
-        ("~/.local/bin/gh" as NSString).expandingTildeInPath
-    ]
-    private static var resolvedGhPath: String?
-    private static var hasAttemptedGhResolve = false
-
-    private static func resolveGhPath() async -> String? {
-        if hasAttemptedGhResolve { return resolvedGhPath }
-        hasAttemptedGhResolve = true
-        let path = GitHubCLIClient.cachedGhPath ?? knownGhPaths.first(where: { FileManager.default.fileExists(atPath: $0) }) ?? ProcessRunner.resolveBinary("gh")
-        resolvedGhPath = path
-        return path
-    }
-
-    private func fetchHasRemote(for path: String) async -> Bool {
-        await Task.detached(priority: .utility) {
-            GitService.shared.hasRemote(for: path)
-        }.value
-    }
-
-    private func fetchGitMetadata(for path: String, branch: String) async -> RepoGitMetadata {
-        let empty = RepoGitMetadata(prNumber: nil, prURL: nil, prTitle: nil, prBaseBranch: nil, prChecksStatus: nil, prMergeable: nil, prReviewDecision: nil, aheadCount: nil, behindCount: nil)
-        guard await Self.resolveGhPath() != nil, await fetchHasRemote(for: path) else { return empty }
-
-        return await Task.detached(priority: .utility) {
-            let pr = GitHubCLIClient().prForCurrentBranch(repoPath: path)
-            let prNumber = pr?.number
-            let prURL = pr?.url
-            let prTitle = pr?.title
-            let prBaseBranch = pr?.baseRefName
-            let prChecksStatus = pr?.checksStatus
-            let prMergeable = pr.map { $0.mergeable }
-            let prReviewDecision = pr?.reviewDecision
-
-            let aheadBehind = GitService.shared.aheadBehindCount(for: path, upstreamBranch: branch)
-            let aheadCount = aheadBehind?.ahead
-            let behindCount = aheadBehind?.behind
-
-            return RepoGitMetadata(prNumber: prNumber, prURL: prURL, prTitle: prTitle, prBaseBranch: prBaseBranch, prChecksStatus: prChecksStatus, prMergeable: prMergeable, prReviewDecision: prReviewDecision, aheadCount: aheadCount, behindCount: behindCount)
         }.value
     }
 

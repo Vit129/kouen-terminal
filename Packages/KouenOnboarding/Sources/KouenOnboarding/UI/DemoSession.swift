@@ -206,23 +206,3 @@ struct GridCanvas {
         TerminalGridSnapshot(cols: cols, rows: rows, cells: cells, cursor: cursor)
     }
 }
-
-/// A self-animating Kouen terminal preview: recomposes a fresh frame from `DemoSession`
-/// on a slow tick (static under Reduce Motion). The block cursor blink lives in
-/// `ComposedTerminalView`, so the per-frame work here is just the occasional recompose.
-struct DemoTerminalView: View {
-    var fontSize: CGFloat = 12.5
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        if reduceMotion {
-            ComposedTerminalView(frame: DemoSession.compose(tick: 1), fontSize: fontSize)
-        } else {
-            TimelineView(.periodic(from: .now, by: 1.25)) { ctx in
-                let tick = Int(ctx.date.timeIntervalSinceReferenceDate / 1.25)
-                ComposedTerminalView(frame: DemoSession.compose(tick: tick), fontSize: fontSize)
-            }
-        }
-    }
-}

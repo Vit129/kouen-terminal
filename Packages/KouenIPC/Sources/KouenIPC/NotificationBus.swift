@@ -38,7 +38,7 @@ public extension Notification {
 
 // MARK: - NotificationBus
 
-/// @unchecked Sendable: the subscriber table is guarded by `lock`; posts hop to the main queue.
+/// @unchecked Sendable: holds only immutable notification names; posts hop to the main queue.
 public final class NotificationBus: @unchecked Sendable {
     public static let shared = NotificationBus()
 
@@ -47,25 +47,13 @@ public final class NotificationBus: @unchecked Sendable {
     public let snapshotChanged = Notification.Name("KouenSnapshotChanged")
     public let tasksChanged = Notification.Name("KouenTasksChanged")
     public let configReloaded = Notification.Name("KouenConfigReloaded")
-    public let sendKeysRequested = Notification.Name("KouenSendKeysRequested")
-    public let captureRequested = Notification.Name("KouenCaptureRequested")
-    /// Posted when a mutating MCP tool executes, carrying the surface ID and tool name.
-    /// Used by StatusLineView to show a transient "MCP" indicator.
-    public let mcpActivity = Notification.Name("KouenMCPActivity")
     /// Posted when an agent's activity state changes (idle↔working↔awaiting).
     /// Used by ScriptRuntime for kouen.events.
     public let agentStateChanged = Notification.Name("KouenAgentStateChanged")
 
-    private var latest: AgentNotification?
-    private let lock = NSLock()
-    private var captureProvider: ((String, Bool) -> String?)?
-
     private init() {}
 
     public func post(_ notification: AgentNotification) {
-        lock.lock()
-        latest = notification
-        lock.unlock()
         DispatchQueue.main.async {
             NotificationCenter.default.post(
                 name: self.notificationPosted,
@@ -107,16 +95,6 @@ public final class NotificationBus: @unchecked Sendable {
         }
     }
 
-    /// Posted when a mutating MCP tool is executed. `toolName` is e.g. "sendPaneText".
-    public func postMCPActivity(surfaceID: String, toolName: String) {
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(
-                name: self.mcpActivity, object: nil,
-                userInfo: ["surfaceID": surfaceID, "toolName": toolName]
-            )
-        }
-    }
-
     /// Posted when an agent's activity state changes. `surfaceID` identifies the pane.
     public func postAgentStateChanged(surfaceID: String, activity: String) {
         DispatchQueue.main.async {
@@ -125,39 +103,5 @@ public final class NotificationBus: @unchecked Sendable {
                 userInfo: ["surfaceID": surfaceID, "activity": activity]
             )
         }
-    }
-
-    public func postSendKeys(surfaceID: String, data: Data) {
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(
-                name: self.sendKeysRequested,
-                object: nil,
-                userInfo: [
-                    "surfaceID": surfaceID,
-                    "data": data,
-                ]
-            )
-        }
-    }
-
-    /// Register a synchronous capture provider for the renderer surfaces. The
-    /// daemon calls `requestCapture` to read scrollback from the running app.
-    public func registerCaptureProvider(_ provider: @escaping (String, Bool) -> String?) {
-        lock.lock()
-        captureProvider = provider
-        lock.unlock()
-    }
-
-    public func requestCapture(surfaceID: String, includeScrollback: Bool) -> String? {
-        lock.lock()
-        let provider = captureProvider
-        lock.unlock()
-        return provider?(surfaceID, includeScrollback)
-    }
-
-    public func latestNotification() -> AgentNotification? {
-        lock.lock()
-        defer { lock.unlock() }
-        return latest
     }
 }
