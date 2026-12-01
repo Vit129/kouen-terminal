@@ -587,6 +587,12 @@ public final class KouenTerminalSurfaceView: NSView {
     /// Underline drawn beneath the hovered link. A sublayer of the Metal layer so it composites
     /// above the terminal content without intercepting clicks (a subview would eat the ⌘-click).
     let linkUnderlineLayer = CALayer()
+    /// Dotted underline under every visible link, so links read as clickable without hovering.
+    let linkDotsLayer = CAShapeLayer()
+    /// Debounces the visible-link scan until output goes quiet.
+    var linkDotsWork: DispatchWorkItem?
+    /// The link under a plain (no ⌘) mouseDown; opened on mouseUp only if the pointer didn't drag.
+    var pendingLinkClick: String?
     var trackingArea: NSTrackingArea?
     /// Physical modifier keycodes currently held — used to tell press from release in
     /// `flagsChanged` (which fires for both, with no inherent direction).
@@ -1137,6 +1143,11 @@ public final class KouenTerminalSurfaceView: NSView {
         linkUnderlineLayer.isHidden = true
         linkUnderlineLayer.backgroundColor = NSColor.linkColor.cgColor
         metalLayer.addSublayer(linkUnderlineLayer)
+        linkDotsLayer.fillColor = nil
+        linkDotsLayer.strokeColor = NSColor.linkColor.withAlphaComponent(0.7).cgColor
+        linkDotsLayer.lineWidth = 1
+        linkDotsLayer.lineDashPattern = [2, 2]
+        metalLayer.addSublayer(linkDotsLayer)
     }
 
     private var layerColorSpaceName: CFString {
@@ -1930,6 +1941,7 @@ public final class KouenTerminalSurfaceView: NSView {
         if !scheduler.hasPendingWork {
             renderLink?.isPaused = true
             scheduler.linkDidPause() // reopen the immediate-present path for the next arrival
+            scheduleLinkDotsRefresh()
         }
         } // MainActor.assumeIsolated
     }

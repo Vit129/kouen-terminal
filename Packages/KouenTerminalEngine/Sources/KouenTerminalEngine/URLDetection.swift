@@ -190,6 +190,45 @@ public enum URLDetection {
         return nil
     }
 
+    /// Scheme for a `#123` issue/PR reference; the host resolves it against the terminal's git remote.
+    public static let issueRefScheme = "kouen-issue"
+
+    /// All `#123` issue/PR references in `line` (not part of a word, path, URL fragment or `##`).
+    public static func allIssueRefs(in line: String) -> [(url: String, columns: Range<Int>)] {
+        let chars = Array(line)
+        var results: [(url: String, columns: Range<Int>)] = []
+        var i = 0
+        while i < chars.count {
+            defer { i += 1 }
+            guard chars[i] == "#" else { continue }
+            if i > 0, chars[i - 1].isLetter || chars[i - 1].isNumber || "#/&_-".contains(chars[i - 1]) { continue }
+            var j = i + 1
+            while j < chars.count, chars[j].isASCII, chars[j].isNumber { j += 1 }
+            guard j > i + 1, j - i - 1 <= 7 else { continue }
+            if j < chars.count, chars[j].isLetter || chars[j].isNumber || chars[j] == "_" { continue }
+            results.append(("\(issueRefScheme):\(String(chars[(i + 1) ..< j]))", i ..< j))
+            i = j - 1
+        }
+        return results
+    }
+
+    /// The `#123` reference covering `column`, if any.
+    public static func issueRef(in line: String, at column: Int) -> (url: String, columns: Range<Int>)? {
+        allIssueRefs(in: line).first { $0.columns.contains(column) }
+    }
+
+    /// The web URL for issue/PR `number` given a git `remote` (GitHub `git@` or `https` form).
+    /// GitHub redirects `/issues/N` to `/pull/N` when N is a pull request.
+    public static func issueWebURL(remote: String, number: String) -> URL? {
+        var r = remote.trimmingCharacters(in: .whitespacesAndNewlines)
+        if r.hasPrefix("git@github.com:") { r = "https://github.com/" + r.dropFirst("git@github.com:".count) }
+        else if r.hasPrefix("ssh://git@github.com/") { r = "https://github.com/" + r.dropFirst("ssh://git@github.com/".count) }
+        guard r.hasPrefix("https://github.com/") else { return nil }
+        if r.hasSuffix(".git") { r.removeLast(4) }
+        if r.hasSuffix("/") { r.removeLast() }
+        return URL(string: "\(r)/issues/\(number)")
+    }
+
     /// All file path matches in `line`, ordered by start column.
     public static func allFileMatches(in line: String) -> [(url: String, columns: Range<Int>)] {
         guard !line.isEmpty else { return [] }

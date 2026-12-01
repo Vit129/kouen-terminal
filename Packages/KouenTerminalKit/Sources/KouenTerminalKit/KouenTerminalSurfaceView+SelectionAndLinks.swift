@@ -161,6 +161,10 @@ extension KouenTerminalSurfaceView {
             return
         }
         guard let pos = cell(at: event.locationInWindow) else { return }
+        // A plain single click on a link opens it on mouseUp — unless the pointer drags, which
+        // makes a normal selection (copy) instead.
+        pendingLinkClick = event.clickCount == 1 && !event.modifierFlags.contains(.option)
+            ? linkURL(atRow: pos.row, column: pos.column) : nil
         // Click count picks the selection unit (1 = char, 2 = word, 3 = line); Option = rectangle.
         switch event.clickCount {
         case 2: selectionGranularity = .word
@@ -208,6 +212,7 @@ extension KouenTerminalSurfaceView {
                 ?? URLDetection.detectWrappedFilePath(prev: text(row - 1), line: line, next: text(row + 1), at: col)
                 ?? URLDetection.detectFilePath(in: line, at: col)
                 ?? URLDetection.detectLocalhost(in: line, at: col)
+                ?? URLDetection.issueRef(in: line, at: col)
         }
     }
 
@@ -221,6 +226,14 @@ extension KouenTerminalSurfaceView {
     /// stale — e.g. a non-interactive agent subprocess that never emits OSC 7) and opens
     /// them in Kouen's file preview — never via NSWorkspace.
     func openLink(_ string: String) {
+        let issuePrefix = URLDetection.issueRefScheme + ":"
+        if string.hasPrefix(issuePrefix) {
+            if let url = issueURL(number: String(string.dropFirst(issuePrefix.count))) {
+                NotificationCenter.default.post(
+                    name: Notification.Name("KouenOpenInBrowserPaneURL"), object: nil, userInfo: ["url": url])
+            }
+            return
+        }
         if let scheme = URL(string: string)?.scheme?.lowercased(), scheme != "file" {
             // Every http/https link opens in the in-app Browser Pane instead of switching to
             // the system browser. mailto/ftp/ftps still hand off — there's no in-app handler
@@ -242,6 +255,22 @@ extension KouenTerminalSurfaceView {
             object: nil,
             userInfo: ["path": resolveFilePath(string) ?? string]
         )
+    }
+
+    /// `#N` → the GitHub issue/PR page of the repo at this terminal's cwd (`origin` remote).
+    private func issueURL(number: String) -> URL? {
+        guard let cwd = currentCwd, !cwd.isEmpty else { return nil }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        p.arguments = ["-C", cwd, "remote", "get-url", "origin"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        guard p.terminationStatus == 0, let remote = String(data: data, encoding: .utf8) else { return nil }
+        return URLDetection.issueWebURL(remote: remote, number: number)
     }
 
     func resolveFilePath(_ string: String) -> String? {
@@ -289,6 +318,9 @@ extension KouenTerminalSurfaceView {
             return
         }
         guard selectionAnchor != nil, let pos = cell(at: event.locationInWindow) else { return }
+        if let a = selectionAnchor, a.line != selectionTopLine + pos.row || a.column != pos.column {
+            pendingLinkClick = nil
+        }
         selectionHead = (line: selectionTopLine + pos.row, column: pos.column)
         scheduleRender()
     }
@@ -301,8 +333,11 @@ extension KouenTerminalSurfaceView {
         }
         // A single-cell *character* click with no drag clears; a word/line click (or any drag)
         // makes a real selection that copy-on-select copies.
+        let linkToOpen = pendingLinkClick
+        pendingLinkClick = nil
         if let a = selectionAnchor, let h = selectionHead, a == h, selectionGranularity == .character {
             clearSelection()
+            if let linkToOpen { openLink(linkToOpen); return }
             // Click-to-move: single click at scroll-bottom, same row as cursor → send arrow keys
             // to move readline/shell cursor to the clicked column. Guards: not mouse-reporting
             // (handled above), not scrolled up, not option (rectangle mode), same visible row.
@@ -457,7 +492,8 @@ extension KouenTerminalSurfaceView {
     private func updateLinkHover(at locationInWindow: NSPoint, modifiers: NSEvent.ModifierFlags) {
         // `cell(at:)` clamps to the grid, so first require the pointer to actually be inside us
         // (⌘ can be pressed while the pointer rests over another pane).
-        guard copyMode == nil, modifiers.contains(.command),
+        guard copyMode == nil,
+              modifiers.contains(.command) || modifiers.contains(.shift) || !inputModes().mouseTrackingEnabled,
               bounds.contains(convert(locationInWindow, from: nil)),
               let pos = cell(at: locationInWindow),
               let link = linkRange(atRow: pos.row, column: pos.column)
@@ -486,6 +522,31 @@ extension KouenTerminalSurfaceView {
         } else {
             linkUnderlineLayer.isHidden = true
         }
+        CATransaction.commit()
+    }
+
+    /// Re-scan visible links once output has been quiet briefly, then redraw the dotted underlines.
+    func scheduleLinkDotsRefresh() {
+        linkDotsWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.refreshLinkDots() }
+        }
+        linkDotsWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    private func refreshLinkDots() {
+        let path = CGMutablePath()
+        if copyMode == nil, window != nil {
+            for link in visibleLinks() {
+                path.move(to: CGPoint(x: link.frame.minX, y: link.frame.minY + 0.5))
+                path.addLine(to: CGPoint(x: link.frame.maxX, y: link.frame.minY + 0.5))
+            }
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        linkDotsLayer.frame = bounds
+        linkDotsLayer.path = path
         CATransaction.commit()
     }
 
@@ -519,6 +580,10 @@ extension KouenTerminalSurfaceView {
                     line.unicodeScalars.append(cell.codepoint == 0 ? " " : (Unicode.Scalar(cell.codepoint) ?? " "))
                 }
                 for match in URLDetection.allMatches(in: line) {
+                    let key = row * 10000 + match.columns.lowerBound
+                    if seen.insert(key).inserted { found.append(RawLink(url: match.url, row: row, columns: match.columns)) }
+                }
+                for match in URLDetection.allIssueRefs(in: line) {
                     let key = row * 10000 + match.columns.lowerBound
                     if seen.insert(key).inserted { found.append(RawLink(url: match.url, row: row, columns: match.columns)) }
                 }
