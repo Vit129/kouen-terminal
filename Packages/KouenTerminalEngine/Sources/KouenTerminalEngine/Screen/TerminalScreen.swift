@@ -1086,7 +1086,7 @@ final class TerminalScreen {
         }
 
         history = HistoryRingBuffer(newHistory)
-        cells = CellGrid(newCells, rowStride: cols)
+        cells = CellGrid(newCells, rowStride: nc)
         rowWrapped = newWrapped
         rowMarks = newMarks
         cols = nc
