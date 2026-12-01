@@ -79,9 +79,6 @@ public enum NewTabAgentPickerLogic {
     /// The picker only offers the agents this setup actually runs.
     static let pickerKinds: Set<AgentKind> = [.claudeCode, .antigravity]
 
-    /// Claude Code has no `models` command; its aliases always resolve to the latest model.
-    static let claudeModelAliases = ["fable", "opus", "sonnet", "haiku"]
-
     /// Full Claude ids known to this release; the Claude ids `agy models` reports are added live.
     static let claudeModelIDs = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
 
@@ -91,7 +88,7 @@ public enum NewTabAgentPickerLogic {
         case .claudeCode:
             let live = agyCatalog?.models.compactMap(\.first).filter { $0.hasPrefix("claude-") } ?? []
             var seen = Set<String>()
-            return (claudeModelAliases + claudeModelIDs + live).filter { seen.insert($0).inserted }
+            return (claudeModelIDs + live).filter { seen.insert($0).inserted }
         case .antigravity: return agyCatalog?.models.compactMap(\.first) ?? []
         default: return AutomationFormChoices.models(for: kind)
         }

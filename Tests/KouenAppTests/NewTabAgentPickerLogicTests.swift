@@ -151,7 +151,7 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
         XCTAssertEqual(NewTabAgentPickerLogic.models(for: .antigravity, agyCatalog: catalog), ["gemini-4-neon"])
         XCTAssertEqual(NewTabAgentPickerLogic.models(for: .antigravity, agyCatalog: nil), [])
         let claude = NewTabAgentPickerLogic.models(for: .claudeCode, agyCatalog: nil)
-        XCTAssertEqual(Array(claude.prefix(4)), ["fable", "opus", "sonnet", "haiku"])
+        XCTAssertTrue(claude.allSatisfy { $0.hasPrefix("claude-") })
         XCTAssertTrue(claude.contains("claude-opus-5-5"))
         let withLive = AgyModelCatalog.parse("claude-opus-6-0-high\tClaude Opus 6.0 (High)\n")
         XCTAssertTrue(NewTabAgentPickerLogic.models(for: .claudeCode, agyCatalog: withLive).contains("claude-opus-6-0"))

@@ -145,6 +145,7 @@ struct NewTabAgentPickerView: View {
                                 Image(systemName: "chevron.down")
                             }
                             .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
                             .fixedSize()
                         }
                     }
@@ -266,7 +267,7 @@ struct NewTabAgentPickerView: View {
             }
         }
         .padding(14)
-        .frame(width: 320)
+        .frame(width: 380)
         .task {
             // `agy models` hits the network; keep it off the main thread.
             agyCatalog = await Task.detached(priority: .userInitiated) { AgyModelCatalog.current() }.value
