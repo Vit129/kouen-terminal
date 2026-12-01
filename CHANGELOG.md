@@ -5,16 +5,11 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
-## [Unreleased]
-
-### Fixed
-- CellGrid slide overrun crash in terminal snapshot
-
 ## [4.24.6] - 2026-12-01
 
 ### Fixed
 - Stop CellGrid slide overrunning storage, crashing snapshot() ([`d06b38e`](https://github.com/Vit129/kouen-terminal/commit/d06b38e085705221ab185171a945057433879cc2))
-
+- CellGrid slide overrun crash in terminal snapshot (release v4.24.6) ([`1fa6d18`](https://github.com/Vit129/kouen-terminal/commit/1fa6d182a37b9d0026283161b5459c3b0316eb3f))
 
 ## [4.24.5] - 2026-11-30
 
