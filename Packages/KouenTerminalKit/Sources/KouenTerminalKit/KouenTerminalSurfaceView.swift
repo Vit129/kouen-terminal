@@ -593,6 +593,9 @@ public final class KouenTerminalSurfaceView: NSView {
     var linkDotsWork: DispatchWorkItem?
     /// The link under a plain (no ⌘) mouseDown; opened on mouseUp only if the pointer didn't drag.
     var pendingLinkClick: String?
+    /// True while a press that began on a link is handled locally even though the program has
+    /// mouse tracking on (Claude Code, agy, vim): the link wins the click, a drag selects text.
+    var linkGestureLocal = false
     var trackingArea: NSTrackingArea?
     /// Physical modifier keycodes currently held — used to tell press from release in
     /// `flagsChanged` (which fires for both, with no inherent direction).

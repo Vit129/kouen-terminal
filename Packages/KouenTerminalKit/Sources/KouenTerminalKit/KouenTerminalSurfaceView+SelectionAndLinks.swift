@@ -156,9 +156,14 @@ extension KouenTerminalSurfaceView {
            let url = linkURL(atRow: pos.row, column: pos.column) {
             openLink(url); return
         }
+        linkGestureLocal = false
         if isMouseReporting(event) {
-            reportMouse(event, button: .left, kind: .press)
-            return
+            if let pos = cell(at: event.locationInWindow), linkURL(atRow: pos.row, column: pos.column) != nil {
+                linkGestureLocal = true
+            } else {
+                reportMouse(event, button: .left, kind: .press)
+                return
+            }
         }
         guard let pos = cell(at: event.locationInWindow) else { return }
         // A plain single click on a link opens it on mouseUp — unless the pointer drags, which
@@ -309,7 +314,7 @@ extension KouenTerminalSurfaceView {
 
     public override func mouseDragged(with event: NSEvent) {
         if copyMode != nil { return }
-        if isMouseReporting(event) {
+        if isMouseReporting(event), !linkGestureLocal {
             // Only report motion when the app asked for drag / any-motion tracking.
             let modes = inputModes()
             if modes.mouseDrag || modes.mouseAny {
@@ -327,7 +332,9 @@ extension KouenTerminalSurfaceView {
 
     public override func mouseUp(with event: NSEvent) {
         if copyMode != nil { return }
-        if isMouseReporting(event) {
+        let wasLinkGesture = linkGestureLocal
+        linkGestureLocal = false
+        if isMouseReporting(event), !wasLinkGesture {
             reportMouse(event, button: .left, kind: .release)
             return
         }
@@ -341,7 +348,7 @@ extension KouenTerminalSurfaceView {
             // Click-to-move: single click at scroll-bottom, same row as cursor → send arrow keys
             // to move readline/shell cursor to the clicked column. Guards: not mouse-reporting
             // (handled above), not scrolled up, not option (rectangle mode), same visible row.
-            if scrollOffset == 0, !event.modifierFlags.contains(.option),
+            if scrollOffset == 0, !wasLinkGesture, !event.modifierFlags.contains(.option),
                !event.modifierFlags.contains(.command) {
                 let clickedRow = h.line - selectionTopLine
                 let cur = emulatorSync { $0.readGrid().cursor }
@@ -493,7 +500,6 @@ extension KouenTerminalSurfaceView {
         // `cell(at:)` clamps to the grid, so first require the pointer to actually be inside us
         // (⌘ can be pressed while the pointer rests over another pane).
         guard copyMode == nil,
-              modifiers.contains(.command) || modifiers.contains(.shift) || !inputModes().mouseTrackingEnabled,
               bounds.contains(convert(locationInWindow, from: nil)),
               let pos = cell(at: locationInWindow),
               let link = linkRange(atRow: pos.row, column: pos.column)
