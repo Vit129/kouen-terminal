@@ -48,7 +48,6 @@ public final class NotificationBus: @unchecked Sendable {
     public let tasksChanged = Notification.Name("KouenTasksChanged")
     public let configReloaded = Notification.Name("KouenConfigReloaded")
     public let sendKeysRequested = Notification.Name("KouenSendKeysRequested")
-    public let copyModeRequested = Notification.Name("KouenCopyModeRequested")
     public let captureRequested = Notification.Name("KouenCaptureRequested")
     /// Posted when a mutating MCP tool executes, carrying the surface ID and tool name.
     /// Used by StatusLineView to show a transient "MCP" indicator.
@@ -136,19 +135,6 @@ public final class NotificationBus: @unchecked Sendable {
                 userInfo: [
                     "surfaceID": surfaceID,
                     "data": data,
-                ]
-            )
-        }
-    }
-
-    public func postCopyMode(surfaceID: String, enabled: Bool) {
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(
-                name: self.copyModeRequested,
-                object: nil,
-                userInfo: [
-                    "surfaceID": surfaceID,
-                    "enabled": enabled,
                 ]
             )
         }

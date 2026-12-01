@@ -76,6 +76,37 @@ final class DaemonBrowserRoutingTests: XCTestCase {
         XCTAssertEqual(compositorReceived.value, 0, "compositor must not receive browserRequest")
     }
 
+    /// `kouen-cli copy-mode` sends `.setCopyMode` from the CLI process; the daemon must push it to
+    /// the KouenGUI subscriber (a NotificationCenter post inside the daemon never reaches the app).
+    func testSetCopyModePushedToKouenGUIOnly() throws {
+        let pushed = AtomicBox<[String]>()
+        let received = expectation(description: "GUI receives copyModeRequested")
+        let compositorReceived = AtomicCounter()
+
+        let guiSub = try DaemonClient().subscribeSnapshot(
+            label: "KouenGUI",
+            onRevision: { _ in },
+            onCopyModeRequested: { surfaceID, enabled in
+                pushed.set([surfaceID, String(enabled)])
+                received.fulfill()
+            }
+        )
+        defer { guiSub.cancel() }
+        let compositorSub = try DaemonClient().subscribeSnapshot(
+            label: "compositor",
+            onRevision: { _ in },
+            onCopyModeRequested: { _, _ in compositorReceived.increment() }
+        )
+        defer { compositorSub.cancel() }
+
+        let reply = try DaemonClient().request(.setCopyMode(surfaceID: "surface-1", enabled: true), timeout: 2.0)
+        guard case .ok = reply else { return XCTFail("expected .ok, got \(reply)") }
+
+        wait(for: [received], timeout: 2.0)
+        XCTAssertEqual(pushed.value, ["surface-1", "true"])
+        XCTAssertEqual(compositorReceived.value, 0, "compositor must not receive copyModeRequested")
+    }
+
     /// When the GUI subscriber disconnects while a browser request is in-flight, the
     /// daemon must immediately fail the pending continuation — not wait 30 s for timeout.
     func testBrowserDisconnectDrainsImmediately() throws {

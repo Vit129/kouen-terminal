@@ -116,6 +116,7 @@ public final class DaemonClient: @unchecked Sendable {
         onBrowserRequest: (@Sendable (UUID, UUID?, BrowserRequestPayload) -> Void)? = nil,
         onOpenGitPanel: (@Sendable (String?) -> Void)? = nil,
         onActivateWindow: (@Sendable () -> Void)? = nil,
+        onCopyModeRequested: (@Sendable (String, Bool) -> Void)? = nil,
         onEnd: (@Sendable () -> Void)? = nil
     ) throws -> DaemonSubscription {
         let fd = try connectSocket()
@@ -135,6 +136,8 @@ public final class DaemonClient: @unchecked Sendable {
                     onOpenGitPanel?(repoPath)
                 case .activateWindow:
                     onActivateWindow?()
+                case let .copyModeRequested(surfaceID, enabled):
+                    onCopyModeRequested?(surfaceID, enabled)
                 default:
                     break
                 }

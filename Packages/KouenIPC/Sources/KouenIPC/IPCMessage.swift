@@ -74,7 +74,10 @@ import Foundation
 /// an existing case — same rule as the M10 `effort` bump above.
 /// Version 15 adds the guarded PR feedback paste and target inspection handlers.
 /// Version 16 removes the embedded Feature request and response cases.
-public let ipcProtocolVersion: Int = 16
+/// Version 17 adds the `.copyModeRequested` daemon→GUI push: `.setCopyMode` used to post a
+/// NotificationCenter event inside the daemon process, which the GUI process can never observe.
+/// Bumped so `install-graceful.sh` restarts into a daemon that actually pushes it.
+public let ipcProtocolVersion: Int = 17
 
 /// Who initiated a write to a surface's PTY. Lets the daemon serialize concurrent writers
 /// instead of interleaving keystrokes into one broken command (P46 Pillar 6 gap 3) — a human
@@ -540,6 +543,9 @@ public enum IPCResponse: Codable, Sendable {
     /// request from `kouen-cli workspace-open`) so the GUI brings its window to the foreground.
     /// GUI-directed only; other clients ignore it.
     case activateWindow
+    /// Pushed to the GUI's snapshot-subscriber fd in answer to `.setCopyMode` (`kouen-cli copy-mode`)
+    /// so the GUI enters or leaves copy mode on that surface. GUI-directed only; other clients ignore it.
+    case copyModeRequested(surfaceID: String, enabled: Bool)
 
     // Tasks (P40 F1)
     case taskInfo(TaskSummary?)
