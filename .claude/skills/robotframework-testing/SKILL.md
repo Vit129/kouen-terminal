@@ -85,7 +85,7 @@ def test_total_invariant(amount):
 
 1. **Load coding rules first** — Read `rules/robot/` before writing or reviewing any code. Non-negotiable.
 2. **Write test code** — Create directory structure (kebab-case) → generate YAML fixtures → generate page objects with accessibility_id locators → generate .robot files with AAA pattern, `[TC-xxxx]` prefix, mandatory tags. Keyword names MUST be identical across Android/iOS.
-3. **Code review** — Static audit: identical naming across platforms, AAA pattern, YAML fixtures (no hardcoded data), accessibility_id priority, Expert Gems implementation. Output: APPROVED or NEEDS_FIX.
+3. **rf-code-review** — author self-check against `references/rf-code-review.md`, before running the suite (separate from `/sdlc-review` on the final diff): identical naming across platforms, AAA pattern, YAML fixtures (no hardcoded data), accessibility_id priority, Expert Gems implementation. Output: APPROVED or NEEDS_FIX.
 4. **Execute tests** — Run: `robot --outputdir results --variable ENV:sit [path]` → parse output.xml → if failures, trigger healer (**1 attempt only** — no retry loop).
 5. **Self-heal failures** — Impact analysis → triage (environment = skip, code = heal) → fix by type (element not found → accessibility_id + XML source; timeout → Wait Until...; assertion → verify YAML data). Never add `Sleep` as a fix.
 6. **Record results** — Write test results + Reflexion Log to audit.md.
@@ -145,12 +145,12 @@ Before declaring RF test implementation complete, confirm:
 | Appium config (capabilities, device farm) | Infrastructure | Target platform and device configuration |
 | `references/*.md` (one per task) | Workflow reference | Write, review, execute, heal, Browser Library |
 | YAML fixture files | Test data | All test data externalized to YAML |
-| `rules/coding.md` & `rules/aodd.md` | Rule | Core engineering principles and verification gates |
+| `rules/coding.md` & `rules/ai-sdlc-workflow.md` | Rule | Core engineering principles and verification gates |
 | `knowledge/` | Lessons learnt | Check before execute |
 
 Related: switch to root-cause debugging when self-heal is
 exhausted (see `references/workflow.md`'s escalation, mirrors `playwright-testing`'s);
-review the diff before merge against `references/rf-code-review.md`.
+use `/sdlc-review` on the diff before merge with `references/rf-code-review.md`.
 
 ## Human-in-the-Loop Points
 
@@ -160,10 +160,4 @@ review the diff before merge against `references/rf-code-review.md`.
 | After first keyword file | Open field (review naming + locator strategy) | Before generating remaining keywords |
 | After code review | Single select (APPROVED / NEEDS_FIX) | Before marking test implementation done |
 
-**Rule:** At decision points, always present 2-3 options with tradeoffs — never a single answer.
-
-## Self-Update (after every use)
-
-This skill is its own memory. When using it brought a correction, a gotcha,
-or a wrong/missing step, and the fix was verified, patch this file in place: an approved keyword pattern, or the cause of a rejected output.
-Then bump `version` (patch) and `last_improved`. Procedure: `docs/skill-learning.md`.
+For decision points, follow `rules/ai-sdlc-workflow.md` § Boss mode.

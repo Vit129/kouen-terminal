@@ -9,6 +9,6 @@ Applies to visual UI bugs in any desktop/web app: title bar, toolbar, sidebar he
   - try a different approach (name it)
   - park it
   The user picks; never switch tools on your own.
-- **When another agent does the fix,** review its diff before merge like any other agent change.
+- **When another agent does the fix,** use `/sdlc-review` on its diff before merge like any other agent change.
 
 Why: simple GUI fixes (a header label, back/forward buttons) can fail many rounds without visual checks; looking at the real result each round catches platform layout that code reading cannot.

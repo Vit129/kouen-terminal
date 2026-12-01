@@ -5,9 +5,9 @@ AODD_REPORTS  $AODD_HOME/pending-reports   audit reports, agent-ops reports, agy
 AODD_STATE    $AODD_HOME/state             hook state (one marker per session)
 AODD_PLANS    $AODD_HOME/plans             briefs, ai-sdlc progress files, handoffs; may contain {project}
 AODD_WORKLOG  $AODD_HOME/work-log          one JSONL file per month, written by hooks/work-log.py
-AODD_MEMORY   $AODD_HOME/memory            agent-memory module: knowledge/*.md, <project>/SESSION-TOPICS.md;
+AODD_MEMORY   $AODD_HOME/memory            memory module: knowledge/*.md, <project>/SESSION-TOPICS.md;
                                            an os.pathsep list is allowed: memory() = first, memory_dirs() = all
-AODD_WORKSPACE  <claude home>              agent-memory module: dirs (os.pathsep list) where the central report
+AODD_WORKSPACE  <claude home>              memory module: dirs (os.pathsep list) where the central report
                                            queue is shown at session start; default CLAUDE_HOME or ~/.claude
 AODD_WORKLOG_SKIP  (empty)                 path globs (os.pathsep list) of session dirs the Work Log skips
 

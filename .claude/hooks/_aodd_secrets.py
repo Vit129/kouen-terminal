@@ -1,4 +1,4 @@
-"""Credential shapes shared by secret-read-guard (core) and memory-write-scan (agent-memory module).
+"""Credential shapes shared by secret-read-guard (core) and memory-write-scan (memory module).
 
 Real token formats, not bare vocabulary: a note may say "API key" all day; only the actual format matches.
 """
