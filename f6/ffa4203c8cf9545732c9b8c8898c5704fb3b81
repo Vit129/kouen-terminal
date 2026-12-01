@@ -1,0 +1,19 @@
+Scripts/prepare-release.sh
+  s_edad58801ad7d2::t_cdf80f0c8b46e1 230-237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f6ffa4203c8cf9545732c9b8c8898c5704fb3b81",
+  "prompts": {},
+  "sessions": {
+    "s_edad58801ad7d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "35f31cc9-73b1-48ea-ae59-e485346c3a7d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
