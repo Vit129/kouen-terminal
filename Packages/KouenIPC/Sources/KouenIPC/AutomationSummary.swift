@@ -22,6 +22,7 @@ public struct AutomationSummary: Codable, Sendable, Equatable, Identifiable {
     public let precheckTimeoutSeconds: Int?
     public let model: String?
     public let effort: String?
+    public let graceSeconds: Int?
 
     public init(
         id: UUID, repoPath: String, workspaceID: UUID?, agent: String, prompt: String,
@@ -32,7 +33,8 @@ public struct AutomationSummary: Codable, Sendable, Equatable, Identifiable {
         precheckCommand: String? = nil,
         precheckTimeoutSeconds: Int? = nil,
         model: String? = nil,
-        effort: String? = nil
+        effort: String? = nil,
+        graceSeconds: Int? = nil
     ) {
         self.id = id
         self.repoPath = repoPath
@@ -53,5 +55,6 @@ public struct AutomationSummary: Codable, Sendable, Equatable, Identifiable {
         self.precheckTimeoutSeconds = precheckTimeoutSeconds
         self.model = model
         self.effort = effort
+        self.graceSeconds = graceSeconds
     }
 }
