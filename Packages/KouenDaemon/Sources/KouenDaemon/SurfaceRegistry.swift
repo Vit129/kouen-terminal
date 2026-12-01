@@ -605,7 +605,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         acquireRegistryLock()
         defer { lock.unlock() }
         switch request {
-        case .openGitPanel, .activateGUIWindow:
+        case .openGitPanel, .activateGUIWindow, .setCopyMode:
             return .ok // intercepted at connection layer; never reaches here
         case .ccRunStart, .ccRunGet, .ccRunList, .ccRunCancel:
             return .ok // intercepted at connection layer; never reaches here
@@ -1152,9 +1152,6 @@ public final class SurfaceRegistry: @unchecked Sendable {
         case let .zoomPane(paneID):
             guard editor.zoomPane(paneID) else { return .error("Pane not found") }
             commit()
-            return .ok
-        case let .setCopyMode(surfaceID, enabled):
-            NotificationBus.shared.postCopyMode(surfaceID: surfaceID, enabled: enabled)
             return .ok
         case let .renameTab(tabID, name):
             guard editor.renameTab(tabID, name: name) else { return .error("Tab not found") }

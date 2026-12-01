@@ -68,9 +68,21 @@ final class DaemonSyncService {
                     // `kouen-cli workspace-open` drove the select; bring the Mac window forward to it.
                     Task { @MainActor in WindowActivator.bringKouenToFront() }
                 },
+                onCopyModeRequested: { surfaceID, enabled in
+                    Task { @MainActor in Self.applyCopyMode(surfaceID: surfaceID, enabled: enabled) }
+                },
                 onEnd: onEnd
             )
         }
+    }
+
+    /// `kouen-cli copy-mode`: enter/leave copy mode on the surface; no-op when the surface has no
+    /// host in this app or is already in the requested state.
+    static func applyCopyMode(surfaceID: String, enabled: Bool) {
+        guard let id = SurfaceID(uuidString: surfaceID),
+              let host = TerminalPaneRegistryAccess.host(for: id), host.isInCopyMode != enabled else { return }
+        if enabled { host.enterCopyMode(modeKeys: KouenOptions.shared.get("mode-keys", scope: .global)?.stringValue ?? "vi") }
+        else { host.exitCopyMode() }
     }
 
     private func ensureTaskSubscription() {

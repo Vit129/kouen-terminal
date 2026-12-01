@@ -43,7 +43,7 @@ final class IPCCodecTests: XCTestCase {
     }
 
     func test_TS_0003_BE_IT_LegacyFeaturePayloadsAreRejected() throws {
-        XCTAssertEqual(ipcProtocolVersion, 16)
+        XCTAssertEqual(ipcProtocolVersion, 17)
         let decoder = JSONDecoder()
         let request = Data(#"{"request":{"featureList":{}}}"#.utf8)
         let response = Data(#"{"response":{"features":{"_0":[]}}}"#.utf8)
@@ -97,6 +97,8 @@ final class IPCCodecTests: XCTestCase {
             .ok,
             .reviewFeedbackDelivery(.pasted),
             .reviewFeedbackDelivery(.worktreeChanged),
+            .copyModeRequested(surfaceID: "surface-1", enabled: true),
+            .copyModeRequested(surfaceID: "surface-1", enabled: false),
             .pong,
             .tabID(UUID()),
             .paneID(UUID()),

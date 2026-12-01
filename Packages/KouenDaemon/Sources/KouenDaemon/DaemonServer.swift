@@ -410,6 +410,13 @@ public final class DaemonServer: @unchecked Sendable {
                 }
                 send(.ok, to: fd)
                 continue
+            case let .setCopyMode(surfaceID, enabled):
+                // The daemon can't touch the GUI's terminal views; push to the GUI's subscriber fd.
+                if let guiFD = guiBrowserFD {
+                    self.send(.copyModeRequested(surfaceID: surfaceID, enabled: enabled), to: guiFD)
+                }
+                send(.ok, to: fd)
+                continue
             case let .browserOpen(url, direction, originSurfaceID):
                 Task {
                     let resp = await self.forwardBrowserRequest(
