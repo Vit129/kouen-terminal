@@ -1,0 +1,33 @@
+Packages/KouenCore/Sources/KouenCore/Automations/AutomationWorktreeNaming.swift
+  s_3418470ca574e6::t_84aca72e1000ff 1-14
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  s_3418470ca574e6::t_f2f8cf03bdd846 508-527,1293-1297,1308-1319,1341-1343,2764-2785,2790,2792-2794,2796,2802-2803,2807,2810-2828,2830-2844,2850-2852,2866-2878,2887,2889,2891,2896-2898
+Tests/KouenCoreTests/AutomationWorktreeNamingTests.swift
+  s_3418470ca574e6::t_e20875d1cfd9c2 1-21
+Tests/KouenDaemonTests/AutomationWorktreeDaemonTests.swift
+  s_b48abdef16b962::t_92c37e15365fd0 1-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4a0d445380170d9cebc0a15135ae8cf7fcc5e0cb",
+  "prompts": {},
+  "sessions": {
+    "s_3418470ca574e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "08d84fe8-3bdd-4ff6-9d96-18f5f2abbd90",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    },
+    "s_b48abdef16b962": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9a3e4c96-af67-4fa1-b104-a29bba0cec67",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
