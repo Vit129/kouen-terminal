@@ -45,9 +45,6 @@ if [[ -n "$KOUEN" && -n "$KOUEN_CLAUDE_SESSION_MODE" && -z "$__kouen_claude_wrap
       esac
     done
     if (( rc )); then
-      # replaced by Kouen Companion; run `kouen rc`
-      # /usr/bin/open -a "Google Chrome" "https://claude.ai/code" >/dev/null 2>&1 &
-      (__kouen_next rc >/dev/null 2>&1 &)
       __kouen_claude_next "$@"
       return
     fi
@@ -60,7 +57,7 @@ if [[ -n "$KOUEN" && -n "$KOUEN_CLAUDE_SESSION_MODE" && -z "$__kouen_claude_wrap
     fi
   }
 fi
-# Codex session mode: a `codex` typed by hand gets --rc handling when $KOUEN_CODEX_SESSION_MODE is `remote-control`; the Companion opens only for an explicit --rc.
+# Codex session mode: a `codex` typed by hand gets --rc handling when $KOUEN_CODEX_SESSION_MODE is `remote-control`.
 if [[ -n "$KOUEN" && "$KOUEN_CODEX_SESSION_MODE" == "remote-control" && -z "$__kouen_codex_wrapped" ]]; then
   __kouen_codex_wrapped=1
   if (( ${+functions[codex]} )); then
@@ -79,11 +76,6 @@ if [[ -n "$KOUEN" && "$KOUEN_CODEX_SESSION_MODE" == "remote-control" && -z "$__k
         --remote-control|--rc) rc=1 ;;
       esac
     done
-    if [[ $rc -eq 1 ]]; then
-      # replaced by Kouen Companion; run `kouen rc`
-      # /usr/bin/open -a "Google Chrome" "https://chatgpt.com" >/dev/null 2>&1 &
-      (__kouen_next rc >/dev/null 2>&1 &)
-    fi
     __kouen_codex_next "$@"
   }
 fi
@@ -107,11 +99,6 @@ if [[ -n "$KOUEN" && "$KOUEN_AGY_SESSION_MODE" == "remote-control" && -z "$__kou
         *) n=$((n+1)) ;;
       esac
     done
-    if [[ $rc -eq 1 ]]; then
-      # replaced by Kouen Companion; run `kouen rc`
-      # /usr/bin/open -a "Google Chrome" "https://antigravity.google.com" >/dev/null 2>&1 &
-      (__kouen_next rc >/dev/null 2>&1 &)
-    fi
     if (( rc )); then __kouen_agy_next "$@"; else __kouen_agy_next --remote-control "$@"; fi
   }
 fi
@@ -134,9 +121,6 @@ if [[ -n "$KOUEN" && "$KOUEN_COPILOT_SESSION_MODE" == "remote-control" && -z "$_
         --remote) rc=1 ;;
       esac
     done
-    if [[ $rc -eq 1 ]]; then
-      (__kouen_next rc >/dev/null 2>&1 &)
-    fi
     if (( rc )); then __kouen_copilot_next "$@"; else __kouen_copilot_next --remote "$@"; fi
   }
 fi
@@ -160,7 +144,7 @@ if [[ -n "$KOUEN" && "$KOUEN_HERMES_SESSION_MODE" == "remote-control" && -z "$__
     __kouen_hermes_next --remote "$@"
   }
 fi
-# Kouen CLI wrapper: `kouen` delegates to `kouen-cli` (`kouen rc` opens the Companion).
+# Kouen CLI wrapper: `kouen` delegates to `kouen-cli`.
 if [[ -n "$KOUEN" && -z "$__kouen_cli_wrapped" ]]; then
   __kouen_cli_wrapped=1
   if (( ${+functions[kouen]} )); then

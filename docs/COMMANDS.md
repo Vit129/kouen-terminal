@@ -389,4 +389,3 @@ Usage lines below are taken from the CLI source (`Tools/kouen/Sources/KouenCLI/`
 | `kouen-cli socket-path` | Print the daemon socket path. |
 | `kouen-cli version` / `protocol-version` | Print the version (best-effort daemon query, works with the daemon down) / the IPC protocol version compiled into this binary. |
 | `kouen-cli flush-session-state` | Ask the daemon to flush session state; used by the graceful-install script before a daemon restart. |
-| `kouen-cli mobile-list-clients` / `mobile-revoke-client --device <id>` | List or revoke paired devices of the deprecated mobile bridge (see ARCHITECTURE.md). |

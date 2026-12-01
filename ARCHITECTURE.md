@@ -94,7 +94,7 @@ on AppKit, SwiftUI or Metal (accepted by the owner, 2026-11-22).
 | `KouenCopyMode` | `Packages/KouenCopyMode/` | UI-agnostic keyboard copy-mode reducer. | All |
 | `KouenTheme` | `Packages/KouenTheme/` | Theme catalog (`.kouentheme`), base64 embedded in `BundledThemesData.swift`. | All |
 | `CKouenSys` | `Packages/CKouenSys/` | C shim for variadic `ioctl` and POSIX PTY helpers. | Darwin / Glibc |
-| `KouenDaemonCore` | `Packages/KouenDaemon/` | Daemon library: socket server, PTY registry, checkpoints/verify, automations, agent adapters, headless workers. Also hosts `MobileBridgeServer` (Kouen Companion PWA; see Communication Protocols). | All |
+| `KouenDaemonCore` | `Packages/KouenDaemon/` | Daemon library: socket server, PTY registry, checkpoints/verify, automations, agent adapters, headless workers. | All |
 | `KouenCLI` | `Tools/kouen/Sources/KouenCLI/` | Command-line client (`attach`, `send-keys`, `capture-pane`, `undo`, `verify`, `cc`, `history`, `task`). | All |
 | `KouenMCP` | `Tools/kouen-mcp/Sources/KouenMCP/` | MCP server (`kouen-mcp`): stdio and remote HTTP/SSE transports; browser, task, worktree, host, automation, swarm and worker tools. | All |
 | `KouenLSP` | `Packages/KouenLSP/` | LSP client, server registry, transport (21 languages). | All |
@@ -115,9 +115,6 @@ on AppKit, SwiftUI or Metal (accepted by the owner, 2026-11-22).
    - Managed via `SSHTunnelManager` (`ssh -N -L <local>:<remote>`) exposing a local loopback Unix endpoint with transparent IPC.
 3. **kouen-mcp remote transport (HTTP/SSE):**
    - Added v4.16.0 alongside stdio, with the same tool registry. HTTP always requires a Bearer header (a per-process token is generated and printed if omitted), validates Host/Origin before reading the body, and exposes no wildcard CORS. Explicit remote binds remain supported. Stdio is unchanged.
-4. **Mobile bridge (Kouen Companion PWA, opt-in):**
-   - `MobileBridgeServer` (P51) ships in `KouenDaemonCore`, gated by `mobileBridgeEnabled` (default `false`) and the `setMobileBridgeEnabled`/`mobile*` IPC messages. Un-deprecated and redesigned in 2026-10-09 (P51) as a zero-install Mobile PWA (Tailscale/LAN + QR pairing). Terminal emulation (xterm.js) was completely replaced with a native mobile-first chat feed (ANSI stripped to readable text), inline interactive diff/preview/draft-PR cards, slide-up review panels, and one-tap approvals.
-
 ## Layers and Dependency Direction
 
 The package dependencies below are the direct edges declared in `Package.swift`. A layer may use only its listed dependencies; dependencies must not point back toward a higher layer. The headless foundation stays free of AppKit, SwiftUI, and Metal. The macOS targets are conditional on the host platform.

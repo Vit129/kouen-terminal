@@ -98,21 +98,6 @@ public enum IPCRequest: Codable, Sendable {
     /// List every running agent (one row per tab carrying a detected `Tab.agent`)
     /// with its workspace/session/tab/pane context, state, and `.waiting` signal.
     case listAgents
-    /// P25 F3: list every device currently paired to the mobile WS bridge.
-    /// Empty on daemons where the bridge never started (opt-in, see `MobileBridgeServer`).
-    case mobileListClients
-    /// P25 F3: revoke one paired device by id — cancels its live connection if attached
-    /// and drops it from the paired-devices table. `.error` if the id isn't paired.
-    case mobileRevokeClient(id: String)
-    /// P37 B1: current mobile-bridge pairing state, for the in-app QR panel (Settings ▸
-    /// Remote) so a user never has to read the URL out of daemon.log. Returns the live
-    /// pairing URL, seconds until the current token rotates, and whether the bridge is
-    /// enabled. Nil URL when the bridge is off (opt-in, see `MobileBridgeServer`).
-    case mobilePairingInfo
-    /// Starts or stops the mobile WS bridge in the already-running daemon, so the Settings
-    /// toggle no longer needs a full daemon restart to take effect (that used to drop every
-    /// live PTY/agent session hosted by the pane it restarted).
-    case setMobileBridgeEnabled(Bool)
     case newWorkspace(name: String)
     case newSession(workspaceID: UUID, cwd: String?, name: String?, shell: String? = nil, worktreePath: String? = nil, parentRepoPath: String? = nil, taskName: String? = nil)
     /// tmux `new-session -t <session>`: an independent session grouped with the target,
@@ -312,11 +297,10 @@ public enum IPCRequest: Codable, Sendable {
     // Sidebar navigation
     case openGitPanel(repoPath: String?)
     /// Ask the daemon to tell the GUI to bring its window to the foreground. Sent by
-    /// `MobileBridgeServer` after a phone-triggered attach/spawn has already driven the
-    /// `.selectWorkspace`/`.selectSession`/`.selectTab` selects, so the Mac window jumps to
-    /// (and activates on) the same session the phone just opened. The daemon forwards it to
+    /// `kouen-cli workspace-open` after it opens a workspace, so the Mac window jumps to
+    /// (and activates on) the session it just opened. The daemon forwards it to
     /// the GUI's snapshot-subscriber fd as an `.activateWindow` push (same one-way channel as
-    /// `.openGitPanel`); a daemon that predates this case replies `.error` and the bridge
+    /// `.openGitPanel`); a daemon that predates this case replies `.error` and the CLI
     /// simply skips activation.
     case activateGUIWindow
 
@@ -513,11 +497,6 @@ public enum IPCResponse: Codable, Sendable {
     case workspaces([WorkspaceSummary])
     case surfaces([SurfaceSummary])
     case agents([AgentSessionSummary])
-    case mobileClients([PairedDeviceSummary])
-    /// P37 B1: reply to `mobilePairingInfo`. `url` is nil when the bridge is disabled or
-    /// hasn't minted its first token yet; `secondsRemaining` counts down to the next token
-    /// rotation; `enabled` mirrors the `mobileBridgeEnabled` setting the daemon started with.
-    case mobilePairingInfo(url: String?, secondsRemaining: Int, enabled: Bool)
     case workspaceID(UUID)
     case sessionID(UUID)
     case tabID(UUID)
@@ -556,9 +535,9 @@ public enum IPCResponse: Codable, Sendable {
     case browserSuccess(BrowserResponsePayload)
     // Sidebar navigation push
     case openGitPanel(repoPath: String?)
-    /// Pushed to the GUI's snapshot-subscriber fd (in answer to a mobile bridge
-    /// `.activateGUIWindow` request) so the GUI brings its window to the foreground for a
-    /// phone-triggered session tap. GUI-directed only; other clients ignore it.
+    /// Pushed to the GUI's snapshot-subscriber fd (in answer to a `.activateGUIWindow`
+    /// request from `kouen-cli workspace-open`) so the GUI brings its window to the foreground.
+    /// GUI-directed only; other clients ignore it.
     case activateWindow
 
     // Tasks (P40 F1)

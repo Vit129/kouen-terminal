@@ -154,7 +154,7 @@ Kouen does not ship its own mobile app or relay. To watch or steer an agent from
 | Antigravity | Antigravity remote control / companion app | Not yet confirmed for `agy` CLI sessions |
 
 
-Trade-off: no single cross-vendor mobile dashboard by default — Kouen's Fleet view is desktop-only. The earlier built-in Mobile Connect bridge (QR + Tailscale web client) is deprecated, off by default (`mobileBridgeEnabled`) and no longer developed. Reasoning: [ARCHITECTURE.md](../ARCHITECTURE.md) § Architecture Decisions (2026-09-23).
+Trade-off: no single cross-vendor mobile dashboard by default — Kouen's Fleet view is desktop-only. The earlier built-in Mobile Connect bridge (QR + Tailscale web client) was removed. Reasoning: [ARCHITECTURE.md](../ARCHITECTURE.md) § Architecture Decisions (2026-09-23).
 
 ## Remote And Headless
 

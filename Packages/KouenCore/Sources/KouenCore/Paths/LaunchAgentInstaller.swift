@@ -34,18 +34,7 @@ public enum LaunchAgentInstaller {
         }
     }
 
-    /// `mobileBridgePort` nil = P25 mobile pairing bridge stays off (default); a value enables
-    /// it in the launchd-supervised production daemon by setting the same env var
-    /// `Scripts/mobile-web.sh` uses for the isolated dev daemon (`MobileBridgeServer.swift`
-    /// only starts when it sees `KOUEN_MOBILE_BRIDGE_PORT` at process launch).
-    public static func plist(daemonPath: URL, kouenHome: URL, logPath: URL, mobileBridgePort: UInt16? = nil) -> String {
-        let mobileBridgeEnvXML = mobileBridgePort.map {
-            """
-
-                <key>KOUEN_MOBILE_BRIDGE_PORT</key>
-                <string>\($0)</string>
-            """
-        } ?? ""
+    public static func plist(daemonPath: URL, kouenHome: URL, logPath: URL) -> String {
         return """
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -60,7 +49,7 @@ public enum LaunchAgentInstaller {
             <key>EnvironmentVariables</key>
             <dict>
                 <key>KOUEN_HOME</key>
-                <string>\(kouenHome.path)</string>\(mobileBridgeEnvXML)
+                <string>\(kouenHome.path)</string>
             </dict>
             <key>RunAtLoad</key>
             <true/>
@@ -91,8 +80,7 @@ public enum LaunchAgentInstaller {
     @discardableResult
     public static func install(
         daemonPath: URL,
-        kouenHome: URL = KouenPaths.applicationSupport,
-        mobileBridgePort: UInt16? = nil
+        kouenHome: URL = KouenPaths.applicationSupport
     ) throws -> InstallReport {
         guard FileManager.default.fileExists(atPath: daemonPath.path) else {
             throw InstallError.daemonNotFound(daemonPath)
@@ -101,7 +89,7 @@ public enum LaunchAgentInstaller {
         let plistURL = KouenPaths.launchAgentURL
         try FileManager.default.createDirectory(at: plistURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let logURL = KouenPaths.daemonLogURL
-        let desired = plist(daemonPath: daemonPath, kouenHome: kouenHome, logPath: logURL, mobileBridgePort: mobileBridgePort)
+        let desired = plist(daemonPath: daemonPath, kouenHome: kouenHome, logPath: logURL)
         let existed = FileManager.default.fileExists(atPath: plistURL.path)
         let existingContent = existed ? (try? String(contentsOf: plistURL, encoding: .utf8)) : nil
         let changed = existingContent != desired

@@ -20,20 +20,6 @@ public final class DaemonServer: @unchecked Sendable {
     /// Wired in `init` (not a property initializer) because its closures need `registry`/
     /// `claudeCodeHarness`, which must already exist.
     public let swarmWorkerManager: SwarmWorkerManager
-    /// P25 F3: paired mobile-device table, shared with `MobileBridgeServer` by whichever
-    /// caller starts it (`KouenDaemonMain/main.swift`) so IPC (`mobile list-clients`/
-    /// `mobile revoke`) and the WS bridge see the same devices.
-    public let pairedDevices = PairedDeviceStore()
-    /// P37 B1: supplies the live mobile-bridge pairing state for `mobilePairingInfo`. Set by
-    /// `KouenDaemonMain/main.swift` right after it starts `MobileBridgeServer` (which owns the
-    /// URL/token). Left nil when the bridge never started (opt-in / Linux) — the IPC handler
-    /// then reports `enabled: false`. A closure, not a typed reference, so this cross-platform
-    /// type never has to `import Network` (the bridge is `canImport(Network)`-gated).
-    public var mobilePairingInfoProvider: (@Sendable () -> (url: String?, secondsRemaining: Int, enabled: Bool))?
-    /// Backs `.setMobileBridgeEnabled` — starts/stops `MobileBridgeServer` in place. Set by
-    /// `KouenDaemonMain/main.swift` alongside `mobilePairingInfoProvider`; nil (no-op) on
-    /// platforms/builds where the bridge doesn't exist (Linux).
-    public var mobileBridgeSetEnabledHandler: (@Sendable (Bool) -> Void)?
     private var listener: DispatchSourceRead?
     private let queue = DispatchQueue(label: "com.vit129.kouen.daemon")
     private var clientBuffers: [Int32: Data] = [:]
@@ -524,28 +510,6 @@ public final class DaemonServer: @unchecked Sendable {
                 }
                 send(.ok, to: fd)
                 continue
-            case .mobileListClients:
-                send(.mobileClients(pairedDevices.list()), to: fd)
-                continue
-            case let .mobileRevokeClient(id):
-                if pairedDevices.revoke(id: id) {
-                    send(.ok, to: fd)
-                } else {
-                    send(.error("no paired device with id \(id)"), to: fd)
-                }
-                continue
-            case .mobilePairingInfo:
-                let info = mobilePairingInfoProvider?() ?? (url: nil, secondsRemaining: 0, enabled: false)
-                send(.mobilePairingInfo(url: info.url, secondsRemaining: info.secondsRemaining, enabled: info.enabled), to: fd)
-                continue
-            case let .setMobileBridgeEnabled(enabled):
-                guard let handler = mobileBridgeSetEnabledHandler else {
-                    send(.error("mobile bridge unavailable on this daemon"), to: fd)
-                    continue
-                }
-                handler(enabled)
-                send(.ok, to: fd)
-                continue
             case let .ccRunStart(id, prompt, cwd, profile, model, effort, agentKind, resumeSessionID):
                 Task { [weak self] in
                     guard let self else { return }
@@ -909,31 +873,13 @@ public final class DaemonServer: @unchecked Sendable {
         var minRows: UInt16 = .max, minCols: UInt16 = .max
         var maxRows: UInt16 = 0, maxCols: UInt16 = 0
         var latestRows: UInt16 = 0, latestCols: UInt16 = 0
-        // Track the shrink floor across NON-mobile (native) votes separately, plus the largest
-        // mobile vote, so a phone's small size can never truncate what a native Mac window shows
-        // (Feature B). Mobile votes only push the surface UP, never below the native floor.
-        var nativeMinRows: UInt16 = .max, nativeMinCols: UInt16 = .max
-        var mobileMaxRows: UInt16 = 0, mobileMaxCols: UInt16 = 0
-        var found = false, foundNative = false
-        for (voteFD, sizes) in clientSurfaceSizes {
+        var found = false
+        for sizes in clientSurfaceSizes.values {
             guard let size = sizes[surfaceID] else { continue }
             found = true
             minRows = min(minRows, size.rows); minCols = min(minCols, size.cols)
             maxRows = max(maxRows, size.rows); maxCols = max(maxCols, size.cols)
             latestRows = size.rows; latestCols = size.cols
-            // MobileBridgeServer (Network.framework) doesn't exist on platforms without
-            // Network — no mobile clients can connect there, so every vote is native.
-            #if canImport(Network)
-            if clients[voteFD]?.label == MobileBridgeServer.clientLabel {
-                mobileMaxRows = max(mobileMaxRows, size.rows); mobileMaxCols = max(mobileMaxCols, size.cols)
-            } else {
-                foundNative = true
-                nativeMinRows = min(nativeMinRows, size.rows); nativeMinCols = min(nativeMinCols, size.cols)
-            }
-            #else
-            foundNative = true
-            nativeMinRows = min(nativeMinRows, size.rows); nativeMinCols = min(nativeMinCols, size.cols)
-            #endif
         }
         guard found, minRows > 0, minCols > 0 else { return }
         let mode = registry.optionStore.get("window-size")?.stringValue ?? "smallest"
@@ -942,17 +888,7 @@ public final class DaemonServer: @unchecked Sendable {
         case "largest":  rows = maxRows; cols = maxCols
         case "latest":   rows = latestRows; cols = latestCols
         default:  // "smallest"
-            if foundNative {
-                // At least one native client is attached: the floor is the smallest native vote,
-                // and a mobile vote can only raise it (never drop below it). With no mobile vote
-                // present, mobileMax stays 0 and this is exactly the old min-over-natives — so the
-                // pure-native multi-client contract is unchanged.
-                rows = max(nativeMinRows, mobileMaxRows); cols = max(nativeMinCols, mobileMaxCols)
-            } else {
-                // Mobile is the only client (e.g. a phone-spawned tab with no native window on it):
-                // plain smallest-wins so it still sizes to the phone's real dimensions.
-                rows = minRows; cols = minCols
-            }
+            rows = minRows; cols = minCols
         }
         _ = registry.handle(.resizeSurface(surfaceID: surfaceID, rows: rows, cols: cols))
     }

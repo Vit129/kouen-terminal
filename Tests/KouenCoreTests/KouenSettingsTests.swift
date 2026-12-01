@@ -309,6 +309,17 @@ final class KouenSettingsTests: XCTestCase {
         XCTAssertTrue(migrated.notchOpenOnHover)
     }
 
+    func testSettingsFileWithRemovedMobileKeyStillLoads() throws {
+        // A settings file written before the mobile bridge was removed still holds its key; the
+        // decoder must ignore it and keep every other value.
+        let old = Data("""
+        { "fontSize": 14, "customBackgroundHex": "#000000", "mobileBridgeEnabled": true }
+        """.utf8)
+        let decoded = try JSONDecoder().decode(KouenSettings.self, from: old)
+        XCTAssertEqual(decoded.fontSize, 14)
+        XCTAssertEqual(decoded.customBackgroundHex, "#000000")
+    }
+
     func testNotchSettingsRoundTripAndAutomaticResolution() throws {
         var settings = KouenSettings()
         settings.notchVisibilityMode = .off

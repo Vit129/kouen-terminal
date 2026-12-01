@@ -1,4 +1,4 @@
-#if canImport(Network) // MobileBridgeServer is Apple-only; not built on Linux
+#if canImport(Network) // Network.framework is Apple-only; not built on Linux
 import Foundation
 
 /// Fires `onEvent` when the file at `url` is written to, extended, deleted or renamed.

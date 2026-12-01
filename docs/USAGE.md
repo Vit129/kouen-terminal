@@ -81,8 +81,7 @@ kouen-cli install-hooks cursor
 
 ### Steering agents from a phone
 
-Each agent launches in `remote-control` mode by default (`agentSessionModes` in `settings.json`), so Claude Code shows up in the Claude app. Run `kouen rc` to open the Kouen Companion on your phone. Details: README § Mobile.
-
+Each agent launches in `remote-control` mode by default (`agentSessionModes` in `settings.json`), so Claude Code shows up in the Claude app.
 ## 5. Recommended Shell Tools
 
 ```bash

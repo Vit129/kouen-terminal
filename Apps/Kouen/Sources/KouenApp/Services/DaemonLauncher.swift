@@ -47,14 +47,6 @@ final class DaemonLauncher: @unchecked Sendable {
 
     private init() {}
 
-    /// Matches `Scripts/mobile-web.sh`'s default — no Settings field for the port itself since
-    /// only enabling/disabling the bridge was asked for.
-    private static let mobileBridgePort: UInt16 = 7777
-
-    private func mobileBridgePortIfEnabled() -> UInt16? {
-        KouenSettings.load().mobileBridgeEnabled ? Self.mobileBridgePort : nil
-    }
-
     /// Ensure a daemon is reachable, off the main thread. `completion` runs on the
     /// main thread with `true` if the daemon answers. Safe to call at launch — the
     /// UI can build immediately and refresh from the callback.
@@ -171,7 +163,7 @@ final class DaemonLauncher: @unchecked Sendable {
     /// could subscribe to a momentarily-missing surface and freeze.
     private func restartStaleDaemon() {
         guard let executable = launchAgentDaemonTarget(),
-              let report = try? LaunchAgentInstaller.install(daemonPath: executable, mobileBridgePort: mobileBridgePortIfEnabled())
+              let report = try? LaunchAgentInstaller.install(daemonPath: executable)
         else {
             // No installable LaunchAgent (e.g. daemon binary not found) — best-effort kick.
             LaunchAgentInstaller.relaunch()
@@ -216,7 +208,7 @@ final class DaemonLauncher: @unchecked Sendable {
     private func installLaunchAgentIfPossible() -> Bool {
         guard let executable = launchAgentDaemonTarget() else { return false }
         do {
-            _ = try LaunchAgentInstaller.install(daemonPath: executable, mobileBridgePort: mobileBridgePortIfEnabled())
+            _ = try LaunchAgentInstaller.install(daemonPath: executable)
             return true
         } catch {
             fputs("Kouen: LaunchAgent install failed: \(error) — using in-process daemon\n", kouenStderr)
@@ -224,15 +216,10 @@ final class DaemonLauncher: @unchecked Sendable {
         }
     }
 
-    private func spawnFallbackProcess(forceRestart: Bool = false) {
+    private func spawnFallbackProcess() {
         if let existing = fallbackProcess {
-            // Don't stack duplicate spawns if a previous one is still coming up, unless the
-            // caller explicitly wants a restart (mobile-bridge setting just changed).
-            guard forceRestart || !existing.isRunning else { return }
-            if existing.isRunning {
-                existing.terminate()
-                existing.waitUntilExit()
-            }
+            // Don't stack duplicate spawns if a previous one is still coming up.
+            guard !existing.isRunning else { return }
             fallbackProcess = nil
         }
         guard let executable = daemonExecutableURL() else {
@@ -246,15 +233,12 @@ final class DaemonLauncher: @unchecked Sendable {
         var environment = ProcessInfo.processInfo.environment
         // An app launched from inside a Claude Code session (e.g. `make preview` run by an agent)
         // inherits its markers; every shell then starts `claude` as a child session with
-        // transcript saving off, which blanks the Companion's transcript feed.
+        // transcript saving off, which blanks the transcript feed.
         // Only the session markers — other CLAUDE_CODE_* vars are user config and must pass through.
         for key in ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"] {
             environment[key] = nil
         }
         environment["KOUEN_HOME"] = KouenPaths.applicationSupport.path
-        if let port = mobileBridgePortIfEnabled() {
-            environment["KOUEN_MOBILE_BRIDGE_PORT"] = String(port)
-        }
         proc.environment = environment
         try? KouenPaths.ensureDirectories()
         do {
