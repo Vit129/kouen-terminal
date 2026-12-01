@@ -48,6 +48,11 @@ struct CellGrid {
                 memmove(base, base + origin, count * MemoryLayout<TerminalGridCell>.stride)
             }
             origin = 0
+            // A scroll larger than the spare band (tall screen, or a big `CSI n S`) would still
+            // overrun after sliding back; grow the band so the window always stays in bounds.
+            if shift + count > store.count {
+                store.append(contentsOf: repeatElement(.blank, count: shift + count - store.count))
+            }
         }
         origin += shift
     }
