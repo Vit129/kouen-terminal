@@ -1,0 +1,21 @@
+Packages/KouenIPC/Sources/KouenIPC/AgentLaunchCommands.swift
+  s_b48abdef16b962::t_66852581a76c65 220-227
+Tests/KouenCoreTests/AgentLaunchCommandsTests.swift
+  s_b48abdef16b962::t_31d9536299b52a 254-264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4ca92d76c7b2f553d1d89f73244eac43e96f8943",
+  "prompts": {},
+  "sessions": {
+    "s_b48abdef16b962": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9a3e4c96-af67-4fa1-b104-a29bba0cec67",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
