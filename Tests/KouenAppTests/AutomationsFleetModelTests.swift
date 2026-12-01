@@ -70,4 +70,29 @@ final class AutomationsFleetModelTests: XCTestCase {
         XCTAssertEqual(AutomationsFleetModel.tailLog(path: url.path, lines: 2), "line 49999\nline 50000")
         XCTAssertNil(AutomationsFleetModel.tailLog(path: url.path + ".missing", lines: 2))
     }
+
+    func testStatusDisplayMissed() {
+        let item = FleetJobItem(
+            id: "1",
+            name: "Job",
+            prompt: "hi",
+            repoPath: "/tmp",
+            agentKind: .claudeCode,
+            isEnabled: true,
+            state: "missed: 2026-12-01 09:00",
+            intervalMinutes: 60,
+            scheduleLabel: "Every 1h",
+            hasPrecheck: false,
+            lastRunStatus: "missed: 2026-12-01 09:00",
+            lastRunAt: nil,
+            nextRunAt: nil,
+            createdAt: nil,
+            updatedAt: nil,
+            source: .daemon,
+            outputSummary: nil,
+            detailText: "missed: 2026-12-01 09:00",
+            artifacts: []
+        )
+        XCTAssertEqual(item.statusDisplay, "Missed")
+    }
 }

@@ -62,6 +62,8 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
     private let cronField = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 22))
 
     private let previewLabel = NSTextField(labelWithString: "")
+    private var graceRow = NSStackView()
+    private let gracePopup = NSPopUpButton()
 
     private let precheckField = NSTextField(frame: NSRect(x: 0, y: 0, width: 250, height: 22))
     private let timeoutField = NSTextField(frame: NSRect(x: 0, y: 0, width: 60, height: 22))
@@ -154,13 +156,22 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
             baseBranch = nil
         }
 
+        let graceSeconds: Int?
+        if draft.choice == .manual {
+            graceSeconds = nil
+        } else {
+            let idx = max(0, min(gracePopup.indexOfSelectedItem, AutomationGrace.choices.count - 1))
+            graceSeconds = AutomationGrace.choices[idx].seconds
+        }
+
         let options = AutomationOptions(
             precheckCommand: precheck.isEmpty ? nil : precheck,
             precheckTimeoutSeconds: timeoutVal,
             model: modelVal,
             effort: effortVal,
             workspaceMode: workspaceMode,
-            baseBranch: baseBranch
+            baseBranch: baseBranch,
+            graceSeconds: graceSeconds
         )
         let project = selectedProject
         return FormResult(
@@ -340,6 +351,15 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
         previewLabel.lineBreakMode = .byTruncatingTail
         addArrangedSubview(previewLabel)
 
+        gracePopup.addItems(withTitles: AutomationGrace.choices.map(\.label))
+        gracePopup.selectItem(at: 2)
+        gracePopup.toolTip = AutomationGrace.tooltip
+        graceRow = labeledRow("If missed:", control: gracePopup)
+        if let rowLabel = graceRow.arrangedSubviews.first {
+            rowLabel.toolTip = AutomationGrace.tooltip
+        }
+        addArrangedSubview(graceRow)
+
         // Precheck + timeout
         let precheckLabel = NSTextField(labelWithString: "Precheck command (optional, runs in repo; non-zero exit skips the run):")
         precheckLabel.font = .systemFont(ofSize: 11, weight: .medium)
@@ -481,6 +501,7 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
     private func refreshState() {
         branchRow.isHidden = !isWorktreeMode
         protectedWarningLabel.isHidden = isWorktreeMode || !isProtectedBranch
+        graceRow.isHidden = draft.choice == .manual
 
         switch draft.choice {
         case .manual, .interval:

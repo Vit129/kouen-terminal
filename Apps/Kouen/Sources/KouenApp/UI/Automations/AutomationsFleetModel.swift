@@ -79,6 +79,7 @@ public struct FleetJobItem: Identifiable, Sendable, Equatable {
         case "failed", "error": return "Failed"
         case "cancelled": return "Cancelled"
         case let s where s.hasPrefix("skipped"): return "Skipped"
+        case let s where s.hasPrefix("missed"): return "Missed"
         default: return state.capitalized
         }
     }
