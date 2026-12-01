@@ -251,6 +251,17 @@ final class AgentLaunchCommandsTests: XCTestCase {
         )
     }
 
+    func testSupportsModelAndEffortQueries() {
+        for kind: AgentKind in [.claudeCode, .antigravity, .codex] {
+            XCTAssertTrue(AgentLaunchCommands.supportsModel(kind: kind))
+            XCTAssertTrue(AgentLaunchCommands.supportsEffort(kind: kind))
+        }
+        XCTAssertTrue(AgentLaunchCommands.supportsModel(kind: .gemini))
+        XCTAssertFalse(AgentLaunchCommands.supportsEffort(kind: .gemini))
+        XCTAssertFalse(AgentLaunchCommands.supportsModel(kind: .kiro))
+        XCTAssertFalse(AgentLaunchCommands.supportsEffort(kind: .kiro))
+    }
+
     private func withTemporaryKouenHome(_ body: (URL) throws -> Void) throws {
         let previousHome = getenv("KOUEN_HOME").map { String(cString: $0) }
         let root = URL(fileURLWithPath: "/tmp/kouen-agent-mode-\(UUID().uuidString.prefix(8))", isDirectory: true)

@@ -217,6 +217,14 @@ public enum AgentLaunchCommands {
         configs[kind]?.binary ?? kind.rawValue
     }
 
+    public static func supportsModel(kind: AgentKind) -> Bool {
+        configs[kind]?.modelFlag != nil
+    }
+
+    public static func supportsEffort(kind: AgentKind) -> Bool {
+        configs[kind]?.effortFlag != nil
+    }
+
     /// Full shell command string to start a fresh agent session.
     public static func launch(kind: AgentKind, mode: AgentSessionMode, cwd: String? = nil) -> String {
         launch(kind: kind, mode: mode, cwd: cwd, model: nil, effort: nil)
