@@ -1,0 +1,21 @@
+Apps/Kouen/Sources/KouenApp/Services/SessionCoordinator.swift
+  s_581db59343cee9::t_68036586305e7c 245-247
+Apps/Kouen/Sources/KouenApp/Services/SessionLifecycleService.swift
+  s_581db59343cee9::t_85ff381dc292f5 32-33,80-84,97-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2291c47669d5fe732c75bdded8bad8cbd151fb75",
+  "prompts": {},
+  "sessions": {
+    "s_581db59343cee9": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "56abce47-b590-4f87-9ffb-b078390f45eb",
+        "model": "claude-haiku-5.5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}

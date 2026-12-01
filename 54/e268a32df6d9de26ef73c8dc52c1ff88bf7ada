@@ -1,0 +1,19 @@
+Apps/Kouen/Sources/KouenApp/UI/Terminal/TerminalTabBarView.swift
+  s_76298e3caa9768::t_16df0414de1e05 12,22,49-51,189,228-280,356-369,389,400
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "54e268a32df6d9de26ef73c8dc52c1ff88bf7ada",
+  "prompts": {},
+  "sessions": {
+    "s_76298e3caa9768": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5f461495-a3ce-4c51-99c8-12ec1d8f236f",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
