@@ -94,4 +94,132 @@ final class AutomationStoreTests: XCTestCase {
         let store = AutomationStore(url: url)
         XCTAssertNil(store.update(id: UUID(), repoPath: nil, agent: nil, prompt: "nope", intervalMinutes: nil))
     }
+
+    func testLegacyJSONWithoutNewFieldsDecodes() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("kouen-legacy-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let url = dir.appendingPathComponent("automations.json")
+        let id = UUID()
+        let json = """
+        [
+          {
+            "id": "\(id.uuidString)",
+            "repoPath": "/repo",
+            "agent": "claude",
+            "prompt": "legacy job",
+            "intervalMinutes": 60,
+            "enabled": true,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z"
+          }
+        ]
+        """
+        try json.data(using: .utf8)!.write(to: url)
+
+        let store = AutomationStore(url: url)
+        XCTAssertEqual(store.list().count, 1)
+        let item = try XCTUnwrap(store.get(id: id))
+        XCTAssertEqual(item.effectiveSchedule.kind, .interval)
+        XCTAssertEqual(item.intervalMinutes, 60)
+        XCTAssertNil(item.schedule)
+
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertEqual(files, ["automations.json"])
+    }
+
+    func testLegacyManualJSONIsManual() throws {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let id = UUID()
+        let json = """
+        [
+          {
+            "id": "\(id.uuidString)",
+            "repoPath": "/repo",
+            "agent": "claude",
+            "prompt": "legacy manual",
+            "intervalMinutes": 0,
+            "enabled": true,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z"
+          }
+        ]
+        """
+        try json.data(using: .utf8)!.write(to: url)
+
+        let store = AutomationStore(url: url)
+        let item = try XCTUnwrap(store.get(id: id))
+        XCTAssertEqual(item.effectiveSchedule, .manual)
+        XCTAssertFalse(item.autoFires)
+        XCTAssertTrue(store.dueAutomations(asOf: Date().addingTimeInterval(86400)).isEmpty)
+    }
+
+    func testDailyPresetNextRunAndReschedule() throws {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AutomationStore(url: url)
+
+        let created = store.create(
+            repoPath: "/repo", workspaceID: nil, agent: "claude", prompt: "daily",
+            intervalMinutes: 0, schedule: .daily(hour: 9, minute: 0)
+        )
+        let next = try XCTUnwrap(created.nextRunAt)
+        XCTAssertGreaterThan(next, Date().addingTimeInterval(-60))
+        XCTAssertTrue(store.dueAutomations(asOf: Date()).isEmpty)
+
+        let fixedNow = Date(timeIntervalSince1970: 1_796_200_000)
+        let recorded = store.recordRun(id: created.id, status: "ok", at: fixedNow)
+        let expected = try CronExpression("0 9 * * *").nextRun(after: fixedNow)
+        XCTAssertEqual(recorded?.nextRunAt, expected)
+    }
+
+    func testAdvanceScheduleDoesNotTouchLastRun() {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AutomationStore(url: url)
+        let created = store.create(
+            repoPath: "/repo", workspaceID: nil, agent: "claude", prompt: "precheck",
+            intervalMinutes: 10
+        )
+        let now = Date()
+        let advanced = store.advanceSchedule(id: created.id, from: now)
+        XCTAssertNil(advanced?.lastRunAt)
+        XCTAssertNil(advanced?.lastRunStatus)
+        XCTAssertEqual(advanced?.nextRunAt, now.addingTimeInterval(600))
+    }
+
+    func testOptionsPersistAndClear() {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AutomationStore(url: url)
+        let created = store.create(
+            repoPath: "/repo", workspaceID: nil, agent: "claude", prompt: "opts",
+            intervalMinutes: 0,
+            schedule: .manual,
+            options: AutomationOptions(
+                precheckCommand: "git status -s | grep -q .",
+                precheckTimeoutSeconds: 45,
+                model: "claude-opus-4-5",
+                effort: "high"
+            )
+        )
+
+        let reopened = AutomationStore(url: url)
+        let loaded = reopened.get(id: created.id)
+        XCTAssertEqual(loaded?.precheckCommand, "git status -s | grep -q .")
+        XCTAssertEqual(loaded?.precheckTimeoutSeconds, 45)
+        XCTAssertEqual(loaded?.model, "claude-opus-4-5")
+        XCTAssertEqual(loaded?.effort, "high")
+
+        let cleared = reopened.update(
+            id: created.id, repoPath: nil, agent: nil, prompt: nil, intervalMinutes: nil,
+            options: AutomationOptions(precheckCommand: "", model: "", effort: "")
+        )
+        XCTAssertNil(cleared?.precheckCommand)
+        XCTAssertNil(cleared?.model)
+        XCTAssertNil(cleared?.effort)
+        XCTAssertEqual(cleared?.precheckTimeoutSeconds, 45)
+    }
 }

@@ -21,12 +21,30 @@ public struct KouenAutomation: Codable, Sendable, Equatable, Identifiable {
     public var nextRunAt: Date?
     public let createdAt: Date
     public var updatedAt: Date
+    public var schedule: AutomationSchedule?
+    public var precheckCommand: String?
+    public var precheckTimeoutSeconds: Int?
+    public var model: String?
+    public var effort: String?
+
+    public var effectiveSchedule: AutomationSchedule {
+        schedule ?? (intervalMinutes > 0 ? .interval(intervalMinutes) : .manual)
+    }
+
+    public var autoFires: Bool {
+        effectiveSchedule.kind != .manual
+    }
 
     public init(
         id: UUID = UUID(), repoPath: String, workspaceID: UUID? = nil, agent: String,
         prompt: String, intervalMinutes: Int, enabled: Bool = true,
         lastRunAt: Date? = nil, lastRunStatus: String? = nil, nextRunAt: Date? = nil,
-        createdAt: Date = Date(), updatedAt: Date = Date()
+        createdAt: Date = Date(), updatedAt: Date = Date(),
+        schedule: AutomationSchedule? = nil,
+        precheckCommand: String? = nil,
+        precheckTimeoutSeconds: Int? = nil,
+        model: String? = nil,
+        effort: String? = nil
     ) {
         self.id = id
         self.repoPath = repoPath
@@ -40,6 +58,11 @@ public struct KouenAutomation: Codable, Sendable, Equatable, Identifiable {
         self.nextRunAt = nextRunAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.schedule = schedule
+        self.precheckCommand = precheckCommand
+        self.precheckTimeoutSeconds = precheckTimeoutSeconds
+        self.model = model
+        self.effort = effort
     }
 }
 
@@ -64,25 +87,34 @@ public final class AutomationStore: @unchecked Sendable {
         return automations.first { $0.id == id }
     }
 
-    /// Enabled automations whose `nextRunAt` has passed. `intervalMinutes == 0`
-    /// automations never appear here (manual/run-now only).
+    /// Enabled automations whose `nextRunAt` has passed. Manual automations
+    /// never appear here (manual/run-now only).
     public func dueAutomations(asOf now: Date) -> [KouenAutomation] {
         lock.lock(); defer { lock.unlock() }
         return automations.filter {
-            $0.enabled && $0.intervalMinutes > 0 && ($0.nextRunAt.map { $0 <= now } ?? false)
+            $0.enabled && $0.autoFires && ($0.nextRunAt.map { $0 <= now } ?? false)
         }
     }
 
     @discardableResult
     public func create(
-        repoPath: String, workspaceID: UUID?, agent: String, prompt: String, intervalMinutes: Int
+        repoPath: String, workspaceID: UUID?, agent: String, prompt: String, intervalMinutes: Int,
+        schedule: AutomationSchedule? = nil, options: AutomationOptions = AutomationOptions()
     ) -> KouenAutomation {
         lock.lock()
+        let now = Date()
+        let effective = schedule ?? (intervalMinutes > 0 ? .interval(intervalMinutes) : .manual)
+        let storedInterval = effective.kind == .interval ? (effective.intervalMinutes ?? 0) : 0
         var automation = KouenAutomation(
             repoPath: repoPath, workspaceID: workspaceID, agent: agent, prompt: prompt,
-            intervalMinutes: intervalMinutes
+            intervalMinutes: storedInterval,
+            schedule: schedule,
+            precheckCommand: Self.nonEmpty(options.precheckCommand),
+            precheckTimeoutSeconds: options.precheckTimeoutSeconds,
+            model: Self.nonEmpty(options.model),
+            effort: Self.nonEmpty(options.effort)
         )
-        if intervalMinutes > 0 { automation.nextRunAt = Date() }
+        automation.nextRunAt = Self.nextRunAt(for: effective, from: now, firstFire: true)
         automations.append(automation)
         let toSave = automations
         lock.unlock()
@@ -92,21 +124,43 @@ public final class AutomationStore: @unchecked Sendable {
 
     @discardableResult
     public func update(
-        id: UUID, repoPath: String?, agent: String?, prompt: String?, intervalMinutes: Int?
+        id: UUID, repoPath: String?, agent: String?, prompt: String?, intervalMinutes: Int?,
+        schedule: AutomationSchedule? = nil, options: AutomationOptions? = nil
     ) -> KouenAutomation? {
         lock.lock()
         guard let index = automations.firstIndex(where: { $0.id == id }) else {
             lock.unlock()
             return nil
         }
+        let now = Date()
         if let repoPath { automations[index].repoPath = repoPath }
         if let agent { automations[index].agent = agent }
         if let prompt { automations[index].prompt = prompt }
-        if let intervalMinutes {
+        if let schedule {
+            automations[index].schedule = schedule
+            automations[index].intervalMinutes = schedule.kind == .interval ? (schedule.intervalMinutes ?? 0) : 0
+            automations[index].nextRunAt = Self.nextRunAt(for: schedule, from: now, firstFire: true)
+        } else if let intervalMinutes {
+            automations[index].schedule = nil
             automations[index].intervalMinutes = intervalMinutes
-            automations[index].nextRunAt = intervalMinutes > 0 ? Date() : nil
+            let effective = intervalMinutes > 0 ? AutomationSchedule.interval(intervalMinutes) : .manual
+            automations[index].nextRunAt = Self.nextRunAt(for: effective, from: now, firstFire: true)
         }
-        automations[index].updatedAt = Date()
+        if let options {
+            if let precheck = options.precheckCommand {
+                automations[index].precheckCommand = Self.nonEmpty(precheck)
+            }
+            if let timeout = options.precheckTimeoutSeconds {
+                automations[index].precheckTimeoutSeconds = timeout
+            }
+            if let model = options.model {
+                automations[index].model = Self.nonEmpty(model)
+            }
+            if let effort = options.effort {
+                automations[index].effort = Self.nonEmpty(effort)
+            }
+        }
+        automations[index].updatedAt = now
         let updated = automations[index]
         let toSave = automations
         lock.unlock()
@@ -121,11 +175,14 @@ public final class AutomationStore: @unchecked Sendable {
             lock.unlock()
             return nil
         }
+        let now = Date()
         automations[index].enabled = enabled
-        if enabled, automations[index].intervalMinutes > 0 {
-            automations[index].nextRunAt = Date()
+        if enabled, automations[index].autoFires {
+            automations[index].nextRunAt = Self.nextRunAt(
+                for: automations[index].effectiveSchedule, from: now, firstFire: true
+            )
         }
-        automations[index].updatedAt = Date()
+        automations[index].updatedAt = now
         let updated = automations[index]
         let toSave = automations
         lock.unlock()
@@ -159,13 +216,51 @@ public final class AutomationStore: @unchecked Sendable {
         automations[index].lastRunAt = now
         automations[index].lastRunStatus = status
         automations[index].updatedAt = now
-        let interval = automations[index].intervalMinutes
-        automations[index].nextRunAt = interval > 0 ? now.addingTimeInterval(TimeInterval(interval * 60)) : nil
+        automations[index].nextRunAt = Self.nextRunAt(
+            for: automations[index].effectiveSchedule, from: now, firstFire: false
+        )
         let updated = automations[index]
         let toSave = automations
         lock.unlock()
         save(toSave)
         return updated
+    }
+
+    /// Advances `nextRunAt` without touching `lastRunAt` or `lastRunStatus`.
+    /// Used before dispatching an off-lock precheck so the next tick won't re-pick the job.
+    @discardableResult
+    public func advanceSchedule(id: UUID, from now: Date = Date()) -> KouenAutomation? {
+        lock.lock()
+        guard let index = automations.firstIndex(where: { $0.id == id }) else {
+            lock.unlock()
+            return nil
+        }
+        automations[index].updatedAt = now
+        automations[index].nextRunAt = Self.nextRunAt(
+            for: automations[index].effectiveSchedule, from: now, firstFire: false
+        )
+        let updated = automations[index]
+        let toSave = automations
+        lock.unlock()
+        save(toSave)
+        return updated
+    }
+
+    private static func nextRunAt(for schedule: AutomationSchedule, from now: Date, firstFire: Bool) -> Date? {
+        switch schedule.kind {
+        case .manual:
+            return nil
+        case .interval:
+            guard let m = schedule.intervalMinutes, m > 0 else { return nil }
+            return firstFire ? now : now.addingTimeInterval(TimeInterval(m * 60))
+        case .hourly, .daily, .weekdays, .weekly, .cron:
+            return schedule.nextRun(after: now)
+        }
+    }
+
+    private static func nonEmpty(_ s: String?) -> String? {
+        guard let s, !s.isEmpty else { return nil }
+        return s
     }
 
     private static func loadFromDisk(at url: URL) -> [KouenAutomation] {
