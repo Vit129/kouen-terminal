@@ -31,8 +31,8 @@ enum MainMenuBuilder {
         aboutItem.target = MenuTarget.shared
         app.submenu?.addItem(aboutItem)
         app.submenu?.addItem(.separator())
-        let checkUpdates = NSMenuItem(title: "Check for Updates…", action: SparkleUpdater.checkForUpdatesAction, keyEquivalent: "")
-        checkUpdates.target = SparkleUpdater.shared.controller
+        let checkUpdates = NSMenuItem(title: "Check for Updates…", action: #selector(AppDelegate.checkForUpdates(_:)), keyEquivalent: "")
+        checkUpdates.target = NSApp.delegate
         app.submenu?.addItem(checkUpdates)
         app.submenu?.addItem(.separator())
         let installItem = NSMenuItem(title: "Install kouen-cli…", action: #selector(MenuTarget.installCLI), keyEquivalent: "")

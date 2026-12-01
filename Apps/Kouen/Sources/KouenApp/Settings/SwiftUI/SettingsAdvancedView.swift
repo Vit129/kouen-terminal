@@ -19,6 +19,14 @@ struct SettingsAdvancedView: View {
 
             SettingsFileSearchSection(model: model)
 
+            Section("Updates") {
+                Toggle("Automatically install updates", isOn: Binding(
+                    get: { model.settings.automaticallyInstallUpdates },
+                    set: { model.update(\.automaticallyInstallUpdates, $0) }
+                ))
+                .help("Automatically pull, rebuild, and gracefully restart Kouen when a newer version is available.")
+            }
+
             Section("Performance") {
                 Toggle("Off-main render pipeline", isOn: Binding(
                     get: { model.settings.offMainParserFramePipeline },
