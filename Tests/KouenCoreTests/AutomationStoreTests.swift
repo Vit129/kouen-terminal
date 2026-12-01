@@ -250,4 +250,194 @@ final class AutomationStoreTests: XCTestCase {
         XCTAssertNil(cleared?.baseBranch)
         XCTAssertEqual(cleared?.effectiveWorkspaceMode, "current")
     }
+
+    func testLegacyJSONWithoutGraceDecodesAsUnlimited() throws {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let legacyJSON = """
+        [
+          {
+            "id": "11111111-1111-1111-1111-111111111111",
+            "repoPath": "/tmp/legacy-repo",
+            "agent": "claude",
+            "prompt": "legacy job",
+            "intervalMinutes": 60,
+            "enabled": true,
+            "nextRunAt": "2020-01-01T00:00:00Z",
+            "createdAt": "2020-01-01T00:00:00Z",
+            "updatedAt": "2020-01-01T00:00:00Z"
+          }
+        ]
+        """
+        try legacyJSON.write(to: url, atomically: true, encoding: .utf8)
+
+        let store = AutomationStore(url: url)
+        let list = store.list()
+        XCTAssertEqual(list.count, 1)
+        XCTAssertNil(list[0].graceSeconds)
+
+        let now = Date()
+        XCTAssertTrue(store.skipMissed(asOf: now).isEmpty)
+        XCTAssertEqual(store.dueAutomations(asOf: now).count, 1)
+        XCTAssertEqual(store.list().count, 1)
+    }
+
+    func testNewJobGetsTwelveHourDefault() {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AutomationStore(url: url)
+        let created = store.create(
+            repoPath: "/repo", workspaceID: nil, agent: "claude", prompt: "default grace",
+            intervalMinutes: 60
+        )
+        XCTAssertEqual(created.graceSeconds, AutomationGrace.defaultSeconds)
+    }
+
+    func testExplicitUnlimitedZeroSticks() {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AutomationStore(url: url)
+        let created = store.create(
+            repoPath: "/repo", workspaceID: nil, agent: "claude", prompt: "unlimited",
+            intervalMinutes: 60,
+            options: AutomationOptions(graceSeconds: 0)
+        )
+        XCTAssertEqual(created.graceSeconds, 0)
+    }
+
+    func testUpdateGraceAndClearToUnlimited() {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AutomationStore(url: url)
+        let created = store.create(
+            repoPath: "/repo", workspaceID: nil, agent: "claude", prompt: "update grace",
+            intervalMinutes: 60
+        )
+        XCTAssertEqual(created.graceSeconds, 43_200)
+
+        let updated = store.update(
+            id: created.id, repoPath: nil, agent: nil, prompt: nil, intervalMinutes: nil,
+            options: AutomationOptions(graceSeconds: 3600)
+        )
+        XCTAssertEqual(updated?.graceSeconds, 3600)
+
+        let cleared = store.update(
+            id: created.id, repoPath: nil, agent: nil, prompt: nil, intervalMinutes: nil,
+            options: AutomationOptions(graceSeconds: 0)
+        )
+        XCTAssertEqual(cleared?.graceSeconds, 0)
+    }
+
+    func testWithinGraceStillDue() throws {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AutomationStore(url: url)
+        let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
+        let created = store.create(
+            repoPath: "/repo", workspaceID: nil, agent: "claude", prompt: "within",
+            intervalMinutes: 60,
+            options: AutomationOptions(graceSeconds: 3600)
+        )
+        let recorded = try XCTUnwrap(store.recordRun(id: created.id, status: "ok", at: fixedNow))
+        let nextRun = try XCTUnwrap(recorded.nextRunAt)
+        let asOf = nextRun.addingTimeInterval(3600)
+
+        XCTAssertTrue(store.skipMissed(asOf: asOf).isEmpty)
+        XCTAssertEqual(store.dueAutomations(asOf: asOf).map(\.id), [created.id])
+    }
+
+    func testBeyondGraceIsSkippedNotFired() throws {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AutomationStore(url: url)
+        let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
+        let utc = TimeZone(identifier: "UTC")!
+        let created = store.create(
+            repoPath: "/repo", workspaceID: nil, agent: "claude", prompt: "beyond",
+            intervalMinutes: 60,
+            options: AutomationOptions(graceSeconds: 3600)
+        )
+        let recorded = try XCTUnwrap(store.recordRun(id: created.id, status: "ok", at: fixedNow))
+        let oldNext = try XCTUnwrap(recorded.nextRunAt)
+        let asOf = oldNext.addingTimeInterval(3601)
+
+        let skipped = store.skipMissed(asOf: asOf, timeZone: utc)
+        XCTAssertEqual(skipped.map(\.id), [created.id])
+        XCTAssertTrue(store.dueAutomations(asOf: asOf).isEmpty)
+
+        let after = try XCTUnwrap(store.get(id: created.id))
+        XCTAssertEqual(after.lastRunStatus, AutomationGrace.missedStatus(scheduled: oldNext, timeZone: utc))
+        XCTAssertEqual(after.lastRunAt, fixedNow)
+        XCTAssertGreaterThan(try XCTUnwrap(after.nextRunAt), asOf)
+    }
+
+    func testUnlimitedAlwaysFiresRegardlessOfAge() throws {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AutomationStore(url: url)
+        let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
+        let zeroJob = store.create(
+            repoPath: "/repo", workspaceID: nil, agent: "claude", prompt: "zero",
+            intervalMinutes: 60,
+            options: AutomationOptions(graceSeconds: 0)
+        )
+        _ = store.recordRun(id: zeroJob.id, status: "ok", at: fixedNow)
+
+        let asOf = fixedNow.addingTimeInterval(30 * 86_400)
+        XCTAssertTrue(store.skipMissed(asOf: asOf).isEmpty)
+        XCTAssertEqual(store.dueAutomations(asOf: asOf).map(\.id), [zeroJob.id])
+    }
+
+    func testPausedJobNeverMissed() throws {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AutomationStore(url: url)
+        let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
+        let created = store.create(
+            repoPath: "/repo", workspaceID: nil, agent: "claude", prompt: "paused",
+            intervalMinutes: 60,
+            options: AutomationOptions(graceSeconds: 3600)
+        )
+        _ = store.recordRun(id: created.id, status: "ok", at: fixedNow)
+        _ = store.setEnabled(id: created.id, enabled: false)
+
+        let asOf = fixedNow.addingTimeInterval(10_000)
+        XCTAssertTrue(store.skipMissed(asOf: asOf).isEmpty)
+    }
+
+    func testManualJobNeverMissed() {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AutomationStore(url: url)
+        let created = store.create(
+            repoPath: "/repo", workspaceID: nil, agent: "claude", prompt: "manual",
+            intervalMinutes: 0,
+            schedule: .manual,
+            options: AutomationOptions(graceSeconds: 3600)
+        )
+        XCTAssertFalse(created.autoFires)
+        XCTAssertTrue(store.skipMissed(asOf: Date().addingTimeInterval(100_000)).isEmpty)
+    }
+
+    func testDailyCronMissedAdvancesToNextSlot() throws {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AutomationStore(url: url)
+        let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
+        let created = store.create(
+            repoPath: "/repo", workspaceID: nil, agent: "claude", prompt: "daily",
+            intervalMinutes: 0,
+            schedule: .daily(hour: 9, minute: 0),
+            options: AutomationOptions(graceSeconds: 3600)
+        )
+        let recorded = try XCTUnwrap(store.recordRun(id: created.id, status: "ok", at: fixedNow))
+        let scheduled = try XCTUnwrap(recorded.nextRunAt)
+        let asOf = scheduled.addingTimeInterval(5 * 3600)
+
+        let skipped = store.skipMissed(asOf: asOf)
+        XCTAssertEqual(skipped.map(\.id), [created.id])
+        let after = try XCTUnwrap(store.get(id: created.id))
+        let expectedNext = try CronExpression("0 9 * * *").nextRun(after: asOf)
+        XCTAssertEqual(after.nextRunAt, expectedNext)
+    }
 }
