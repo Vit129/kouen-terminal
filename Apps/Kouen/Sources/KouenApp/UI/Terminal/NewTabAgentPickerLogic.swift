@@ -79,8 +79,8 @@ public enum NewTabAgentPickerLogic {
     /// The picker only offers the agents this setup actually runs.
     static let pickerKinds: Set<AgentKind> = [.claudeCode, .antigravity]
 
-    /// Only the current 5.5 generation, in Claude Code's `/model` order.
-    static let claudeModelIDs = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+    /// Current models only (5.5 + Fable 5.2), in Claude Code's `/model` order.
+    static let claudeModelIDs = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-haiku-5-5"]
 
     /// Menu label: agy's own label when it has one, else `claude-opus-5-5` → `Opus 5.5`.
     public static func modelLabel(_ id: String, agyCatalog: AgyModelCatalog.Catalog?) -> String {
