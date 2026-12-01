@@ -1,0 +1,25 @@
+Packages/KouenIPC/Sources/KouenIPC/AutomationGrace.swift
+  s_76298e3caa9768::t_5ef2933ead43b6 1-32
+Packages/KouenIPC/Sources/KouenIPC/AutomationSchedule.swift
+  s_76298e3caa9768::t_024e5cfedcb1ac 137,145-146,154
+Packages/KouenIPC/Sources/KouenIPC/AutomationSummary.swift
+  s_76298e3caa9768::t_a845198c8b1342 25,36-37,58
+Tests/KouenCoreTests/AutomationGraceTests.swift
+  s_76298e3caa9768::t_c72be69ce1d895 1-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c0ed6d03b611ff87a6a4e752357d4236ddbaa4ce",
+  "prompts": {},
+  "sessions": {
+    "s_76298e3caa9768": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5f461495-a3ce-4c51-99c8-12ec1d8f236f",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
