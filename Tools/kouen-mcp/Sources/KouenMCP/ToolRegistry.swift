@@ -271,6 +271,7 @@ struct ToolRegistry: Sendable {
                 param("effort", "string", "Reasoning effort: low|medium|high|xhigh|max (optional)"),
                 param("workspaceMode", "string", "Where to run: 'current' (repoPath directly) or 'worktree' (fresh .kouen-worktrees/auto-* on branch auto/<id8>-<stamp> off baseBranch) (optional)"),
                 param("baseBranch", "string", "Local base branch for worktree mode; defaults to repo default branch (optional)"),
+                param("graceSeconds", "number", "\(AutomationGrace.tooltip) Seconds: 0 = unlimited (legacy), otherwise 60-2592000; new jobs default to 43200 (12h) (optional)"),
             ]),
             toolDef("kouenAutomationUpdate", "Update an Automation's fields, schedule, precheck, model, or effort (requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1)", [
                 param("id", "string", "Automation UUID"),
@@ -289,6 +290,7 @@ struct ToolRegistry: Sendable {
                 param("effort", "string", "Reasoning effort: low|medium|high|xhigh|max; empty string clears (optional)"),
                 param("workspaceMode", "string", "Workspace mode: 'current' or 'worktree' (fresh .kouen-worktrees/auto-* with branch auto/<id8>-<stamp>); empty string clears (optional)"),
                 param("baseBranch", "string", "Base branch for worktree mode; empty string clears (optional)"),
+                param("graceSeconds", "number", "\(AutomationGrace.tooltip) Seconds: 0 = unlimited (legacy), otherwise 60-2592000; new jobs default to 43200 (12h) (optional)"),
             ]),
             toolDef("kouenAutomationDelete", "Delete an Automation (requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1)", [
                 param("id", "string", "Automation UUID"),
@@ -668,7 +670,8 @@ struct ToolRegistry: Sendable {
             throw JSONRPCError(code: -32602, message: "Unknown workspaceMode '\(workspaceMode)'. Valid values: current, worktree")
         }
         let baseBranch = optionalStringArg(args["baseBranch"])
-        if precheck == nil, timeout == nil, model == nil, effort == nil, workspaceMode == nil, baseBranch == nil {
+        let graceSeconds = args["graceSeconds"].flatMap { if case let .int(v) = $0 { return v }; return nil }
+        if precheck == nil, timeout == nil, model == nil, effort == nil, workspaceMode == nil, baseBranch == nil, graceSeconds == nil {
             return nil
         }
         return AutomationOptions(
@@ -677,7 +680,8 @@ struct ToolRegistry: Sendable {
             model: model,
             effort: effort,
             workspaceMode: workspaceMode,
-            baseBranch: baseBranch
+            baseBranch: baseBranch,
+            graceSeconds: graceSeconds
         )
     }
 
