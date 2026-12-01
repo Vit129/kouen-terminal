@@ -150,47 +150,100 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         defaults.removeObject(forKey: "KouenModePersistenceReconciledV1")
     }
 
-    /// Best-effort, one-shot per launch: offers to pull a newer git-clone checkout. Fired as its
-    /// own unstructured Task (not awaited) so a slow fetch or a user sitting on the confirmation
-    /// alert never delays `externalOpenReady`/queued-open drain above. A fetch failure, a build
-    /// that isn't a git checkout, or an already-dismissed version is silently a no-op — see
-    /// `GitCloneUpdateChecker`'s doc comment.
-    private static func checkForGitCloneUpdate() async {
-        guard let result = await GitCloneUpdateChecker.check() else { return }
+    @objc func checkForUpdates(_ sender: Any?) {
+        Task { @MainActor in
+            await Self.checkForGitCloneUpdate(force: true)
+        }
+    }
 
-        guard !result.dirty else {
+    /// Best-effort, one-shot per launch (or forced from the menu): checks for a newer git-clone
+    /// checkout and either auto-installs it via `make install-graceful` or prompts the user.
+    private static func checkForGitCloneUpdate(force: Bool = false) async {
+        guard let result = await GitCloneUpdateChecker.check(force: force) else {
+            if force {
+                let alert = NSAlert()
+                alert.messageText = "You're up to date"
+                alert.informativeText = "Kouen is running the latest version (v\(GitCloneUpdateChecker.currentVersion))."
+                alert.alertStyle = .informational
+                alert.addButton(withTitle: "OK")
+                alert.runModal()
+            }
+            return
+        }
+
+        let autoInstallEnabled = KouenSettings.load().automaticallyInstallUpdates
+        let action = AutoUpdateDecision.decideAction(
+            currentVersion: result.currentVersion,
+            remoteVersion: result.remoteVersion,
+            dismissedVersion: result.dismissedVersion,
+            isDirty: result.dirty,
+            isOnMain: result.onMain,
+            autoInstallEnabled: autoInstallEnabled,
+            force: force
+        )
+
+        switch action {
+        case .none:
+            return
+
+        case .notifyDirtyWorkingTree:
             let alert = NSAlert()
             alert.messageText = "Kouen update available (v\(result.currentVersion) → v\(result.remoteVersion))"
             alert.informativeText = "\(result.summary)\n\nYour checkout has uncommitted changes — commit or stash, then pull manually later."
             alert.alertStyle = .informational
             alert.addButton(withTitle: "OK")
             alert.runModal()
+
+        case .notifyNotOnMain:
+            let alert = NSAlert()
+            alert.messageText = "Kouen update available (v\(result.currentVersion) → v\(result.remoteVersion))"
+            alert.informativeText = "\(result.summary)\n\nYour checkout is not on main, so Kouen won't pull into it. Switch to main to update."
+            alert.alertStyle = .informational
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+
+        case .autoInstall:
+            await pullAndInstallUpdate(gitRoot: result.gitRoot)
+
+        case .promptUser:
+            let alert = NSAlert()
+            alert.messageText = "Kouen update available (v\(result.currentVersion) → v\(result.remoteVersion))"
+            alert.informativeText = "\(result.updated): \(result.summary)\n\nPull and install the latest changes now?"
+            alert.alertStyle = .informational
+            let pullButton = alert.addButton(withTitle: "Install Now")
+            let laterButton = alert.addButton(withTitle: "Not Now")
+            pullButton.keyEquivalent = ""
+            laterButton.keyEquivalent = ""
+
+            guard alert.runModal() == .alertFirstButtonReturn else {
+                GitCloneUpdateChecker.dismiss(version: result.remoteVersion)
+                return
+            }
+            await pullAndInstallUpdate(gitRoot: result.gitRoot)
+        }
+    }
+
+    private static func pullAndInstallUpdate(gitRoot: String) async {
+        let pull = await GitCloneUpdateChecker.pull(gitRoot: gitRoot)
+        guard pull.success else {
+            let resultAlert = NSAlert()
+            resultAlert.messageText = "git pull failed"
+            resultAlert.informativeText = pull.output.isEmpty ? "Resolve the conflict manually." : pull.output
+            resultAlert.alertStyle = .warning
+            resultAlert.addButton(withTitle: "OK")
+            resultAlert.runModal()
             return
         }
 
-        let alert = NSAlert()
-        alert.messageText = "Kouen update available (v\(result.currentVersion) → v\(result.remoteVersion))"
-        alert.informativeText = "\(result.updated): \(result.summary)\n\nPull the latest changes now?"
-        alert.alertStyle = .informational
-        let pullButton = alert.addButton(withTitle: "Pull Now")
-        let laterButton = alert.addButton(withTitle: "Not Now")
-        pullButton.keyEquivalent = ""
-        laterButton.keyEquivalent = ""
-
-        guard alert.runModal() == .alertFirstButtonReturn else {
-            GitCloneUpdateChecker.dismiss(version: result.remoteVersion)
-            return
+        let install = await GitCloneUpdateChecker.installUpdate(gitRoot: gitRoot)
+        if !install.success {
+            let resultAlert = NSAlert()
+            resultAlert.messageText = "Update install failed"
+            resultAlert.informativeText = install.output.isEmpty ? "make install-graceful failed." : install.output
+            resultAlert.alertStyle = .warning
+            resultAlert.addButton(withTitle: "OK")
+            resultAlert.runModal()
         }
-
-        let pull = await GitCloneUpdateChecker.pull(gitRoot: result.gitRoot)
-        let resultAlert = NSAlert()
-        resultAlert.messageText = pull.success ? "Update pulled" : "git pull failed"
-        resultAlert.informativeText = pull.success
-            ? (pull.output.isEmpty ? "Restart Kouen to pick up the update." : pull.output)
-            : (pull.output.isEmpty ? "Resolve the conflict manually." : pull.output)
-        resultAlert.alertStyle = pull.success ? .informational : .warning
-        resultAlert.addButton(withTitle: "OK")
-        resultAlert.runModal()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

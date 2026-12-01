@@ -17,6 +17,7 @@ enum GitCloneUpdateChecker {
     private static let fetchTimeout: TimeInterval = 2.5
     private static let sourceFileDirectory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
     private static let gitExecutableURL = URL(fileURLWithPath: "/usr/bin/git")
+    private static let makeExecutableURL = URL(fileURLWithPath: "/usr/bin/make")
 
     private static var dismissFileURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -33,9 +34,12 @@ enum GitCloneUpdateChecker {
         let gitRoot: String
         let currentVersion: Int
         let remoteVersion: Int
+        let dismissedVersion: Int?
         let updated: String
         let summary: String
         let dirty: Bool
+        /// Auto-install only fast-forwards `main`; a checkout on another branch is someone's dev work.
+        let onMain: Bool
     }
 
     private static let lastCheckKey = "KouenLastGitCloneUpdateCheckDate"
@@ -45,8 +49,13 @@ enum GitCloneUpdateChecker {
     /// caller (`AppDelegate`) decides what to show. Returns `nil` whenever there's nothing to do:
     /// not a git checkout, fetch failed, already current, or the remote version was dismissed.
     static func check(force: Bool = false) async -> CheckResult? {
-        if !force, let lastCheck = UserDefaults.standard.object(forKey: lastCheckKey) as? Date,
-           Date().timeIntervalSince(lastCheck) < checkInterval {
+        let lastCheck = UserDefaults.standard.object(forKey: lastCheckKey) as? Date
+        guard AutoUpdateDecision.shouldCheckForUpdate(
+            force: force,
+            lastCheck: lastCheck,
+            now: Date(),
+            checkInterval: checkInterval
+        ) else {
             return nil
         }
         defer {
@@ -56,20 +65,20 @@ enum GitCloneUpdateChecker {
             return nil
         }
         guard let remote = await fetchRemoteVersion() else { return nil }
-        guard remote.version > currentVersion else { return nil }
+        guard AutoUpdateDecision.isNewerVersion(remote: remote.version, current: currentVersion) else { return nil }
 
-        if let dismissed = readDismissedVersion(), dismissed >= remote.version {
-            return nil
-        }
-
+        let dismissed = readDismissedVersion()
         let dirty = await Task.detached(priority: .utility, operation: { isWorkingTreeDirty(gitRoot: gitRoot) }).value
+        let branch = await Task.detached(priority: .utility, operation: { currentBranch(gitRoot: gitRoot) }).value
         return CheckResult(
             gitRoot: gitRoot,
             currentVersion: currentVersion,
             remoteVersion: remote.version,
+            dismissedVersion: dismissed,
             updated: remote.updated,
             summary: remote.summary,
-            dirty: dirty
+            dirty: dirty,
+            onMain: branch == "main"
         )
     }
 
@@ -80,12 +89,34 @@ enum GitCloneUpdateChecker {
         try? "\(version)\n".write(to: url, atomically: true, encoding: .utf8)
     }
 
-    /// Runs `git pull origin main` in the checkout root. Callers must only invoke this after
-    /// confirming `CheckResult.dirty` is false and getting explicit user confirmation.
+    /// Fast-forwards the checkout to `origin/main`. `--ff-only` so it never creates a merge
+    /// commit; callers only invoke it on a clean checkout of `main`.
     static func pull(gitRoot: String) async -> (success: Bool, output: String) {
+        await runProcess(
+            executableURL: gitExecutableURL,
+            arguments: ["-C", gitRoot, "pull", "--ff-only", "origin", "main"],
+            launchFailurePrefix: "Failed to launch git"
+        )
+    }
+
+    /// Runs `make -C <gitRoot> install-graceful` to rebuild and gracefully restart Kouen
+    /// without killing the running daemon.
+    static func installUpdate(gitRoot: String) async -> (success: Bool, output: String) {
+        await runProcess(
+            executableURL: makeExecutableURL,
+            arguments: ["-C", gitRoot, "install-graceful"],
+            launchFailurePrefix: "Failed to launch make"
+        )
+    }
+
+    private static func runProcess(
+        executableURL: URL,
+        arguments: [String],
+        launchFailurePrefix: String
+    ) async -> (success: Bool, output: String) {
         let process = Process()
-        process.executableURL = gitExecutableURL
-        process.arguments = ["-C", gitRoot, "pull", "origin", "main"]
+        process.executableURL = executableURL
+        process.arguments = arguments
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
         process.standardOutput = stdoutPipe
@@ -93,12 +124,11 @@ enum GitCloneUpdateChecker {
         do {
             try process.run()
         } catch {
-            return (false, "Failed to launch git: \(error.localizedDescription)")
+            return (false, "\(launchFailurePrefix): \(error.localizedDescription)")
         }
-        // Drain both pipes concurrently, before waitUntilExit(): a `git pull` with a lot
-        // of stdout (fast-forward summary) or stderr (conflict/warning text) can exceed
-        // the kernel pipe buffer — reading only after exit (or reading the two
-        // sequentially) deadlocks if the unread one fills first.
+        // Drain both pipes concurrently, before waitUntilExit(): a `git pull` or `make`
+        // build with a lot of stdout or stderr can exceed the kernel pipe buffer — reading
+        // only after exit (or reading sequentially) deadlocks if the unread one fills first.
         async let stdoutDataTask = drainPipe(stdoutPipe)
         async let stderrDataTask = drainPipe(stderrPipe)
         let stdoutData = await stdoutDataTask
@@ -145,6 +175,20 @@ enum GitCloneUpdateChecker {
         return output
     }
 
+    private static func currentBranch(gitRoot: String) -> String? {
+        let process = Process()
+        process.executableURL = gitExecutableURL
+        process.arguments = ["-C", gitRoot, "rev-parse", "--abbrev-ref", "HEAD"]
+        let stdoutPipe = Pipe()
+        process.standardOutput = stdoutPipe
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { return nil }
+        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private static func isWorkingTreeDirty(gitRoot: String) -> Bool {
         let process = Process()
         process.executableURL = gitExecutableURL
@@ -155,11 +199,11 @@ enum GitCloneUpdateChecker {
         do {
             try process.run()
         } catch {
-            return false
+            return true // unknown state: never auto-pull over it
         }
         let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        guard process.terminationStatus == 0 else { return false }
+        guard process.terminationStatus == 0 else { return true }
         let output = String(data: data, encoding: .utf8) ?? ""
         return !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

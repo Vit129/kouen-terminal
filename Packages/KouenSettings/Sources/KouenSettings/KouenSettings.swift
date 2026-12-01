@@ -238,6 +238,9 @@ public struct KouenSettings: Codable, Sendable, Equatable {
     /// `queue.sync`), stale builds are dropped by a render-generation tag, and the row-reuse cache
     /// is queue-owned. An explicitly stored `false` is honored (opt-out).
     public var offMainParserFramePipeline: Bool
+    /// Automatically pull, rebuild, and gracefully restart Kouen when a newer version is detected.
+    /// **Default on.**
+    public var automaticallyInstallUpdates: Bool
     /// Real-time (Ghostty-style) live resize: while dragging the window edge, reflow the grid and
     /// signal the running program (`SIGWINCH`) at every cell boundary, so interactive programs
     /// (vim/htop/tmux) redraw continuously instead of waiting for the drag to end. **Default on.**
@@ -381,6 +384,7 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         applyThemeToTerminalOutput: Bool = false,
         ligatures: Bool = true,
         offMainParserFramePipeline: Bool = true,
+        automaticallyInstallUpdates: Bool = true,
         liveResizeReflow: Bool = true,
         showPromptGutter: Bool = true,
         showStatusLine: Bool = true,
@@ -461,6 +465,7 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         self.applyThemeToTerminalOutput = applyThemeToTerminalOutput
         self.ligatures = ligatures
         self.offMainParserFramePipeline = offMainParserFramePipeline
+        self.automaticallyInstallUpdates = automaticallyInstallUpdates
         self.liveResizeReflow = liveResizeReflow
         self.showPromptGutter = showPromptGutter
         self.showStatusLine = showStatusLine
@@ -636,6 +641,7 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         // Default on when the key is absent (existing installs get the fast path); an explicitly
         // stored `false` is honored as an opt-out.
         offMainParserFramePipeline = try container.decodeIfPresent(Bool.self, forKey: .offMainParserFramePipeline) ?? true
+        automaticallyInstallUpdates = try container.decodeIfPresent(Bool.self, forKey: .automaticallyInstallUpdates) ?? true
         // Default on when the key is absent (existing installs get real-time resize); an explicitly
         // stored `false` is honored as an opt-out to the legacy defer-to-release behavior.
         liveResizeReflow = try container.decodeIfPresent(Bool.self, forKey: .liveResizeReflow) ?? true
