@@ -221,7 +221,7 @@ kouen/
 │   ├── Settings/              # settings window
 │   ├── Scripting/, AppIntents/
 │   └── UI/                    # Agents, Archive, Automations, Chrome, CommandPalette, Diff,
-│                              # FileEditor, FileTree, History, Issues, Notch, Notifications,
+│                              # FileEditor, FileTree, History, Notch, Notifications,
 │                              # Shared, Sidebar, Tasks, Terminal
 ├── Packages/
 │   ├── CKouenSys/               # C ioctl shim (variadic PTY sizing on Linux)

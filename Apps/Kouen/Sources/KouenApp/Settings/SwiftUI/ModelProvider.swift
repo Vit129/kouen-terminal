@@ -2,8 +2,7 @@ import Foundation
 import KouenCore
 
 /// Built-in model providers Kouen's own AI features (chat sidebar, inline completion) can be
-/// pointed at — generalizes the old single `KouenSettings.claudeAPIKey` field. Mirrors
-/// `IssueTrackerType`'s shape (`Apps/Kouen/Sources/KouenApp/UI/Issues/IssueModels.swift`).
+/// pointed at — generalizes the old single `KouenSettings.claudeAPIKey` field.
 public enum ModelProvider: String, CaseIterable, Identifiable, Sendable, Codable {
     case anthropic = "Anthropic"
     case azure = "Azure"

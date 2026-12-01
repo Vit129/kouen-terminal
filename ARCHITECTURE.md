@@ -32,7 +32,7 @@ IDE = has tooling bound to source code **as something to run/debug**, as a first
 Orca has none of these despite being VS-Code-shaped — it's an agent-orchestrator wearing an
 IDE's window chrome (explorer tree, side panels, tabs), not an IDE. That chrome (sidebar
 tabs, file tree, split panes) is *not* the dividing line — Kouen already has sidebar tabs
-(Sessions/Files/Git/Issues) and that alone doesn't make it an IDE either.
+(Sessions/Files/Jobs/History) and that alone doesn't make it an IDE either.
 
 **The actual test for any new Kouen feature:** does it require a Run button, a
 breakpoint/Debug Console, or a Problems panel showing inline compiler/LSP errors bound to a
@@ -43,8 +43,7 @@ a real terminal pane — it stays terminal/orchestrator territory, in scope.
 Checked against the P45 plan (all pass): Worktree Lineage & Fleet Dashboard (git/process
 state only), History Hub — resuming a session always re-attaches a **real PTY** replaying
 real CLI scrollback (`claude --resume <id>` etc.), never a separate chat-bubble/document
-reader — Diff Viewer (reads git diff, no compile/lint), Issue Tracker Drawer (fetches
-tickets, spawns worktrees/sessions), Browser Design Mode Bridge (forwards a CSS string to an
+reader — Diff Viewer (reads git diff, no compile/lint), Browser Design Mode Bridge (forwards a CSS string to an
 agent, never executes user code). `FileEditorView`/`DiffPaneView` do syntax highlighting plus
 on-demand LSP lookups (`gd`, `K`, `:errors` from the ex prompt) — no persistent Problems panel,
 no breakpoints, no Run button.
@@ -103,7 +102,7 @@ on AppKit, SwiftUI or Metal (accepted by the owner, 2026-11-22).
 | `KouenOnboarding` | `Packages/KouenOnboarding/` | First-run onboarding flow. | macOS |
 | `KouenTerminalRenderer` | `Packages/KouenTerminalRenderer/` | CoreText & Metal glyph atlas, GPU frame builder, wide-gamut sRGB/Display P3. | macOS |
 | `KouenTerminalKit` | `Packages/KouenTerminalKit/` | AppKit terminal host view (`TerminalHostView`, gesture/input handling). | macOS |
-| `KouenApp` | `Apps/Kouen/Sources/KouenApp/` | Native macOS application: windows, sidebar, Fleet/Jobs/History views, Agent Notch HUD, issue tracker, diff and file editor. | macOS |
+| `KouenApp` | `Apps/Kouen/Sources/KouenApp/` | Native macOS application: windows, sidebar, Fleet/Jobs/History views, Agent Notch HUD, diff and file editor. | macOS |
 
 ## Communication Protocols
 

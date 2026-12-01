@@ -24,7 +24,7 @@ None of this is a knock on the original — it's a different, more actively-main
 - Multi-agent workflows — run Claude Code, Codex, and Gemini CLI in parallel panes with per-agent statusline showing model, context usage, and rate limits.
 - Orchestrator and Agent Swarm — an agent decomposes a goal into Tasks, spawns Worker sessions (interactive or headless via `kouenSpawnWorker`), and drives each toward merge-ready with a bounded auto-fix loop; task status shows inline on tabs and the sidebar. Headless workers accept follow-up turns.
 - Automations — scheduled agent launches with a Jobs fleet view and result viewer (`kouenAutomation*` MCP tools).
-- Worktree-first sessions — lineage and drift tracking per worktree, per-ticket isolated worktrees from the issue tracker, and auto-isolate that keeps the primary checkout on its own branch.
+- Worktree-first sessions — lineage and drift tracking per worktree, and auto-isolate that keeps the primary checkout on its own branch.
 - Unified History — Claude Code, Codex, Antigravity, Copilot and VS Code Copilot Chat sessions in one list; resume in place or hand a session off to another agent. ◀ ▶ next to the sidebar toggle step to the previous/next session in list order (same action as ⌘⇧[ / ⌘⇧], not a switch-history stack).
 - Per-agent launch modes — `local`, `remote-control` or `cloud` per agent (`agentSessionModes` in `settings.json`), driven by one launch table; see [Mobile](#mobile).
 - Optional tmux-style controls: prefix key, status line, copy mode, paste buffers, hooks, command prompt, and many tmux-compatible commands.
