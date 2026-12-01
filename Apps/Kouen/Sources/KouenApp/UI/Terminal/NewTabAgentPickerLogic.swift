@@ -79,12 +79,8 @@ public enum NewTabAgentPickerLogic {
     /// The picker only offers the agents this setup actually runs.
     static let pickerKinds: Set<AgentKind> = [.claudeCode, .antigravity]
 
-    /// Full Claude ids known to this release; the Claude ids `agy models` reports are added live.
-    /// Same order as Claude Code's `/model` menu.
-    static let claudeModelIDs = [
-        "claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-haiku-5-5",
-        "claude-fable-5-1", "claude-haiku-4-5", "claude-sonnet-5",
-    ]
+    /// Only the current 5.5 generation, in Claude Code's `/model` order.
+    static let claudeModelIDs = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
 
     /// Menu label: agy's own label when it has one, else `claude-opus-5-5` → `Opus 5.5`.
     public static func modelLabel(_ id: String, agyCatalog: AgyModelCatalog.Catalog?) -> String {
@@ -100,10 +96,7 @@ public enum NewTabAgentPickerLogic {
     /// Model ids for the picker menu: `agy models` for agy, Claude's aliases for Claude.
     public static func models(for kind: AgentKind, agyCatalog: AgyModelCatalog.Catalog?) -> [String] {
         switch kind {
-        case .claudeCode:
-            let live = agyCatalog?.models.compactMap(\.first).filter { $0.hasPrefix("claude-") } ?? []
-            var seen = Set<String>()
-            return (claudeModelIDs + live).filter { seen.insert($0).inserted }
+        case .claudeCode: return claudeModelIDs
         case .antigravity: return agyCatalog?.models.compactMap(\.first) ?? []
         default: return AutomationFormChoices.models(for: kind)
         }
