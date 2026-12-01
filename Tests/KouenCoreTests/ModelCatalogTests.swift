@@ -1,4 +1,5 @@
 import XCTest
+import KouenIPC
 @testable import KouenCore
 
 /// New models must reach the pickers without a Kouen code change.
@@ -30,5 +31,13 @@ final class ModelCatalogTests: XCTestCase {
         print("installed claude models:", models)
         XCTAssertEqual(models.count, 4, "\(models)")
         XCTAssertTrue(models.allSatisfy { $0.hasPrefix("claude-") })
+    }
+}
+
+final class DaemonRequestTimeoutTests: XCTestCase {
+    func testWorktreeOpsGetALongTimeout() {
+        XCTAssertGreaterThanOrEqual(
+            DaemonSessionService.defaultTimeout(for: .worktreeCreate(repoPath: "/r", sessionID: "s", branch: "b", baseRef: nil)), 30)
+        XCTAssertEqual(DaemonSessionService.defaultTimeout(for: .ping), 2)
     }
 }
