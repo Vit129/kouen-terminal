@@ -38,16 +38,9 @@ None of this is a knock on the original — it's a different, more actively-main
 
 ## How It Feels
 
-Kouen has four experience modes:
-
-| Mode | Best for | Persistence |
-| --- | --- | --- |
-| Plain Terminal | A normal, quiet terminal | Sessions close on clean quit |
-| Persistent Terminal | Plain terminal plus daemon-backed sessions | Sessions survive clean quit |
-| Full Terminal | tmux-style panes, prefix, status line, copy mode | Sessions survive clean quit |
-| Agent Workspace | Project workspaces with agent detection foregrounded | Sessions survive clean quit |
-
-Switch modes in **Settings -> Terminal -> Experience**. Details live in [docs/MODES.md](MODES.md).
+Kouen has one behavior, with no modes. Sessions survive a clean quit and agent detection and
+notifications are always on. The command prefix (tmux-style, off by default) and the status line
+are set in **Settings -> Terminal**. Details live in [docs/MODES.md](MODES.md).
 
 ## Claude Code Harness
 

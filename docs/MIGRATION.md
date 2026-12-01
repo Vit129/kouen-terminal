@@ -22,7 +22,7 @@ Import happens automatically on first run and is re-applied when the source conf
 fingerprint changes. Re-import manually any time:
 
 - **Settings → Appearance → Reset to defaults** (re-seeds from the imported config), or
-- the `source-config` command (prefix `r` in Full Terminal mode).
+- the `source-config` command (prefix `r`, with the command prefix on).
 
 Comment lines start with `#`; `#` is **not** stripped from values (so hex colors survive).
 
@@ -38,7 +38,7 @@ from their parent directory.
 
 ## From tmux
 
-Switch to **Full Terminal** mode (Settings → Terminal → Experience). Your muscle
+Turn on **Command prefix** (Settings → Terminal). Your muscle
 memory works immediately:
 
 - **Prefix key** `Ctrl-A` (change in Settings → Keys, or blank it to disable).

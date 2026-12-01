@@ -229,7 +229,7 @@ kouen/
 │   │                              # Layouts, Buffers, Agents, ShellIntegration, JSONRPC, release notes
 │   ├── KouenIPC/                # IPC wire contracts (IPCMessage, AgentSnapshot, AgentSessionMode)
 │   ├── KouenCommands/           # Command grammar, board columns, SGR mouse
-│   ├── KouenSettings/           # KouenSettings model, ExperienceMode
+│   ├── KouenSettings/           # KouenSettings model
 │   ├── KouenLSP/                # LSP client for the built-in editor
 │   ├── KouenSyntaxResources/    # Bundled syntax resources
 │   ├── KouenTerminalEngine/     # VT parser, screen/scrollback, images, input encoder
@@ -267,7 +267,7 @@ kouen/
 |---------|--------|------|
 | `KouenCore` | `KouenCore` | Shared library |
 | `KouenIPC` | `KouenIPC` | IPC wire contracts shared by app, daemon, CLI and MCP |
-| `KouenSettings` | `KouenSettings` | Settings model, experience modes |
+| `KouenSettings` | `KouenSettings` | Settings model |
 | `KouenCommands` | `KouenCommands` | Command grammar and shared command types |
 | `KouenLSP` | `KouenLSP` | LSP client for the built-in editor |
 | `KouenSyntaxResources` | `KouenSyntaxResources` | Bundled syntax resources |
@@ -415,8 +415,8 @@ PaneNode tree ──PaneRectSolver──▶ [PaneRect] ────┤
 | `offMainParserFramePipeline` | **Default ON**; moves terminal byte ingestion and frame building to a per-surface serial worker while AppKit and Metal presentation stay on the main actor. Race-guarded for production: `nextDrawable` keeps its timeout (a stalled GPU/occluded window can't block the main thread), the `lastPlainFrame` row-reuse cache is **generation-tagged** (a frame built against a superseded grid is dropped, never presented), frame builds coalesce **latest-wins** on the worker, a failed encode/present re-arms `needsRender`, and resize/first-paint render **synchronously** (`RenderScheduler.renderSynchronously`) so they land inside the `CATransaction` with no stretch flicker. An explicit stored `false` opts out (legacy byte-for-byte main-thread path) |
 | `showPromptGutter` | Draws the OSC 133 prompt gutter stripe (green/red success/failure) when shell integration marks are present |
 | `prefixKey` | Prefix binding (`ctrl-a`; empty disables); edited via `KeyRecorderView` in Settings |
-| `experienceMode` | `ExperienceMode` (plain/persistent/tmux/agent). Gates chrome + default persistence on the one daemon core. Fresh installs → `.plain`; pre-modes files migrate → `.tmux`. See [docs/MODES.md](MODES.md) |
-| `tmuxControlsEnabled` | `Bool?` override for tmux chrome; nil derives from mode. `showsTmuxChrome` (mode default ⊕ override) is the single gate `PrefixKeymap`/`StatusLineView`/onboarding consult; `effectivePrefixKey` is nil when chrome is hidden or the key is blank |
+| `prefixKeyEnabled` | `Bool`, command prefix on/off, default off. Files with an explicit bool keep it; absent, null or non-Bool falls back to the legacy `kouenControlsEnabled` / `tmuxControlsEnabled`, else off. `effectivePrefixKey` is nil when off or the key is blank. The old `experienceMode` is no longer read. See [docs/MODES.md](MODES.md) |
+| `statusLineEnabled` | `Bool?` status line override; nil → `showStatusLine`. A legacy umbrella fills it when absent |
 | `scrollbackLines` | Scrollback size |
 | `cursorStyle`, `cursorBlink`, `copyOnSelect` | Terminal behavior |
 | `dividerHex`, `statusLineHex` | Chrome accents (nil → derive from theme) |

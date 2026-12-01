@@ -54,16 +54,11 @@ kouen-cli doctor
 kouen-cli ping
 ```
 
-## 3. Pick An Experience Mode
+## 3. Sessions, Prefix And Status Line
 
-Open **Settings → Terminal → Experience**:
-
-| Mode | Use when |
-|---|---|
-| Plain Terminal | Normal terminal, minimal chrome |
-| Persistent Terminal | Sessions survive clean app quits |
-| Full Terminal | tmux-style prefix, status line, panes, copy mode |
-| Agent Workspace | Project sessions + agent notifications foregrounded |
+Kouen has one behavior. Sessions survive a clean quit, and agent detection and notifications are
+always on. Open **Settings → Terminal** to turn on the **Command prefix** (off by default) and to
+set **Show status line**.
 
 → [MODES.md](MODES.md)
 
@@ -117,7 +112,7 @@ source <(fzf --zsh)
 
 - [COMMANDS.md](COMMANDS.md) — full CLI command reference
 - [KEYBINDINGS.md](KEYBINDINGS.md) — shortcuts, IDE workflow, vi ex commands
-- [MODES.md](MODES.md) — experience modes in detail
+- [MODES.md](MODES.md) — sessions, persistence, prefix key and status line in detail
 - [MULTIPLEXER_GUIDE.md](MULTIPLEXER_GUIDE.md) — panes, copy mode, remote/headless
 - [MIGRATION.md](MIGRATION.md) — migrating from tmux
 - [shell-integration/README.md](shell-integration/README.md) — prompt marks, shell snippets
