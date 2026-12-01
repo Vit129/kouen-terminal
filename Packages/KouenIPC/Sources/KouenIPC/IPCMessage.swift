@@ -320,14 +320,15 @@ public enum IPCRequest: Codable, Sendable {
     case worktreeCreate(repoPath: String, sessionID: String, branch: String?, baseRef: String?)
     case worktreeRemove(repoPath: String, worktreePath: String, force: Bool)
 
-    // Automations (P41): scheduled agent launches. `intervalMinutes == 0` means
-    // manual/run-now only — never auto-fires. Connection to `agent-memory/plans` is
+    // Automations (P41): scheduled agent launches. `schedule` (or legacy
+    // `intervalMinutes == 0`) controls cadence; `options` configures precheck, model,
+    // effort, and worktree isolation. Connection to `agent-memory/plans` is
     // purely the `prompt` text convention (e.g. "ทำต่อ p40"); Kouen has no plan-file
     // awareness, it just spawns a session and types the prompt, same as a human would.
     case automationList
     case automationGet(id: UUID)
-    case automationCreate(repoPath: String, workspaceID: UUID?, agent: String, prompt: String, intervalMinutes: Int)
-    case automationUpdate(id: UUID, repoPath: String?, agent: String?, prompt: String?, intervalMinutes: Int?)
+    case automationCreate(repoPath: String, workspaceID: UUID?, agent: String, prompt: String, intervalMinutes: Int, schedule: AutomationSchedule? = nil, options: AutomationOptions? = nil)
+    case automationUpdate(id: UUID, repoPath: String?, agent: String?, prompt: String?, intervalMinutes: Int?, schedule: AutomationSchedule? = nil, options: AutomationOptions? = nil)
     case automationDelete(id: UUID)
     case automationSetEnabled(id: UUID, enabled: Bool)
     case automationRunNow(id: UUID)

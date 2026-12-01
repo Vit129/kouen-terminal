@@ -43,6 +43,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
     /// can re-enter `handle` (which locks) without deadlocking. Serial so hook
     /// reactions run in the order their events occurred.
     private let hookQueue = DispatchQueue(label: "com.vit129.kouen.hooks")
+    private let precheckQueue = DispatchQueue(label: "com.vit129.kouen.automation-precheck", attributes: .concurrent)
     private var hookExecutor: DaemonCommandExecutor?
     private let hookExecutionHelper: HookExecutor
     /// Invoked after every layout commit with the new revision. `DaemonServer` uses
@@ -503,6 +504,26 @@ public final class SurfaceRegistry: @unchecked Sendable {
             return true
         case .worktreeList, .worktreeCreate, .worktreeRemove:
             queue.async { completion(Self.worktreeResponse(for: request) ?? .error("unsupported request")) }
+            return true
+        case let .automationRunNow(id):
+            guard let a = automationStore.get(id: id), a.effectiveWorkspaceMode == "worktree" else {
+                return false
+            }
+            queue.async { [weak self] in
+                guard let self else {
+                    completion(.error("Daemon unavailable"))
+                    return
+                }
+                guard let prepared = Self.prepareAutomationWorktree(a) else {
+                    self.automationStore.recordRun(id: id, status: "error: worktree create failed")
+                    completion(.error("git worktree add failed"))
+                    return
+                }
+                self.acquireRegistryLock()
+                let ok = self.fireAutomationLocked(a, prepared: prepared)
+                self.lock.unlock()
+                completion(ok ? .ok : .error("Automation spawn failed"))
+            }
             return true
         default:
             return false
@@ -1266,15 +1287,40 @@ public final class SurfaceRegistry: @unchecked Sendable {
             return .automations(automationStore.list().map(Self.automationSummary))
         case let .automationGet(id):
             return .automationInfo(automationStore.get(id: id).map(Self.automationSummary))
-        case let .automationCreate(repoPath, workspaceID, agent, prompt, intervalMinutes):
+        case let .automationCreate(repoPath, workspaceID, agent, prompt, intervalMinutes, schedule, options):
+            let resultingMode = (options?.workspaceMode == "worktree") ? "worktree" : "current"
+            if let err = Self.validateAutomationInputs(
+                schedule: schedule, options: options,
+                resultingRepoPath: repoPath, resultingMode: resultingMode
+            ) {
+                return .error(err)
+            }
             let automation = automationStore.create(
                 repoPath: repoPath, workspaceID: workspaceID, agent: agent, prompt: prompt,
-                intervalMinutes: intervalMinutes
+                intervalMinutes: intervalMinutes,
+                schedule: schedule,
+                options: options ?? AutomationOptions()
             )
             return .automationInfo(Self.automationSummary(automation))
-        case let .automationUpdate(id, repoPath, agent, prompt, intervalMinutes):
+        case let .automationUpdate(id, repoPath, agent, prompt, intervalMinutes, schedule, options):
+            let existing = automationStore.get(id: id)
+            let resultingRepo = repoPath ?? existing?.repoPath ?? ""
+            let resultingMode: String
+            if let wm = options?.workspaceMode {
+                resultingMode = wm == "worktree" ? "worktree" : "current"
+            } else {
+                resultingMode = existing?.effectiveWorkspaceMode ?? "current"
+            }
+            if let err = Self.validateAutomationInputs(
+                schedule: schedule, options: options,
+                resultingRepoPath: resultingRepo, resultingMode: resultingMode
+            ) {
+                return .error(err)
+            }
             guard let updated = automationStore.update(
-                id: id, repoPath: repoPath, agent: agent, prompt: prompt, intervalMinutes: intervalMinutes
+                id: id, repoPath: repoPath, agent: agent, prompt: prompt, intervalMinutes: intervalMinutes,
+                schedule: schedule,
+                options: options
             ) else {
                 return .error("Automation not found")
             }
@@ -1289,6 +1335,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
         case let .automationRunNow(id):
             guard let automation = automationStore.get(id: id) else {
                 return .error("Automation not found")
+            }
+            if automation.effectiveWorkspaceMode == "worktree" {
+                return .error("worktree jobs run through handleOffLock")
             }
             return fireAutomationLocked(automation) ? .ok : .error("Automation spawn failed")
         case .routingRuleList:
@@ -2710,13 +2759,122 @@ public final class SurfaceRegistry: @unchecked Sendable {
 
     /// Called by `AutomationScheduler`'s timer (own queue, doesn't hold `lock`) once
     /// per tick. Mirrors how `AgentScanner` calls plain registry methods directly.
+    private struct PreparedWorktree: Sendable {
+        let path: String
+        let parentRepo: String
+        let branch: String
+    }
+
+    private static func prepareAutomationWorktree(_ automation: KouenAutomation, now: Date = Date()) -> PreparedWorktree? {
+        let manager = WorktreeManager()
+        let base = automation.baseBranch ?? manager.defaultBaseBranch(repoPath: automation.repoPath)
+        let (folder, branch) = AutomationWorktreeNaming.names(automationID: automation.id, at: now)
+        guard let path = manager.create(
+            repoPath: automation.repoPath,
+            sessionID: folder,
+            branch: branch,
+            baseRef: base
+        ) else {
+            return nil
+        }
+        ProjectConfig.launchSetupScript(parentRepoPath: automation.repoPath, worktreePath: path)
+        return PreparedWorktree(path: path, parentRepo: automation.repoPath, branch: branch)
+    }
+
     public func tickAutomations() {
         acquireRegistryLock()
-        let due = automationStore.dueAutomations(asOf: Date())
+        let now = Date()
+        let due = automationStore.dueAutomations(asOf: now)
+        var offLock: [KouenAutomation] = []
         for automation in due {
-            _ = fireAutomationLocked(automation)
+            let hasPrecheck = !(automation.precheckCommand ?? "").isEmpty
+            let isWorktree = automation.effectiveWorkspaceMode == "worktree"
+            if hasPrecheck || isWorktree {
+                automationStore.advanceSchedule(id: automation.id, from: now)
+                offLock.append(automation)
+            } else {
+                _ = fireAutomationLocked(automation)
+            }
         }
         lock.unlock()
+        for automation in offLock {
+            runOffLockThenFire(automation)
+        }
+    }
+
+    private func runOffLockThenFire(_ automation: KouenAutomation) {
+        precheckQueue.async { [weak self] in
+            guard let self else { return }
+            if let cmd = automation.precheckCommand, !cmd.isEmpty {
+                let result = PrecheckRunner.run(
+                    command: cmd,
+                    cwd: automation.repoPath,
+                    timeoutSeconds: automation.precheckTimeoutSeconds ?? AutomationOptions.defaultPrecheckTimeoutSeconds
+                )
+                switch result {
+                case .passed:
+                    break
+                case .failed(let code):
+                    self.automationStore.recordRun(id: automation.id, status: "skipped: precheck exit \(code)")
+                    return
+                case .timedOut:
+                    self.automationStore.recordRun(id: automation.id, status: "skipped: precheck timed out")
+                    return
+                case .launchFailed(let msg):
+                    self.automationStore.recordRun(id: automation.id, status: "skipped: precheck failed to start (\(msg))")
+                    return
+                }
+            }
+
+            guard let latest = self.automationStore.get(id: automation.id), latest.enabled else { return }
+            var prepared: PreparedWorktree?
+            if latest.effectiveWorkspaceMode == "worktree" {
+                guard let wt = Self.prepareAutomationWorktree(latest) else {
+                    self.automationStore.recordRun(id: automation.id, status: "error: worktree create failed")
+                    return
+                }
+                prepared = wt
+            }
+
+            self.acquireRegistryLock()
+            defer { self.lock.unlock() }
+            guard let fresh = self.automationStore.get(id: automation.id), fresh.enabled else { return }
+            _ = self.fireAutomationLocked(fresh, prepared: prepared)
+        }
+    }
+
+    private static func validateAutomationInputs(
+        schedule: AutomationSchedule?,
+        options: AutomationOptions?,
+        resultingRepoPath: String,
+        resultingMode: String
+    ) -> String? {
+        if let err = schedule?.syntaxError() {
+            return err
+        }
+        if let model = options?.model, !model.isEmpty, !AutomationOptions.isValidModel(model) {
+            return "invalid model"
+        }
+        if let effort = options?.effort, !effort.isEmpty, !AutomationOptions.allowedEfforts.contains(effort) {
+            return "invalid effort"
+        }
+        if let cmd = options?.precheckCommand, cmd.count > 4096 {
+            return "precheck command too long"
+        }
+        if let wm = options?.workspaceMode, !wm.isEmpty, !AutomationOptions.allowedWorkspaceModes.contains(wm) {
+            return "invalid workspaceMode"
+        }
+        if let branch = options?.baseBranch, !branch.isEmpty, !AutomationOptions.isValidBranchName(branch) {
+            return "invalid baseBranch"
+        }
+        if resultingMode == "worktree" {
+            // shortcut: .git existence check, not a git call, because handle() runs under the registry lock; the real git failure surfaces as "error: worktree create failed" at run time
+            let gitMarker = (resultingRepoPath as NSString).appendingPathComponent(".git")
+            if !FileManager.default.fileExists(atPath: gitMarker) {
+                return "worktree mode needs a git repository"
+            }
+        }
+        return nil
     }
 
     /// Spawns a session, launches `automation.agent`, then (after a short delay) types
@@ -2724,13 +2882,17 @@ public final class SurfaceRegistry: @unchecked Sendable {
     /// Callers must already hold `lock` (either `handle()`'s own for `.automationRunNow`,
     /// or `tickAutomations()`'s own acquisition for the scheduler).
     @discardableResult
-    private func fireAutomationLocked(_ automation: KouenAutomation) -> Bool {
+    private func fireAutomationLocked(_ automation: KouenAutomation, prepared: PreparedWorktree? = nil) -> Bool {
         let workspaceID = automation.workspaceID ?? editor.snapshot.workspaces.first?.id
+        let cwd = prepared?.path ?? automation.repoPath
         guard let workspaceID,
-              let sessionID = editor.addSession(to: workspaceID, cwd: automation.repoPath, name: "Automation")
+              let sessionID = editor.addSession(to: workspaceID, cwd: cwd, name: "Automation")
         else {
             automationStore.recordRun(id: automation.id, status: "error: spawn failed")
             return false
+        }
+        if let prepared {
+            editor.setWorktree(sessionID: sessionID, worktreePath: prepared.path, parentRepoPath: prepared.parentRepo, taskName: "Automation")
         }
         ensureSessionSurfaces(sessionID: sessionID, shell: nil)
         commit()
@@ -2754,7 +2916,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         } else {
             resolvedAgent = automation.agent
         }
-        sessions[surfaceID]?.write(Self.automationLaunchCommand(for: resolvedAgent))
+        sessions[surfaceID]?.write(Self.automationLaunchCommand(for: resolvedAgent, automation: automation))
 
         // ponytail: fixed 3s delay before typing the prompt — heuristic for CLI
         // cold-start, not a readiness check. Ceiling: a slow/cold CLI start could still
@@ -2771,8 +2933,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
         return true
     }
 
-    private static func automationLaunchCommand(for agent: String) -> String {
-        KouenSettings.load().resolvedLaunchCommand(for: agent)
+    private static func automationLaunchCommand(for agent: String, automation: KouenAutomation) -> String {
+        KouenSettings.load().resolvedLaunchCommand(for: agent, model: automation.model, effort: automation.effort)
     }
 
     private static func automationSummary(_ automation: KouenAutomation) -> AutomationSummary {
@@ -2780,7 +2942,13 @@ public final class SurfaceRegistry: @unchecked Sendable {
             id: automation.id, repoPath: automation.repoPath, workspaceID: automation.workspaceID,
             agent: automation.agent, prompt: automation.prompt, intervalMinutes: automation.intervalMinutes,
             enabled: automation.enabled, lastRunAt: automation.lastRunAt, lastRunStatus: automation.lastRunStatus,
-            nextRunAt: automation.nextRunAt, createdAt: automation.createdAt, updatedAt: automation.updatedAt
+            nextRunAt: automation.nextRunAt, createdAt: automation.createdAt, updatedAt: automation.updatedAt,
+            workspaceMode: automation.workspaceMode, baseBranch: automation.baseBranch,
+            schedule: automation.effectiveSchedule,
+            precheckCommand: automation.precheckCommand,
+            precheckTimeoutSeconds: automation.precheckTimeoutSeconds,
+            model: automation.model,
+            effort: automation.effort
         )
     }
 

@@ -953,80 +953,51 @@ final class KouenSidebarPanelViewController: NSViewController {
         let alert = NSAlert()
         alert.messageText = "New Scheduled Job"
         alert.informativeText = "Run background agent tasks periodically or on demand."
-        alert.addButton(withTitle: "Create Job")
+        let createButton = alert.addButton(withTitle: "Create Job")
         alert.addButton(withTitle: "Cancel")
 
-        let container = NSStackView()
-        container.orientation = .vertical
-        container.alignment = .leading
-        container.spacing = 8
-        container.frame = NSRect(x: 0, y: 0, width: 280, height: 115)
-
-        let promptLabel = NSTextField(labelWithString: "Task / Prompt:")
-        promptLabel.font = .systemFont(ofSize: 11, weight: .medium)
-        let promptInput = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 22))
-        promptInput.placeholderString = "e.g. Run test suite & report failures"
-
-        let agentHStack = NSStackView()
-        agentHStack.orientation = .horizontal
-        agentHStack.spacing = 8
-        let agentLabel = NSTextField(labelWithString: "AI Agent:")
-        agentLabel.font = .systemFont(ofSize: 11, weight: .medium)
-        let agentPopup = NSPopUpButton()
-        agentPopup.addItems(withTitles: ["Claude (claude)", "Codex (codex)", "Gemini (gemini)", "Auto-Routed (auto)"])
-
-        let intervalHStack = NSStackView()
-        intervalHStack.orientation = .horizontal
-        intervalHStack.spacing = 8
-        let intervalLabel = NSTextField(labelWithString: "Schedule:")
-        intervalLabel.font = .systemFont(ofSize: 11, weight: .medium)
-        let intervalPopup = NSPopUpButton()
-        intervalPopup.addItems(withTitles: [
-            "Manual (On-demand only)",
-            "Every 15 minutes",
-            "Every 30 minutes",
-            "Every 1 hour",
-            "Every 2 hours",
-            "Every 24 hours"
-        ])
-
-        agentHStack.addArrangedSubview(agentLabel)
-        agentHStack.addArrangedSubview(agentPopup)
-        intervalHStack.addArrangedSubview(intervalLabel)
-        intervalHStack.addArrangedSubview(intervalPopup)
-
-        container.addArrangedSubview(promptLabel)
-        container.addArrangedSubview(promptInput)
-        container.addArrangedSubview(agentHStack)
-        container.addArrangedSubview(intervalHStack)
-
-        alert.accessoryView = container
-        alert.window.initialFirstResponder = promptInput
-
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let prompt = promptInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty else { return }
-
-        let agentKinds = ["claude", "codex", "gemini", "auto"]
-        let chosenAgent = agentKinds[max(0, min(agentPopup.indexOfSelectedItem, agentKinds.count - 1))]
-
-        let intervals = [0, 15, 30, 60, 120, 1440]
-        let chosenInterval = intervals[max(0, min(intervalPopup.indexOfSelectedItem, intervals.count - 1))]
-
         let coordinator = SessionCoordinator.shared
-        let cwd = coordinator.snapshot.activeWorkspace?.activeTab?.cwd ?? FileManager.default.currentDirectoryPath
-        let repo = WorktreeManager().repoRoot(for: cwd) ?? cwd
-        let wsID = coordinator.snapshot.activeWorkspaceID
+        let activeCwd = coordinator.snapshot.activeWorkspace?.activeTab?.cwd
+        let fallbackCwd = activeCwd ?? FileManager.default.currentDirectoryPath
+        let fallbackRepo = WorktreeManager().repoRoot(for: fallbackCwd) ?? fallbackCwd
 
-        Task { @MainActor in
-            await coordinator.requestDaemon(.automationCreate(
-                repoPath: repo,
-                workspaceID: wsID,
-                agent: chosenAgent,
-                prompt: prompt,
-                intervalMinutes: chosenInterval
-            ))
-            await self.jobsModel.load()
+        let accessory = AutomationFormAccessory(
+            createButton: createButton,
+            snapshot: coordinator.snapshot,
+            activeCwd: activeCwd,
+            fallbackRepoPath: fallbackRepo
+        )
+        alert.accessoryView = accessory
+        alert.window.initialFirstResponder = accessory.promptInput
+
+        while true {
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            if let errorMessage = accessory.validateForSubmit() {
+                let errAlert = NSAlert()
+                errAlert.alertStyle = .warning
+                errAlert.messageText = "Invalid Job Configuration"
+                errAlert.informativeText = errorMessage
+                errAlert.addButton(withTitle: "OK")
+                errAlert.runModal()
+                continue
+            }
+            guard let formResult = accessory.result else { return }
+
+            let wsID = formResult.workspaceID ?? coordinator.snapshot.activeWorkspaceID
+
+            Task { @MainActor in
+                await coordinator.requestDaemon(.automationCreate(
+                    repoPath: formResult.repoPath,
+                    workspaceID: wsID,
+                    agent: formResult.agent,
+                    prompt: formResult.prompt,
+                    intervalMinutes: formResult.intervalMinutes,
+                    schedule: formResult.schedule,
+                    options: formResult.options
+                ))
+                await self.jobsModel.load()
+            }
+            return
         }
     }
 

@@ -45,6 +45,8 @@ public struct FleetJobItem: Identifiable, Sendable, Equatable {
     public let isEnabled: Bool
     public let state: String
     public let intervalMinutes: Int?
+    public let scheduleLabel: String?
+    public let hasPrecheck: Bool
     public let lastRunStatus: String?
     public let lastRunAt: Date?
     public let nextRunAt: Date?
@@ -76,6 +78,7 @@ public struct FleetJobItem: Identifiable, Sendable, Equatable {
         case "done", "success", "ok": return "Done"
         case "failed", "error": return "Failed"
         case "cancelled": return "Cancelled"
+        case let s where s.hasPrefix("skipped"): return "Skipped"
         default: return state.capitalized
         }
     }
@@ -188,6 +191,8 @@ final class AutomationsFleetModel {
                     isEnabled: a.enabled,
                     state: a.lastRunStatus ?? "scheduled",
                     intervalMinutes: a.intervalMinutes,
+                    scheduleLabel: AutomationScheduleFormatter.label(a.schedule, intervalMinutes: a.intervalMinutes),
+                    hasPrecheck: !(a.precheckCommand ?? "").isEmpty,
                     lastRunStatus: a.lastRunStatus,
                     lastRunAt: a.lastRunAt,
                     nextRunAt: a.nextRunAt,
@@ -348,6 +353,8 @@ final class AutomationsFleetModel {
                 isEnabled: isLoaded,
                 state: isLoaded ? "scheduled" : "disabled",
                 intervalMinutes: nil,
+                scheduleLabel: nil,
+                hasPrecheck: false,
                 lastRunStatus: nil,
                 lastRunAt: lastRunAt,
                 nextRunAt: nil,

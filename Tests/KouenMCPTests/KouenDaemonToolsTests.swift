@@ -296,10 +296,50 @@ final class KouenDaemonToolsTests: XCTestCase {
     func testKouenAutomationCreateBlockedWhenGateClosed() async {
         let tools = KouenDaemonTools(controlEnabled: { false })
         let (result, error) = await tools.automationCreate(
-            repoPath: "/tmp", workspaceId: nil, agent: "claude", prompt: "hi", intervalMinutes: 0
+            repoPath: "/tmp", workspaceId: nil, agent: "claude", prompt: "hi", intervalMinutes: 0,
+            schedule: .daily(hour: 9, minute: 0),
+            options: AutomationOptions(precheckCommand: "true", precheckTimeoutSeconds: 30, model: "claude-opus-4-5", effort: "high")
         )
         XCTAssertNil(result)
         XCTAssertEqual(error, KouenDaemonTools.controlDisabledError)
+    }
+
+    func testKouenAutomationCreateSchemaIncludesScheduleAndOptionParams() throws {
+        let registry = ToolRegistry()
+        guard case let .object(listObj) = registry.listTools(),
+              case let .array(tools)? = listObj["tools"] else {
+            return XCTFail("Expected tools array")
+        }
+        let createTool = tools.first { tool in
+            if case let .object(obj) = tool, case let .string(name)? = obj["name"] {
+                return name == "kouenAutomationCreate"
+            }
+            return false
+        }
+        guard case let .object(createObj)? = createTool,
+              case let .object(schema)? = createObj["inputSchema"],
+              case let .object(props)? = schema["properties"] else {
+            return XCTFail("Expected kouenAutomationCreate inputSchema properties")
+        }
+        for key in ["scheduleKind", "hour", "minute", "weekday", "cron", "precheckCommand", "precheckTimeoutSeconds", "model", "effort", "workspaceMode", "baseBranch"] {
+            XCTAssertNotNil(props[key], "Missing param \(key) on kouenAutomationCreate")
+        }
+    }
+
+    func testKouenAutomationCreateRejectsUnknownWorkspaceMode() async {
+        let registry = ToolRegistry(policy: { ToolPolicy(allowControl: true, allowedTools: ["kouenAutomationCreate"]) })
+        let params: AnyCodable = .object([
+            "name": .string("kouenAutomationCreate"),
+            "arguments": .object([
+                "repoPath": .string("/tmp"),
+                "agent": .string("claude"),
+                "prompt": .string("hi"),
+                "workspaceMode": .string("invalid-mode"),
+            ]),
+        ])
+        let (result, error) = await registry.callTool(params: params)
+        XCTAssertNil(result)
+        XCTAssertEqual(error?.code, -32602)
     }
 
     func testKouenAutomationRunNowBlockedWhenGateClosed() async {

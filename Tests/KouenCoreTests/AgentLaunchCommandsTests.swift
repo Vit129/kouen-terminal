@@ -223,6 +223,45 @@ final class AgentLaunchCommandsTests: XCTestCase {
         XCTAssertEqual(AgentLaunchCommands.kind(from: "cursor"), .cursor)
     }
 
+    func testLaunchWithModelAndEffort() {
+        XCTAssertEqual(
+            AgentLaunchCommands.launch(kind: .claudeCode, mode: .local, model: "claude-opus-4-5", effort: "high"),
+            "claude --model claude-opus-4-5 --effort high"
+        )
+        let settings = KouenSettings()
+        XCTAssertEqual(
+            settings.resolvedLaunchCommand(for: "claude", model: "m", effort: "low"),
+            "claude --remote-control --remote-control-session-name-prefix kouen --model m --effort low\n"
+        )
+        XCTAssertEqual(
+            AgentLaunchCommands.launch(kind: .codex, mode: .local, model: "gpt-5.1", effort: "high"),
+            "codex -m gpt-5.1 -c model_reasoning_effort=high"
+        )
+        XCTAssertEqual(
+            AgentLaunchCommands.launch(kind: .gemini, mode: .local, model: "g", effort: "high"),
+            "gemini --model g"
+        )
+        XCTAssertEqual(
+            AgentLaunchCommands.launch(kind: .kiro, mode: .local, model: "k", effort: "high"),
+            "kiro"
+        )
+        XCTAssertEqual(
+            AgentLaunchCommands.launch(kind: .claudeCode, mode: .local, model: "", effort: ""),
+            "claude"
+        )
+    }
+
+    func testSupportsModelAndEffortQueries() {
+        for kind: AgentKind in [.claudeCode, .antigravity, .codex] {
+            XCTAssertTrue(AgentLaunchCommands.supportsModel(kind: kind))
+            XCTAssertTrue(AgentLaunchCommands.supportsEffort(kind: kind))
+        }
+        XCTAssertTrue(AgentLaunchCommands.supportsModel(kind: .gemini))
+        XCTAssertFalse(AgentLaunchCommands.supportsEffort(kind: .gemini))
+        XCTAssertFalse(AgentLaunchCommands.supportsModel(kind: .kiro))
+        XCTAssertFalse(AgentLaunchCommands.supportsEffort(kind: .kiro))
+    }
+
     private func withTemporaryKouenHome(_ body: (URL) throws -> Void) throws {
         let previousHome = getenv("KOUEN_HOME").map { String(cString: $0) }
         let root = URL(fileURLWithPath: "/tmp/kouen-agent-mode-\(UUID().uuidString.prefix(8))", isDirectory: true)

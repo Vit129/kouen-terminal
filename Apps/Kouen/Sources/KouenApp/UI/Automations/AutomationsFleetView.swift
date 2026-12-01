@@ -365,7 +365,7 @@ struct AutomationsFleetView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.mini)
-                .help("Run now — auto-opens the result when it's ready")
+                .help(item.hasPrecheck ? "Run now - skips the precheck, auto-opens the result when it's ready" : "Run now — auto-opens the result when it's ready")
 
                 // Toggle enable/disable
                 Toggle("", isOn: Binding(
@@ -446,6 +446,13 @@ struct AutomationsFleetView: View {
                     .font(.system(size: 8.5, weight: .medium))
             }
             .foregroundStyle(.secondary.opacity(0.7))
+        } else if st.hasPrefix("skipped") {
+            HStack(spacing: 3) {
+                Circle().fill(Color.secondary).frame(width: 5, height: 5)
+                Text("Skipped")
+                    .font(.system(size: 8.5, weight: .medium))
+            }
+            .foregroundStyle(.secondary)
         } else {
             HStack(spacing: 3) {
                 Circle().fill(Color.green).frame(width: 5, height: 5)
@@ -463,11 +470,11 @@ struct AutomationsFleetView: View {
                 .font(.system(size: 8))
                 .foregroundStyle(.secondary.opacity(0.5))
 
-            if let interval = item.intervalMinutes {
+            if let label = item.scheduleLabel ?? item.intervalMinutes.map({ $0 == 0 ? "Manual" : "\($0)m" }) {
                 HStack(spacing: 2) {
-                    Image(systemName: interval == 0 ? "hand.tap" : "clock")
+                    Image(systemName: label == "Manual" ? "hand.tap" : "clock")
                         .font(.system(size: 7.5))
-                    Text(interval == 0 ? "Manual" : "\(interval)m")
+                    Text(label)
                         .font(.system(size: 8.5, weight: .medium))
                 }
                 .foregroundStyle(.secondary)
