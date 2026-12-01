@@ -2778,9 +2778,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
         return PreparedWorktree(path: path, parentRepo: automation.repoPath, branch: branch)
     }
 
-    public func tickAutomations() {
+    public func tickAutomations(now: Date = Date()) {
         acquireRegistryLock()
-        let now = Date()
+        automationStore.skipMissed(asOf: now)
         let due = automationStore.dueAutomations(asOf: now)
         var offLock: [KouenAutomation] = []
         for automation in due {
@@ -2864,6 +2864,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
         if let branch = options?.baseBranch, !branch.isEmpty, !AutomationOptions.isValidBranchName(branch) {
             return "invalid baseBranch"
         }
+        if let g = options?.graceSeconds, !AutomationGrace.isValid(g) {
+            return "invalid graceSeconds"
+        }
         if resultingMode == "worktree" {
             // shortcut: .git existence check, not a git call, because handle() runs under the registry lock; the real git failure surfaces as "error: worktree create failed" at run time
             let gitMarker = (resultingRepoPath as NSString).appendingPathComponent(".git")
@@ -2945,7 +2948,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
             precheckCommand: automation.precheckCommand,
             precheckTimeoutSeconds: automation.precheckTimeoutSeconds,
             model: automation.model,
-            effort: automation.effort
+            effort: automation.effort,
+            graceSeconds: automation.graceSeconds
         )
     }
 

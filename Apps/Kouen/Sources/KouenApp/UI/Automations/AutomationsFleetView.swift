@@ -453,6 +453,13 @@ struct AutomationsFleetView: View {
                     .font(.system(size: 8.5, weight: .medium))
             }
             .foregroundStyle(.secondary)
+        } else if st.hasPrefix("missed") {
+            HStack(spacing: 3) {
+                Circle().fill(Color.secondary).frame(width: 5, height: 5)
+                Text("Missed")
+                    .font(.system(size: 8.5, weight: .medium))
+            }
+            .foregroundStyle(.secondary)
         } else {
             HStack(spacing: 3) {
                 Circle().fill(Color.green).frame(width: 5, height: 5)

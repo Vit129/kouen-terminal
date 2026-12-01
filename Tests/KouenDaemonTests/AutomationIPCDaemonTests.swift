@@ -243,4 +243,88 @@ final class AutomationIPCDaemonTests: XCTestCase {
         }
         return nil
     }
+
+    func testGraceWindowValidationAndDefaultAndTickSkip() throws {
+        let registry = SurfaceRegistry()
+
+        // 1. Explicit graceSeconds
+        guard case let .automationInfo(explicit?) = registry.handle(.automationCreate(
+            repoPath: root.path, workspaceID: nil, agent: "claude", prompt: "explicit", intervalMinutes: 60,
+            options: AutomationOptions(graceSeconds: 3600)
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+        XCTAssertEqual(explicit.graceSeconds, 3600)
+
+        // 2. Invalid graceSeconds
+        guard case .error = registry.handle(.automationCreate(
+            repoPath: root.path, workspaceID: nil, agent: "claude", prompt: "neg", intervalMinutes: 60,
+            options: AutomationOptions(graceSeconds: -5)
+        )) else {
+            return XCTFail("Expected .error for negative graceSeconds")
+        }
+        guard case .error = registry.handle(.automationCreate(
+            repoPath: root.path, workspaceID: nil, agent: "claude", prompt: "tooSmall", intervalMinutes: 60,
+            options: AutomationOptions(graceSeconds: 1)
+        )) else {
+            return XCTFail("Expected .error for graceSeconds == 1")
+        }
+
+        // 3. Default 12h when options omitted
+        guard case let .automationInfo(defaulted?) = registry.handle(.automationCreate(
+            repoPath: root.path, workspaceID: nil, agent: "claude", prompt: "defaulted", intervalMinutes: 60
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+        XCTAssertEqual(defaulted.graceSeconds, 43_200)
+        _ = registry.handle(.automationDelete(id: defaulted.id))
+
+        // 4. Missed via tick: slot is now (firstFire), tick at +7200 > 3600 => skipped, no session spawned
+        let beforeSurfaces: Int
+        if case let .surfaces(s) = registry.handle(.listSurfaces) {
+            beforeSurfaces = s.count
+        } else {
+            return XCTFail("Expected .surfaces")
+        }
+        registry.tickAutomations(now: Date().addingTimeInterval(7200))
+        if case let .automationInfo(afterMiss?) = registry.handle(.automationGet(id: explicit.id)) {
+            XCTAssertTrue(afterMiss.lastRunStatus?.hasPrefix("missed:") ?? false)
+        } else {
+            return XCTFail("Expected automationGet after miss")
+        }
+        if case let .surfaces(afterSurfaces) = registry.handle(.listSurfaces) {
+            XCTAssertEqual(afterSurfaces.count, beforeSurfaces, "Missed job must not spawn a session")
+        }
+
+        // 5. Run now on a job whose slot is 10 days old still fires ("ok")
+        guard case let .automationInfo(oldJob?) = registry.handle(.automationCreate(
+            repoPath: root.path, workspaceID: nil, agent: "claude", prompt: "old-run-now", intervalMinutes: 60,
+            options: AutomationOptions(graceSeconds: 3600)
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+        registry.tickAutomations(now: Date().addingTimeInterval(10 * 86_400))
+        guard case .ok = registry.handle(.automationRunNow(id: oldJob.id)) else {
+            return XCTFail("Expected .ok from automationRunNow")
+        }
+        if case let .automationInfo(ranNow?) = registry.handle(.automationGet(id: oldJob.id)) {
+            XCTAssertEqual(ranNow.lastRunStatus, "ok")
+        } else {
+            return XCTFail("Expected automationGet after runNow")
+        }
+
+        // 6. Fresh job within grace fires ("ok")
+        guard case let .automationInfo(fresh?) = registry.handle(.automationCreate(
+            repoPath: root.path, workspaceID: nil, agent: "claude", prompt: "fresh", intervalMinutes: 60,
+            options: AutomationOptions(graceSeconds: 3600)
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+        registry.tickAutomations(now: Date().addingTimeInterval(60))
+        if case let .automationInfo(ranFresh?) = registry.handle(.automationGet(id: fresh.id)) {
+            XCTAssertEqual(ranFresh.lastRunStatus, "ok")
+        } else {
+            return XCTFail("Expected automationGet after fresh tick")
+        }
+    }
 }

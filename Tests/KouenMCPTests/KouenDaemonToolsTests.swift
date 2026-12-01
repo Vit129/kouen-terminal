@@ -298,7 +298,7 @@ final class KouenDaemonToolsTests: XCTestCase {
         let (result, error) = await tools.automationCreate(
             repoPath: "/tmp", workspaceId: nil, agent: "claude", prompt: "hi", intervalMinutes: 0,
             schedule: .daily(hour: 9, minute: 0),
-            options: AutomationOptions(precheckCommand: "true", precheckTimeoutSeconds: 30, model: "claude-opus-4-5", effort: "high")
+            options: AutomationOptions(precheckCommand: "true", precheckTimeoutSeconds: 30, model: "claude-opus-4-5", effort: "high", graceSeconds: 3600)
         )
         XCTAssertNil(result)
         XCTAssertEqual(error, KouenDaemonTools.controlDisabledError)
@@ -321,7 +321,7 @@ final class KouenDaemonToolsTests: XCTestCase {
               case let .object(props)? = schema["properties"] else {
             return XCTFail("Expected kouenAutomationCreate inputSchema properties")
         }
-        for key in ["scheduleKind", "hour", "minute", "weekday", "cron", "precheckCommand", "precheckTimeoutSeconds", "model", "effort", "workspaceMode", "baseBranch"] {
+        for key in ["scheduleKind", "hour", "minute", "weekday", "cron", "precheckCommand", "precheckTimeoutSeconds", "model", "effort", "workspaceMode", "baseBranch", "graceSeconds"] {
             XCTAssertNotNil(props[key], "Missing param \(key) on kouenAutomationCreate")
         }
     }

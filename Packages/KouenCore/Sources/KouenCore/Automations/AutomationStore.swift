@@ -28,6 +28,7 @@ public struct KouenAutomation: Codable, Sendable, Equatable, Identifiable {
     public var effort: String?
     public var workspaceMode: String?
     public var baseBranch: String?
+    public var graceSeconds: Int?
 
     public var effectiveSchedule: AutomationSchedule {
         schedule ?? (intervalMinutes > 0 ? .interval(intervalMinutes) : .manual)
@@ -41,6 +42,10 @@ public struct KouenAutomation: Codable, Sendable, Equatable, Identifiable {
         workspaceMode == "worktree" ? "worktree" : "current"
     }
 
+    public var effectiveGraceSeconds: Int {
+        graceSeconds ?? 0
+    }
+
     public init(
         id: UUID = UUID(), repoPath: String, workspaceID: UUID? = nil, agent: String,
         prompt: String, intervalMinutes: Int, enabled: Bool = true,
@@ -52,7 +57,8 @@ public struct KouenAutomation: Codable, Sendable, Equatable, Identifiable {
         model: String? = nil,
         effort: String? = nil,
         workspaceMode: String? = nil,
-        baseBranch: String? = nil
+        baseBranch: String? = nil,
+        graceSeconds: Int? = nil
     ) {
         self.id = id
         self.repoPath = repoPath
@@ -73,6 +79,7 @@ public struct KouenAutomation: Codable, Sendable, Equatable, Identifiable {
         self.effort = effort
         self.workspaceMode = workspaceMode
         self.baseBranch = baseBranch
+        self.graceSeconds = graceSeconds
     }
 }
 
@@ -95,6 +102,32 @@ public final class AutomationStore: @unchecked Sendable {
     public func get(id: UUID) -> KouenAutomation? {
         lock.lock(); defer { lock.unlock() }
         return automations.first { $0.id == id }
+    }
+
+    /// Skips enabled auto-firing jobs whose scheduled slot is older than their grace window.
+    /// Records "missed: <time>" and advances nextRunAt; never touches lastRunAt.
+    @discardableResult
+    public func skipMissed(asOf now: Date, timeZone: TimeZone = .current) -> [KouenAutomation] {
+        lock.lock()
+        var skipped: [KouenAutomation] = []
+        for index in automations.indices {
+            let item = automations[index]
+            guard item.enabled,
+                  item.autoFires,
+                  let scheduled = item.nextRunAt,
+                  AutomationGrace.isMissed(nextRunAt: scheduled, graceSeconds: item.graceSeconds, now: now)
+            else { continue }
+            automations[index].lastRunStatus = AutomationGrace.missedStatus(scheduled: scheduled, timeZone: timeZone)
+            automations[index].updatedAt = now
+            automations[index].nextRunAt = Self.nextRunAt(for: item.effectiveSchedule, from: now, firstFire: false)
+            skipped.append(automations[index])
+        }
+        let toSave = skipped.isEmpty ? nil : automations
+        lock.unlock()
+        if let toSave {
+            save(toSave)
+        }
+        return skipped
     }
 
     /// Enabled automations whose `nextRunAt` has passed. Manual automations
@@ -124,7 +157,8 @@ public final class AutomationStore: @unchecked Sendable {
             model: Self.nonEmpty(options.model),
             effort: Self.nonEmpty(options.effort),
             workspaceMode: Self.nonEmpty(options.workspaceMode),
-            baseBranch: Self.nonEmpty(options.baseBranch)
+            baseBranch: Self.nonEmpty(options.baseBranch),
+            graceSeconds: options.graceSeconds ?? AutomationGrace.defaultSeconds
         )
         automation.nextRunAt = Self.nextRunAt(for: effective, from: now, firstFire: true)
         automations.append(automation)
@@ -176,6 +210,9 @@ public final class AutomationStore: @unchecked Sendable {
             }
             if let baseBranch = options.baseBranch {
                 automations[index].baseBranch = Self.nonEmpty(baseBranch)
+            }
+            if let g = options.graceSeconds {
+                automations[index].graceSeconds = g
             }
         }
         automations[index].updatedAt = now

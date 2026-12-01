@@ -134,6 +134,7 @@ public struct AutomationOptions: Codable, Sendable, Equatable {
     public var effort: String?
     public var workspaceMode: String?
     public var baseBranch: String?
+    public var graceSeconds: Int?
 
     public init(
         precheckCommand: String? = nil,
@@ -141,7 +142,8 @@ public struct AutomationOptions: Codable, Sendable, Equatable {
         model: String? = nil,
         effort: String? = nil,
         workspaceMode: String? = nil,
-        baseBranch: String? = nil
+        baseBranch: String? = nil,
+        graceSeconds: Int? = nil
     ) {
         self.precheckCommand = precheckCommand
         self.precheckTimeoutSeconds = precheckTimeoutSeconds
@@ -149,6 +151,7 @@ public struct AutomationOptions: Codable, Sendable, Equatable {
         self.effort = effort
         self.workspaceMode = workspaceMode
         self.baseBranch = baseBranch
+        self.graceSeconds = graceSeconds
     }
 
     public static let allowedEfforts = ["low", "medium", "high", "xhigh", "max"]
