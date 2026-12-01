@@ -29,7 +29,8 @@ final class SessionLifecycleService {
         worktreePath: String? = nil,
         parentRepoPath: String? = nil,
         taskName: String? = nil,
-        initialCommand: String? = nil
+        initialCommand: String? = nil,
+        followUpText: String? = nil
     ) {
         let resolvedCWD = cwd ?? coord.activeTabCWD ?? coord.settings.defaultCWD
         let targetRoot = KouenDesign.projectGroupRootPath(for: resolvedCWD)
@@ -76,6 +77,11 @@ final class SessionLifecycleService {
                    let surfaceID = tab.rootPane.allSurfaceIDs().first {
                     try? await Task.sleep(for: .milliseconds(500))
                     await coord.requestDaemon(.sendData(surfaceID: surfaceID.uuidString, data: Data((initialCommand + "\r").utf8), origin: .automation))
+                    if let followUpText, !followUpText.isEmpty {
+                        // ponytail: fixed 3s delay, same CLI cold-start heuristic as SurfaceRegistry.fireAutomationLocked; upgrade to a readiness probe if prompts get lost
+                        try? await Task.sleep(for: .seconds(3))
+                        await coord.requestDaemon(.sendData(surfaceID: surfaceID.uuidString, data: Data((followUpText + "\r").utf8), origin: .human))
+                    }
                 }
             } else if let config = ProjectConfig.load(from: parentRepoPath ?? resolvedCWD), let setup = config.setupScript, !setup.isEmpty {
                 if let tab = coord.snapshot.activeWorkspace?.sessions.first(where: { $0.id == sessionID })?.tabs.first,
@@ -85,6 +91,61 @@ final class SessionLifecycleService {
                     await coord.requestDaemon(.sendData(surfaceID: surfaceID.uuidString, data: Data((setup + "\r").utf8), origin: .automation))
                 }
             }
+        }
+    }
+
+    func launchAgentTab(plan: NewTabAgentPickerLogic.Plan, workspaceID: WorkspaceID) {
+        guard let kind = plan.kind else {
+            addSession(to: workspaceID)
+            return
+        }
+
+        if let wt = plan.worktree {
+            Task {
+                guard case let .worktreePath(path?)? = await coord.requestDaemon(.worktreeCreate(
+                    repoPath: wt.repoPath,
+                    sessionID: wt.sessionFolder,
+                    branch: wt.branch,
+                    baseRef: wt.baseRef
+                )) else {
+                    let errorAlert = NSAlert()
+                    errorAlert.messageText = "Couldn't Create Agent Worktree"
+                    errorAlert.informativeText = "Failed to create worktree for branch \"\(wt.branch)\" — it may already exist."
+                    errorAlert.alertStyle = .warning
+                    errorAlert.runModal()
+                    return
+                }
+                let command: String?
+                if kind == .cursor {
+                    command = AgentLaunchCommands.launch(
+                        kind: .cursor,
+                        mode: coord.settings.sessionMode(for: .cursor),
+                        cwd: path,
+                        model: nil,
+                        effort: nil
+                    )
+                } else {
+                    command = plan.command
+                }
+                addSession(
+                    to: workspaceID,
+                    cwd: path,
+                    name: plan.tabName,
+                    worktreePath: path,
+                    parentRepoPath: wt.repoPath,
+                    taskName: wt.branch,
+                    initialCommand: command,
+                    followUpText: plan.followUpText
+                )
+            }
+        } else {
+            addSession(
+                to: workspaceID,
+                cwd: plan.cwd,
+                name: plan.tabName,
+                initialCommand: plan.command,
+                followUpText: plan.followUpText
+            )
         }
     }
 
