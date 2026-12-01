@@ -1,0 +1,23 @@
+Apps/Kouen/Sources/KouenApp/UI/Chrome/MainMenuBuilder.swift
+  s_581db59343cee9::t_bc9acbb58f74bf 76-77,442-445
+Apps/Kouen/Sources/KouenApp/UI/Terminal/TerminalTabBarView.swift
+  s_581db59343cee9::t_92d977cf7d2473 5-8,285-287
+Packages/KouenCore/Sources/KouenCore/ReleaseNotes/BannerShortcutRegistry.swift
+  s_581db59343cee9::t_fe725bd8435be2 96-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7d4b875f62c5f02b5b87a1b580af006affd7252b",
+  "prompts": {},
+  "sessions": {
+    "s_581db59343cee9": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "56abce47-b590-4f87-9ffb-b078390f45eb",
+        "model": "claude-haiku-5.5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
