@@ -1,0 +1,25 @@
+Apps/Kouen/Sources/KouenApp/UI/Notch/NotchPanelController.swift
+  s_76298e3caa9768::t_6d2c0155aac4a6 83,98,108
+  s_76298e3caa9768::t_015e576b02762e 61
+  s_76298e3caa9768::t_3880c70f5d36f4 37
+Tests/KouenCoreTests/KouenSettingsTests.swift
+  s_76298e3caa9768::t_713de02bd6b3bf 322-324
+Packages/KouenSettings/Sources/KouenSettings/NotchVisibilityMode.swift
+  s_76298e3caa9768::t_e50eee7a6a83b2 5,12,14-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "41355f3078e965bcf42be2c7f0192b25a9b04ce5",
+  "prompts": {},
+  "sessions": {
+    "s_76298e3caa9768": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5f461495-a3ce-4c51-99c8-12ec1d8f236f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
