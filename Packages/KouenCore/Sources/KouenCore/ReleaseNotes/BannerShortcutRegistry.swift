@@ -93,6 +93,10 @@ public enum BannerShortcutRegistry {
         id: "newSession", title: "New Session",
         modifiers: .command, keyChar: "t")
 
+    public static let newAgentSession = Keybinding(
+        id: "newAgentSession", title: "New Agent Session...",
+        modifiers: [.command, .option], keyChar: "t", showInBanner: false)
+
     public static let closePane = Keybinding(
         id: "closePane", title: "Close Pane",
         modifiers: .command, keyChar: "w")

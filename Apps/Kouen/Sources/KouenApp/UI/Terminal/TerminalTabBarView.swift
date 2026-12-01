@@ -2,6 +2,10 @@ import AppKit
 import SwiftUI
 import KouenCore
 
+extension Notification.Name {
+    static let openNewTabAgentPicker = Notification.Name("kouen.openNewTabAgentPicker")
+}
+
 // SwiftUI 5.1+ also exports `Tab` (TabView content). Disambiguate.
 typealias Tab = KouenIPC.Tab
 
@@ -277,6 +281,9 @@ private struct TerminalTabBarBody: View {
                                 model.showAgentPicker = false
                             }
                         )
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: .openNewTabAgentPicker)) { _ in
+                        openAgentPicker()
                     }
                 }
 
