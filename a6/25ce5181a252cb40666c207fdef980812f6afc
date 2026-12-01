@@ -1,0 +1,29 @@
+Apps/Kouen/Sources/KouenApp/UI/Automations/AutomationsFleetModel.swift
+  s_76298e3caa9768::t_a3453cd6ff144f 79
+Apps/Kouen/Sources/KouenApp/UI/Automations/AutomationsFleetView.swift
+  s_76298e3caa9768::t_d19c000370b70d 449-455
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  s_76298e3caa9768::t_24898573184f9b 46,1272-1275,1278-1280,1283-1286,1288-1290,2728-2730,2732-2737,2740-2785,2823,2840-2841,2850-2855
+Packages/KouenIPC/Sources/KouenIPC/AutomationSummary.swift
+  s_76298e3caa9768::t_47416bf2b4eeb2 20-24,30-35,51-55
+Packages/KouenIPC/Sources/KouenIPC/IPCMessage.swift
+  s_76298e3caa9768::t_56242d95e4f995 339-341,346-347
+Tests/KouenDaemonTests/AutomationIPCDaemonTests.swift
+  s_76298e3caa9768::t_53abaaf8e446c7 115-245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a625ce5181a252cb40666c207fdef980812f6afc",
+  "prompts": {},
+  "sessions": {
+    "s_76298e3caa9768": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5f461495-a3ce-4c51-99c8-12ec1d8f236f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
