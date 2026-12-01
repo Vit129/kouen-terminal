@@ -91,7 +91,10 @@ public enum URLDetection {
     /// - Ends with a recognized file extension (e.g. `README.md`, `diagram.mermaid`, `spec.markdown:14:2`)
     public static func isLikelyFilePath(_ token: String) -> Bool {
         if token.contains("://") { return false }
-        if token.contains("/") || token.hasPrefix("~") { return true }
+        if token.hasPrefix("~") || token.hasPrefix("/") || token.hasPrefix("./") || token.hasPrefix("../") { return true }
+        // Thai is written without spaces, so a "/" in a sentence ("แถว/คอลัมน์") turns the whole
+        // sentence into one token; a relative path in Thai still matches via the prefixes above.
+        if token.contains("/") { return !token.unicodeScalars.contains { (0x0E00 ... 0x0E7F).contains($0.value) } }
 
         // Strip line:col suffix if present (e.g. "README.md:14:2" or "notes.txt:5")
         let clean = token.replacingOccurrences(of: #":\d+(?::\d+)?$"#, with: "", options: .regularExpression)

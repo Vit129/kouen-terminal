@@ -384,6 +384,17 @@ final class EngineConformanceTests: XCTestCase {
         XCTAssertEqual(matches[1].url, "spec.markdown")
     }
 
+    /// Thai prose has no spaces between words, so a "/" inside a sentence made the whole sentence
+    /// one "path" token and drew a link underline under plain text.
+    func testThaiProseWithSlashIsNotAFilePath() {
+        let prose = "ตำแหน่งเส้นใต้ลิงก์น่าจะถูกจำไว้เป็นเลขแถว/คอลัมน์บนหน้าจอ"
+        XCTAssertTrue(URLDetection.allFileMatches(in: prose).isEmpty)
+        // Real paths still match, including ones with Thai folder names.
+        XCTAssertEqual(URLDetection.allFileMatches(in: "ดูไฟล์ src/main.swift ก่อน").map(\.url), ["src/main.swift"])
+        XCTAssertEqual(URLDetection.allFileMatches(in: "~/เอกสาร/งาน").map(\.url), ["~/เอกสาร/งาน"])
+        XCTAssertEqual(URLDetection.allFileMatches(in: "./รูป/a.png").map(\.url), ["./รูป/a.png"])
+    }
+
     func testDetectLocalhostBarePortPrependsHTTPScheme() {
         let line = "Local:   http://localhost:3000"
         let col = line.distance(from: line.startIndex, to: line.range(of: "localhost")!.lowerBound)
