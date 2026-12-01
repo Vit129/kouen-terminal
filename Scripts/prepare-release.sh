@@ -227,6 +227,14 @@ if [[ "$cl_version" != "$version" ]]; then
     # A commit that does not exist yet has no hash, so drop its empty link.
     git-cliff "${cliff_args[@]}" 2>/dev/null \
       | sed -E -e '/./,$!d' -e 's/ \(\[``\]\([^)]*\)\)$//' > "$tmp_block" || true
+    # Uncommitted work is filed by git-cliff under [Unreleased], leaving the version heading empty.
+    # Move the entries under the version heading so `make release-notes` finds the bullets.
+    if grep -q '^## \[Unreleased\]' "$tmp_block"; then
+      awk -v v="$version" -v d="$(date +%Y-%m-%d)" '
+        /^## \[Unreleased\]/ { print "## [" v "] - " d; next }
+        index($0, "## [" v "]") == 1 { next }
+        { print }' "$tmp_block" > "$tmp_block.fixed" && mv "$tmp_block.fixed" "$tmp_block"
+    fi
     if ! grep -q '^- ' "$tmp_block"; then
       rm -f "$tmp_block"
       echo "error: no feat/fix/refactor/perf/docs commits since the last tag, so v$version has no release notes." >&2
