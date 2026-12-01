@@ -3,7 +3,7 @@ import KouenCore
 import Observation
 @testable import KouenApp
 
-/// P46 Pillar 6 gap 6: `FleetView` is the one screen that lists every live session across
+/// P46 Pillar 6 gap 6: the sidebar Fleet list is the one place that lists every live session across
 /// every workspace instead of clicking through tabs one at a time — these test the pure
 /// flatten/sort/filter logic behind it (`FleetViewModel.refresh`/`.filteredItems`), no UI.
 /// `withObservationTracking`'s `onChange` closure is `@Sendable`, so a plain captured `var`

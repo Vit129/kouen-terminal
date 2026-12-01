@@ -9,7 +9,7 @@ A session-scoped checklist item, persisted per-session, MCP-addressable (create/
 _Avoid_: Superset Task, Todo
 
 **Task Dashboard**:
-UI view aggregating Tasks across all sessions into one place for the human user. Retired from default UI in P44; superseded by inline Task status in session tabs and GitPanelView.
+Removed from the codebase (view deleted). It was a UI view aggregating Tasks across all sessions; retired in P44 and superseded by inline Task status in session tabs and GitPanelView.
 _Avoid_: Fleet dashboard
 
 **Orchestrator**:

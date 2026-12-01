@@ -375,7 +375,6 @@ final class SidebarFooterModel {
 
 struct SidebarFooterView: View {
     let model: SidebarFooterModel
-    let onTasks: () -> Void
     let onAddAPIKey: () -> Void
     let onNewSession: () -> Void
     let onPalette: () -> Void
@@ -385,16 +384,9 @@ struct SidebarFooterView: View {
         let c = KouenDesign.chrome
         let epoch = model.chromeEpoch
         HStack(spacing: 2) {
-            // P44b: Task Dashboard board UI retired in favor of inline status indicators
-            // (tab bar / sidebar / git panel). Keep code for potential future reuse.
-            #if false
-            FooterIconButton(symbol: "checklist", tooltip: "Tasks", chromeEpoch: epoch, action: onTasks)
-            #endif
             // Settings (gearshape) and Agent Fleet/Agents (square.grid.3x3, sparkles) footer
             // buttons removed 2026-09-17 (P45 chrome cleanup) — Settings stays reachable via
-            // ⌘, from the menu bar. Agent Fleet's `showSwarmFleet()` and Agents' `showAgentsInbox()`
-            // implementations are untouched, just no longer wired to a footer button here;
-            // `showSwarmFleet()` currently has no other entry point in the app.
+            // ⌘, from the menu bar.
             FooterIconButton(symbol: "key", tooltip: "Add API Key", chromeEpoch: epoch, action: onAddAPIKey)
             Spacer()
             FooterIconButton(symbol: "command", tooltip: "Command palette (⌘K)", chromeEpoch: epoch, action: onPalette)

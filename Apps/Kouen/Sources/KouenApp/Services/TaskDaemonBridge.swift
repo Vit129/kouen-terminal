@@ -1,7 +1,7 @@
 import Foundation
 import KouenCore
 
-/// Thin async wrapper over the Task IPC cases (P40 F1), for `TaskDashboardView`.
+/// Thin async wrapper over the Task IPC cases (P40 F1), for the tab bar and `GitPanelView`.
 /// `DaemonClient.request()` is synchronous under the hood despite its `async` callers —
 /// every call here goes through `Task.detached(priority: .utility)` so it never blocks
 /// the calling actor (RL-052, same fix `GitPanelView.runGitWithStatus` applies).

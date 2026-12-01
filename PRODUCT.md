@@ -47,7 +47,7 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - IDE features: Run button, debug console, breakpoints, Problems panel
 
 ## Success Metrics
-- Multi-session agent workflows (task dashboard, MCP browser control) stay stable and usable as a daily driver
+- Multi-session agent workflows (MCP browser control, inline task status) stay stable and usable as a daily driver
 
 ---
 Sourced from README.md and Package.swift as of 2026-07-18; extended 2026-09-21 with the P46 agent safety net and 2026-09-30 with P44–P50 (orchestrator/swarm, automations, worktree-first sessions, cross-agent history/handoff, launch modes) — see `ARCHITECTURE.md` § Architecture Decisions for the reasoning behind each. Synced with code through v4.20.11 on 2026-10-07 (Happy mode, dual remote access, agent browser auto-close, removals).
