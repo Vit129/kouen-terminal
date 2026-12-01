@@ -143,7 +143,27 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
     func testAgentChoicesFiltersOutAuto() {
         let choices = NewTabAgentPickerLogic.agentChoices()
         XCTAssertFalse(choices.contains(where: { $0.id == "auto" }))
-        XCTAssertFalse(choices.isEmpty)
+        XCTAssertEqual(choices.compactMap(\.kind), [.claudeCode, .antigravity])
+    }
+
+    func testPickerModelsComeFromRealSources() {
+        let catalog = AgyModelCatalog.parse("gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\n")
+        XCTAssertEqual(NewTabAgentPickerLogic.models(for: .antigravity, agyCatalog: catalog), ["gemini-4-neon"])
+        XCTAssertEqual(NewTabAgentPickerLogic.models(for: .antigravity, agyCatalog: nil), [])
+        let claude = NewTabAgentPickerLogic.models(for: .claudeCode, agyCatalog: nil)
+        XCTAssertTrue(claude.allSatisfy { $0.hasPrefix("claude-") })
+        XCTAssertEqual(claude.map { NewTabAgentPickerLogic.modelLabel($0, agyCatalog: nil) },
+                       ["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"])
+        XCTAssertEqual(NewTabAgentPickerLogic.modelLabel("gemini-4-neon", agyCatalog: catalog), "Gemini 4 Neon")
+        XCTAssertTrue(claude.contains("claude-opus-5-5"))
+    }
+
+    func testDefaultsLoadFallsBackToFirstAgent() {
+        let suiteName = "NewTabAgentPickerDefaultsTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let agents = NewTabAgentPickerLogic.agentChoices()
+        XCTAssertEqual(NewTabAgentPickerDefaults.load(agents: agents, defaults: defaults).agent, agents.first)
     }
 
     func testWorktreeNamesValidForAllAgentKinds() {
@@ -191,5 +211,27 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
         XCTAssertEqual(loaded.effort, "high")
         XCTAssertEqual(loaded.prompt, "")
         XCTAssertTrue(loaded.useWorktree)
+    }
+
+    func testOtherProjectLaunchesInThatProject() {
+        let claude = choice(for: .claudeCode)
+        var s = NewTabAgentPickerLogic.Selection(agent: claude, projectPath: "")
+        XCTAssertEqual(NewTabAgentPickerLogic.location(of: s), .otherProject)
+        XCTAssertEqual(NewTabAgentPickerLogic.validate(s, repoRoot: "/cur"), "Pick a project")
+
+        s.projectPath = "/other"
+        XCTAssertNil(NewTabAgentPickerLogic.validate(s, repoRoot: nil))
+        let plan = NewTabAgentPickerLogic.makePlan(s, cwd: "/cur/sub", repoRoot: "/cur", settings: KouenSettings())
+        XCTAssertEqual(plan.cwd, "/other")
+        XCTAssertNil(plan.worktree)
+
+        s.useWorktree = true
+        let wtPlan = NewTabAgentPickerLogic.makePlan(s, cwd: "/cur/sub", repoRoot: "/cur", settings: KouenSettings())
+        XCTAssertEqual(wtPlan.worktree?.repoPath, "/other")
+    }
+
+    func testLocationForCurrentRepo() {
+        XCTAssertEqual(NewTabAgentPickerLogic.location(of: .init()), .thisWorktree)
+        XCTAssertEqual(NewTabAgentPickerLogic.location(of: .init(useWorktree: true)), .newWorktree)
     }
 }

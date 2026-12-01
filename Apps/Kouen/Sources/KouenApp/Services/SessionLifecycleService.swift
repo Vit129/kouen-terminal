@@ -76,7 +76,10 @@ final class SessionLifecycleService {
                 if let tab = coord.snapshot.activeWorkspace?.sessions.first(where: { $0.id == sessionID })?.tabs.first,
                    let surfaceID = tab.rootPane.allSurfaceIDs().first {
                     try? await Task.sleep(for: .milliseconds(500))
-                    await coord.requestDaemon(.sendData(surfaceID: surfaceID.uuidString, data: Data((initialCommand + "\r").utf8), origin: .automation))
+                    // `.human`: the user clicked Launch (or Resume) for exactly this command. As
+                    // `.automation` the daemon's protected-branch / dirty-tree guard refused it on an
+                    // unisolated tab, so the tab opened as a plain shell with no error.
+                    await coord.requestDaemon(.sendData(surfaceID: surfaceID.uuidString, data: Data((initialCommand + "\r").utf8), origin: .human))
                     if let followUpText, !followUpText.isEmpty {
                         // ponytail: fixed 3s delay, same CLI cold-start heuristic as SurfaceRegistry.fireAutomationLocked; upgrade to a readiness probe if prompts get lost
                         try? await Task.sleep(for: .seconds(3))

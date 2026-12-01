@@ -54,7 +54,7 @@ public final class DaemonSessionService: @unchecked Sendable {
 
     @discardableResult
     public func request(_ ipcRequest: IPCRequest) throws -> IPCResponse {
-        try request(ipcRequest, timeout: 2)
+        try request(ipcRequest, timeout: Self.defaultTimeout(for: ipcRequest))
     }
 
     /// Timeout-tunable variant. Quit-time reaping (`closeEphemeralSessions`) wants a longer window
@@ -129,11 +129,21 @@ public final class DaemonSessionService: @unchecked Sendable {
         return false
     }
 
+    /// Most requests answer in milliseconds; worktree ops run `git worktree add/remove` (a full
+    /// checkout) in the daemon and took longer than 2 s on a real repo, so the app reported a
+    /// failure while the worktree was in fact created.
+    public static func defaultTimeout(for request: IPCRequest) -> TimeInterval {
+        switch request {
+        case .worktreeCreate, .worktreeRemove, .worktreeList: return 60
+        default: return 2
+        }
+    }
+
     // MARK: - Async Methods
 
     @discardableResult
     public func request(_ ipcRequest: IPCRequest) async throws -> IPCResponse {
-        try await request(ipcRequest, timeout: 2)
+        try await request(ipcRequest, timeout: Self.defaultTimeout(for: ipcRequest))
     }
 
     @discardableResult

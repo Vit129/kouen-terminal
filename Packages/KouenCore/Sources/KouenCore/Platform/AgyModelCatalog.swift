@@ -1,5 +1,4 @@
 import Foundation
-import KouenCore
 
 /// agy's `/model` choices, read from `agy models` instead of a hand-copied list so a model agy adds
 /// shows up on the phone without a Kouen release. Cached for a while: the call hits the network.
@@ -8,6 +7,7 @@ public enum AgyModelCatalog {
         /// (base name for `/model`, display label), in `agy models` order.
         public var models: [[String]]
         public var efforts: [String]
+        public init(models: [[String]], efforts: [String]) { self.models = models; self.efforts = efforts }
     }
 
     private static let effortOrder = ["low", "medium", "high", "xhigh", "max"]
@@ -35,16 +35,27 @@ public enum AgyModelCatalog {
 
     /// The cached catalog, refreshed by running `agy models` when stale. Blocks (call off the
     /// main thread); nil when agy isn't installed or prints nothing usable.
-    public static func current() -> Catalog? {
+    public static func current(resolveExecutable: (String) -> String? = defaultResolve) -> Catalog? {
         lock.lock(); defer { lock.unlock() }
         if let cached, Date().timeIntervalSince(cached.at) < ttl { return cached.catalog }
-        guard let bin = AgentRemoteControlDaemonService.resolveExecutable(named: "agy") else { return cached?.catalog }
+        guard let bin = resolveExecutable("agy") else { return cached?.catalog }
         guard let catalog = load(executable: bin) else { return cached?.catalog }
         cached = (catalog, Date())
         return catalog
     }
 
-    static func load(executable: String) -> Catalog? {
+    /// GUI apps get a minimal PATH, so check the usual install prefixes before `which`.
+    public static func defaultResolve(_ name: String) -> String? {
+        let home = NSHomeDirectory()
+        let candidates = ["/.local/bin/", "/.volta/bin/"].map { home + $0 + name }
+            + ["/opt/homebrew/bin/", "/usr/local/bin/", "/usr/bin/"].map { $0 + name }
+        if let found = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) { return found }
+        let result = ProcessRunner.run(executable: "/usr/bin/which", arguments: [name], timeout: 5)
+        let path = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        return result.isSuccess && FileManager.default.isExecutableFile(atPath: path) ? path : nil
+    }
+
+    public static func load(executable: String) -> Catalog? {
         let result = ProcessRunner.run(executable: executable, arguments: ["models"], timeout: 15)
         guard !result.isTimedOut, result.exitCode != -1 else { return nil }
         let catalog = parse(result.stdout)
