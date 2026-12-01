@@ -150,7 +150,11 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
         let catalog = AgyModelCatalog.parse("gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\n")
         XCTAssertEqual(NewTabAgentPickerLogic.models(for: .antigravity, agyCatalog: catalog), ["gemini-4-neon"])
         XCTAssertEqual(NewTabAgentPickerLogic.models(for: .antigravity, agyCatalog: nil), [])
-        XCTAssertEqual(NewTabAgentPickerLogic.models(for: .claudeCode, agyCatalog: nil), ["fable", "opus", "sonnet", "haiku"])
+        let claude = NewTabAgentPickerLogic.models(for: .claudeCode, agyCatalog: nil)
+        XCTAssertEqual(Array(claude.prefix(4)), ["fable", "opus", "sonnet", "haiku"])
+        XCTAssertTrue(claude.contains("claude-opus-5-5"))
+        let withLive = AgyModelCatalog.parse("claude-opus-6-0-high\tClaude Opus 6.0 (High)\n")
+        XCTAssertTrue(NewTabAgentPickerLogic.models(for: .claudeCode, agyCatalog: withLive).contains("claude-opus-6-0"))
     }
 
     func testDefaultsLoadFallsBackToFirstAgent() {

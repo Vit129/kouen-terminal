@@ -82,10 +82,16 @@ public enum NewTabAgentPickerLogic {
     /// Claude Code has no `models` command; its aliases always resolve to the latest model.
     static let claudeModelAliases = ["fable", "opus", "sonnet", "haiku"]
 
+    /// Full Claude ids known to this release; the Claude ids `agy models` reports are added live.
+    static let claudeModelIDs = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+
     /// Model ids for the picker menu: `agy models` for agy, Claude's aliases for Claude.
     public static func models(for kind: AgentKind, agyCatalog: AgyModelCatalog.Catalog?) -> [String] {
         switch kind {
-        case .claudeCode: return claudeModelAliases
+        case .claudeCode:
+            let live = agyCatalog?.models.compactMap(\.first).filter { $0.hasPrefix("claude-") } ?? []
+            var seen = Set<String>()
+            return (claudeModelAliases + claudeModelIDs + live).filter { seen.insert($0).inserted }
         case .antigravity: return agyCatalog?.models.compactMap(\.first) ?? []
         default: return AutomationFormChoices.models(for: kind)
         }

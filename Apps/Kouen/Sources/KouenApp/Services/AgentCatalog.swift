@@ -63,11 +63,12 @@ public enum AgentCatalog {
             id: .claudeCode,
             binary: "claude",
             models: [
-                "claude-opus-4-8",
-                "claude-sonnet-4-6",
-                "claude-haiku-4-5-20251001",
+                "claude-fable-5-2",
+                "claude-opus-5-5",
+                "claude-sonnet-5-5",
+                "claude-haiku-5-5",
             ],
-            effortLevels: ["low", "medium", "high"], // UI-only; no CLI flag — use /effort in-session
+            effortLevels: ["low", "medium", "high", "xhigh", "max"], // `claude --effort`
             modelFlag: "--model",
             effortFlag: nil,
             defaultEffort: "medium",
