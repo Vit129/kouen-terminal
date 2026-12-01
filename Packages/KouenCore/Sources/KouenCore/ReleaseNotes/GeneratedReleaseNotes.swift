@@ -1,12 +1,12 @@
-// Generated from the CHANGELOG.md [4.25.0] block by Scripts/generate-release-notes.swift.
+// Generated from the CHANGELOG.md [4.25.1] block by Scripts/generate-release-notes.swift.
 // DO NOT EDIT BY HAND — regenerate in release prep after updating CHANGELOG.md:
 //   swift Scripts/generate-release-notes.swift
 // Drift guards: ReleaseNotesGuardTests (version + changelog digest), package-app.sh.
 
 extension ReleaseNotes {
     public static let current = ReleaseNotes(
-        version: "4.25.0",
-        changelogDigest: "a0fb6b7469490e31",
+        version: "4.25.1",
+        changelogDigest: "44d609d0fec262cd",
         sections: [
             Section(title: "Added", items: [
                 "Link video, audio and OpenDocument files and preview them in Quick Look (254c0cf)",
@@ -34,6 +34,7 @@ extension ReleaseNotes {
                 "Agent picker popover view (fb21b5d)",
                 "Chevron and option-click open the agent picker from the tab bar (54e268a)",
                 "New Agent Session menu item with Cmd+Option+T (4b8c0c7)",
+                "Auto-update git-clone installs via install-graceful (#183) (cbc1118)",
             ]),
             Section(title: "Changed", items: [
                 "Remove experience Mode picker, prefix is an on/off toggle (1d9bab2)",
@@ -48,6 +49,7 @@ extension ReleaseNotes {
                 "Stop underlining Thai prose with a slash and stale link dots while scrolling (993019d)",
                 "Only link a relative slash path when its file has a known extension (bb859cf)",
                 "Kouen-cli copy-mode now reaches the app (1aa3089)",
+                "Agent picker launches the agent, live model lists, worktree timeout (#182) (19524b9)",
             ]),
         ]
     )
