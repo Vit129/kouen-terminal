@@ -63,9 +63,9 @@ struct NewTabAgentPickerView: View {
     let onCancel: () -> Void
 
     @State private var selection: NewTabAgentPickerLogic.Selection
-    @State private var branches: [String] = []
-    @State private var isLoadingBranches = false
+    @State private var projects: [AutomationFormChoices.Project] = []
     @State private var agyCatalog: AgyModelCatalog.Catalog?
+    @State private var claudeModels: [String]?
 
     init(
         agents: [AutomationFormChoices.AgentChoice] = NewTabAgentPickerLogic.agentChoices(),
@@ -127,28 +127,21 @@ struct NewTabAgentPickerView: View {
 
             // Model
             if supportsModel, let kind = selectedKind {
-                let models = NewTabAgentPickerLogic.models(for: kind, agyCatalog: agyCatalog)
+                let models = NewTabAgentPickerLogic.models(for: kind, agyCatalog: agyCatalog, claudeModels: claudeModels)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Model").font(.caption).foregroundStyle(.secondary)
-                    HStack(spacing: 6) {
-                        TextField("Default", text: $selection.model)
-                            .textFieldStyle(.roundedBorder)
-                            .accessibilityIdentifier("newTabPicker.model")
-                        if !models.isEmpty {
-                            Menu {
-                                Button("Default") { selection.model = "" }
-                                Divider()
-                                ForEach(models, id: \.self) { m in
-                                    Button(NewTabAgentPickerLogic.modelLabel(m, agyCatalog: agyCatalog)) { selection.model = m }
-                                }
-                            } label: {
-                                Image(systemName: "chevron.down")
-                            }
-                            .menuStyle(.borderlessButton)
-                            .menuIndicator(.hidden)
-                            .fixedSize()
+                    Picker("Model", selection: $selection.model) {
+                        Text("Default").tag("")
+                        ForEach(models, id: \.self) { m in
+                            Text(NewTabAgentPickerLogic.modelLabel(m, agyCatalog: agyCatalog)).tag(m)
+                        }
+                        // A saved model that is no longer listed stays selectable instead of blanking the picker.
+                        if !selection.model.isEmpty, !models.contains(selection.model) {
+                            Text(selection.model).tag(selection.model)
                         }
                     }
+                    .labelsHidden()
+                    .accessibilityIdentifier("newTabPicker.model")
                 }
             }
 
@@ -187,60 +180,12 @@ struct NewTabAgentPickerView: View {
                 }
             }
 
-            // Where
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Where").font(.caption).foregroundStyle(.secondary)
-                Picker("Where", selection: $selection.useWorktree) {
-                    Text("This folder").tag(false)
-                    Text("New worktree").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .disabled(repoRoot == nil)
-                .accessibilityIdentifier("newTabPicker.workspace")
-                if repoRoot == nil {
-                    Text("Worktree requires a git repository")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            // Base branch (worktree only)
-            if selection.useWorktree, let repo = repoRoot {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("Base branch").font(.caption).foregroundStyle(.secondary)
-                        if isLoadingBranches {
-                            ProgressView().controlSize(.small)
-                        }
-                    }
-                    Picker("Base branch", selection: Binding(
-                        get: { selection.baseBranch ?? "" },
-                        set: { selection.baseBranch = $0.isEmpty ? nil : $0 }
-                    )) {
-                        Text("Repository default").tag("")
-                        ForEach(branches, id: \.self) { b in
-                            Text(b).tag(b)
-                        }
-                    }
-                    .labelsHidden()
-                    .accessibilityIdentifier("newTabPicker.branch")
-                }
-                .task(id: repo) {
-                    guard branches.isEmpty else { return }
-                    isLoadingBranches = true
-                    let loaded = await branchesLoader(repo)
-                    branches = loaded.branches
-                    if selection.baseBranch == nil,
-                       let idx = AutomationFormChoices.defaultBranchSelection(
-                           branches: loaded.branches,
-                           default: loaded.defaultBranch
-                       ) {
-                        selection.baseBranch = loaded.branches[idx]
-                    }
-                    isLoadingBranches = false
-                }
-            }
+            NewTabAgentPickerWhereSection(
+                selection: $selection,
+                repoRoot: repoRoot,
+                projects: projects,
+                branchesLoader: branchesLoader
+            )
 
             if let error = validationError {
                 Text(error)
@@ -271,6 +216,21 @@ struct NewTabAgentPickerView: View {
         .task {
             // `agy models` hits the network; keep it off the main thread.
             agyCatalog = await Task.detached(priority: .userInitiated) { AgyModelCatalog.current() }.value
+        }
+        .task {
+            claudeModels = await Task.detached(priority: .utility) { ClaudeModelCatalog.current() }.value
+        }
+        .task {
+            let snapshot = SessionCoordinator.shared.snapshot
+            projects = await Task.detached(priority: .userInitiated) {
+                let wt = WorktreeManager()
+                return AutomationFormChoices.projects(
+                    snapshot: snapshot,
+                    recents: RecentProjectsStore.load(),
+                    repoRoot: { wt.repoRoot(for: $0) },
+                    activeCwd: nil
+                ).items
+            }.value
         }
     }
 }

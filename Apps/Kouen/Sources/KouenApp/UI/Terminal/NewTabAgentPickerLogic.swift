@@ -11,6 +11,8 @@ public enum NewTabAgentPickerLogic {
         public var prompt: String
         public var useWorktree: Bool
         public var baseBranch: String?
+        /// Repo root of another project to start in; nil means the current tab's folder.
+        public var projectPath: String?
 
         public init(
             agent: AutomationFormChoices.AgentChoice? = nil,
@@ -18,7 +20,8 @@ public enum NewTabAgentPickerLogic {
             effort: String? = nil,
             prompt: String = "",
             useWorktree: Bool = false,
-            baseBranch: String? = nil
+            baseBranch: String? = nil,
+            projectPath: String? = nil
         ) {
             self.agent = agent
             self.model = model
@@ -26,7 +29,22 @@ public enum NewTabAgentPickerLogic {
             self.prompt = prompt
             self.useWorktree = useWorktree
             self.baseBranch = baseBranch
+            self.projectPath = projectPath
         }
+    }
+
+    /// The three "Where" choices; stored as `projectPath` + `useWorktree`.
+    public enum Location: Hashable, Sendable { case thisWorktree, newWorktree, otherProject }
+
+    public static func location(of s: Selection) -> Location {
+        if s.projectPath != nil { return .otherProject }
+        return s.useWorktree ? .newWorktree : .thisWorktree
+    }
+
+    /// Folder and repo the launch uses: the picked project, or the current tab's.
+    public static func target(_ s: Selection, cwd: String, repoRoot: String?) -> (cwd: String, repoRoot: String?) {
+        guard let project = s.projectPath else { return (cwd, repoRoot) }
+        return (project, project)
     }
 
     public struct WorktreeRequest: Sendable, Equatable {
@@ -79,7 +97,7 @@ public enum NewTabAgentPickerLogic {
     /// The picker only offers the agents this setup actually runs.
     static let pickerKinds: Set<AgentKind> = [.claudeCode, .antigravity]
 
-    /// Current models only, most capable first.
+    /// Fallback when the installed `claude` binary can't be read; normally the list comes from it.
     static let claudeModelIDs = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
 
     /// Menu label: agy's own label when it has one, else `claude-opus-5-5` → `Opus 5.5`.
@@ -94,9 +112,13 @@ public enum NewTabAgentPickerLogic {
     }
 
     /// Model ids for the picker menu: `agy models` for agy, Claude's aliases for Claude.
-    public static func models(for kind: AgentKind, agyCatalog: AgyModelCatalog.Catalog?) -> [String] {
+    public static func models(
+        for kind: AgentKind,
+        agyCatalog: AgyModelCatalog.Catalog?,
+        claudeModels: [String]? = nil
+    ) -> [String] {
         switch kind {
-        case .claudeCode: return claudeModelIDs
+        case .claudeCode: return claudeModels ?? claudeModelIDs
         case .antigravity: return agyCatalog?.models.compactMap(\.first) ?? []
         default: return AutomationFormChoices.models(for: kind)
         }
@@ -128,8 +150,12 @@ public enum NewTabAgentPickerLogic {
             return "Prompt is too long (max 8000 characters)"
         }
 
+        if s.projectPath != nil, s.projectPath?.isEmpty != false {
+            return "Pick a project"
+        }
+
         if s.useWorktree {
-            guard repoRoot != nil else {
+            guard target(s, cwd: "", repoRoot: repoRoot).repoRoot != nil else {
                 return "This folder is not inside a git repository"
             }
             if let base = s.baseBranch?.trimmingCharacters(in: .whitespacesAndNewlines), !base.isEmpty {
@@ -173,6 +199,7 @@ public enum NewTabAgentPickerLogic {
         settings: KouenSettings,
         now: Date = Date()
     ) -> Plan {
+        let (cwd, repoRoot) = target(s, cwd: cwd, repoRoot: repoRoot)
         guard let kind = s.agent?.kind else {
             return Plan(
                 kind: nil,

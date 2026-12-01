@@ -212,4 +212,26 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
         XCTAssertEqual(loaded.prompt, "")
         XCTAssertTrue(loaded.useWorktree)
     }
+
+    func testOtherProjectLaunchesInThatProject() {
+        let claude = choice(for: .claudeCode)
+        var s = NewTabAgentPickerLogic.Selection(agent: claude, projectPath: "")
+        XCTAssertEqual(NewTabAgentPickerLogic.location(of: s), .otherProject)
+        XCTAssertEqual(NewTabAgentPickerLogic.validate(s, repoRoot: "/cur"), "Pick a project")
+
+        s.projectPath = "/other"
+        XCTAssertNil(NewTabAgentPickerLogic.validate(s, repoRoot: nil))
+        let plan = NewTabAgentPickerLogic.makePlan(s, cwd: "/cur/sub", repoRoot: "/cur", settings: KouenSettings())
+        XCTAssertEqual(plan.cwd, "/other")
+        XCTAssertNil(plan.worktree)
+
+        s.useWorktree = true
+        let wtPlan = NewTabAgentPickerLogic.makePlan(s, cwd: "/cur/sub", repoRoot: "/cur", settings: KouenSettings())
+        XCTAssertEqual(wtPlan.worktree?.repoPath, "/other")
+    }
+
+    func testLocationForCurrentRepo() {
+        XCTAssertEqual(NewTabAgentPickerLogic.location(of: .init()), .thisWorktree)
+        XCTAssertEqual(NewTabAgentPickerLogic.location(of: .init(useWorktree: true)), .newWorktree)
+    }
 }
