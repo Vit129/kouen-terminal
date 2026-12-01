@@ -19,6 +19,9 @@ public struct AgentLaunchConfig: Sendable {
     public let launchFlags: [AgentSessionMode: [String]]
     public let resumeStyle: ResumeStyle
     public let appendModeFlagsOnResume: Bool
+    public let modelFlag: String?
+    public let effortFlag: String?
+    public let effortValuePrefix: String
 
     public init(
         binary: String,
@@ -26,7 +29,10 @@ public struct AgentLaunchConfig: Sendable {
         cloudFallback: AgentSessionMode = .local,
         launchFlags: [AgentSessionMode: [String]] = [:],
         resumeStyle: ResumeStyle = .flag("--resume"),
-        appendModeFlagsOnResume: Bool = false
+        appendModeFlagsOnResume: Bool = false,
+        modelFlag: String? = nil,
+        effortFlag: String? = nil,
+        effortValuePrefix: String = ""
     ) {
         self.binary = binary
         self.supportedModes = supportedModes
@@ -34,6 +40,9 @@ public struct AgentLaunchConfig: Sendable {
         self.launchFlags = launchFlags
         self.resumeStyle = resumeStyle
         self.appendModeFlagsOnResume = appendModeFlagsOnResume
+        self.modelFlag = modelFlag
+        self.effortFlag = effortFlag
+        self.effortValuePrefix = effortValuePrefix
     }
 }
 
@@ -53,7 +62,9 @@ public enum AgentLaunchCommands {
                 .remoteControl: ["--remote-control", "--remote-control-session-name-prefix", remoteControlNamePrefix]
             ],
             resumeStyle: .flag("--resume"),
-            appendModeFlagsOnResume: true
+            appendModeFlagsOnResume: true,
+            modelFlag: "--model",
+            effortFlag: "--effort"
         ),
         .antigravity: AgentLaunchConfig(
             binary: "agy",
@@ -63,7 +74,9 @@ public enum AgentLaunchCommands {
                 .remoteControl: ["--remote-control"]
             ],
             resumeStyle: .flag("--conversation"),
-            appendModeFlagsOnResume: true
+            appendModeFlagsOnResume: true,
+            modelFlag: "--model",
+            effortFlag: "--effort"
         ),
         .copilot: AgentLaunchConfig(
             binary: "copilot",
@@ -81,7 +94,10 @@ public enum AgentLaunchCommands {
             cloudFallback: .remoteControl,
             launchFlags: [:],
             resumeStyle: .subcommand("resume"),
-            appendModeFlagsOnResume: false
+            appendModeFlagsOnResume: false,
+            modelFlag: "-m",
+            effortFlag: "-c",
+            effortValuePrefix: "model_reasoning_effort="
         ),
         .hermes: AgentLaunchConfig(
             binary: "hermes",
@@ -107,7 +123,8 @@ public enum AgentLaunchCommands {
             cloudFallback: .local,
             launchFlags: [:],
             resumeStyle: .flag("--resume"),
-            appendModeFlagsOnResume: false
+            appendModeFlagsOnResume: false,
+            modelFlag: "--model"
         ),
         .kiro: AgentLaunchConfig(
             binary: "kiro",
@@ -202,15 +219,45 @@ public enum AgentLaunchCommands {
 
     /// Full shell command string to start a fresh agent session.
     public static func launch(kind: AgentKind, mode: AgentSessionMode, cwd: String? = nil) -> String {
+        launch(kind: kind, mode: mode, cwd: cwd, model: nil, effort: nil)
+    }
+
+    /// Full shell command string to start a fresh agent session with optional model and effort flags.
+    public static func launch(
+        kind: AgentKind,
+        mode: AgentSessionMode,
+        cwd: String? = nil,
+        model: String? = nil,
+        effort: String? = nil
+    ) -> String {
         if kind == .cursor {
             return cwd.map { "cursor \($0)" } ?? "cursor ."
         }
         let binary = binaryName(kind: kind)
-        let flags = launchFlags(kind: kind, mode: mode)
-        if flags.isEmpty {
-            return binary
+        var parts = [binary] + launchFlags(kind: kind, mode: mode)
+        let config = configs[kind]
+        if let modelFlag = config?.modelFlag, let model, !model.isEmpty {
+            parts.append(modelFlag)
+            parts.append(shellQuoteIfNeeded(model))
         }
-        return ([binary] + flags).joined(separator: " ")
+        if let effortFlag = config?.effortFlag, let effort, !effort.isEmpty {
+            let prefix = config?.effortValuePrefix ?? ""
+            parts.append(effortFlag)
+            parts.append(shellQuoteIfNeeded(prefix + effort))
+        }
+        return parts.joined(separator: " ")
+    }
+
+    private static func shellQuoteIfNeeded(_ value: String) -> String {
+        let isSafe = value.unicodeScalars.allSatisfy { scalar in
+            let v = scalar.value
+            return (v >= 0x41 && v <= 0x5A)
+                || (v >= 0x61 && v <= 0x7A)
+                || (v >= 0x30 && v <= 0x39)
+                || scalar == "." || scalar == "_" || scalar == ":" || scalar == "/" || scalar == "=" || scalar == "-"
+        }
+        if isSafe { return value }
+        return "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     /// Convenience overload resolving agent from string.
