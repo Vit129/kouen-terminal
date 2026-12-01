@@ -71,7 +71,24 @@ public enum NewTabAgentPickerLogic {
     public static func agentChoices(
         catalog: [AgentKind: AgentCatalog.AgentConfig] = AgentCatalog.agents
     ) -> [AutomationFormChoices.AgentChoice] {
-        AutomationFormChoices.agents(catalog: catalog).filter { $0.id != "auto" }
+        AutomationFormChoices.agents(catalog: catalog).filter { choice in
+            choice.kind.map(pickerKinds.contains) ?? false
+        }
+    }
+
+    /// The picker only offers the agents this setup actually runs.
+    static let pickerKinds: Set<AgentKind> = [.claudeCode, .antigravity]
+
+    /// Claude Code has no `models` command; its aliases always resolve to the latest model.
+    static let claudeModelAliases = ["fable", "opus", "sonnet", "haiku"]
+
+    /// Model ids for the picker menu: `agy models` for agy, Claude's aliases for Claude.
+    public static func models(for kind: AgentKind, agyCatalog: AgyModelCatalog.Catalog?) -> [String] {
+        switch kind {
+        case .claudeCode: return claudeModelAliases
+        case .antigravity: return agyCatalog?.models.compactMap(\.first) ?? []
+        default: return AutomationFormChoices.models(for: kind)
+        }
     }
 
     public static func validate(_ s: Selection, repoRoot: String?) -> String? {

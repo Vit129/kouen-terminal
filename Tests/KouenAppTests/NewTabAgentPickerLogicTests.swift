@@ -143,7 +143,22 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
     func testAgentChoicesFiltersOutAuto() {
         let choices = NewTabAgentPickerLogic.agentChoices()
         XCTAssertFalse(choices.contains(where: { $0.id == "auto" }))
-        XCTAssertFalse(choices.isEmpty)
+        XCTAssertEqual(choices.compactMap(\.kind), [.claudeCode, .antigravity])
+    }
+
+    func testPickerModelsComeFromRealSources() {
+        let catalog = AgyModelCatalog.parse("gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\n")
+        XCTAssertEqual(NewTabAgentPickerLogic.models(for: .antigravity, agyCatalog: catalog), ["gemini-4-neon"])
+        XCTAssertEqual(NewTabAgentPickerLogic.models(for: .antigravity, agyCatalog: nil), [])
+        XCTAssertEqual(NewTabAgentPickerLogic.models(for: .claudeCode, agyCatalog: nil), ["fable", "opus", "sonnet", "haiku"])
+    }
+
+    func testDefaultsLoadFallsBackToFirstAgent() {
+        let suiteName = "NewTabAgentPickerDefaultsTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let agents = NewTabAgentPickerLogic.agentChoices()
+        XCTAssertEqual(NewTabAgentPickerDefaults.load(agents: agents, defaults: defaults).agent, agents.first)
     }
 
     func testWorktreeNamesValidForAllAgentKinds() {

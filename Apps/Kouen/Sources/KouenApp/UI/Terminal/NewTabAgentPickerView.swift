@@ -15,7 +15,7 @@ public enum NewTabAgentPickerDefaults {
         defaults: UserDefaults = .standard
     ) -> NewTabAgentPickerLogic.Selection {
         let savedAgentID = defaults.string(forKey: agentKey)
-        let agent = savedAgentID.flatMap { id in agents.first(where: { $0.id == id }) }
+        let agent = savedAgentID.flatMap { id in agents.first(where: { $0.id == id }) } ?? agents.first
         let model = agent.flatMap { defaults.string(forKey: modelKey(for: $0.id)) } ?? ""
         let effort = agent.flatMap { defaults.string(forKey: effortKey(for: $0.id)) }
         let useWorktree = defaults.bool(forKey: workspaceKey)
@@ -65,6 +65,7 @@ struct NewTabAgentPickerView: View {
     @State private var selection: NewTabAgentPickerLogic.Selection
     @State private var branches: [String] = []
     @State private var isLoadingBranches = false
+    @State private var agyCatalog: AgyModelCatalog.Catalog?
 
     init(
         agents: [AutomationFormChoices.AgentChoice] = NewTabAgentPickerLogic.agentChoices(),
@@ -116,7 +117,6 @@ struct NewTabAgentPickerView: View {
                         }
                     }
                 )) {
-                    Text("Plain shell").tag("")
                     ForEach(agents, id: \.id) { choice in
                         Text(choice.title).tag(choice.id)
                     }
@@ -127,7 +127,7 @@ struct NewTabAgentPickerView: View {
 
             // Model
             if supportsModel, let kind = selectedKind {
-                let models = AutomationFormChoices.models(for: kind)
+                let models = NewTabAgentPickerLogic.models(for: kind, agyCatalog: agyCatalog)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Model").font(.caption).foregroundStyle(.secondary)
                     HStack(spacing: 6) {
@@ -153,7 +153,9 @@ struct NewTabAgentPickerView: View {
 
             // Effort
             if supportsEffort, let kind = selectedKind {
-                let efforts = AutomationFormChoices.efforts(for: kind)
+                let efforts = kind == .antigravity && agyCatalog != nil
+                    ? agyCatalog!.efforts.filter(AutomationOptions.allowedEfforts.contains)
+                    : AutomationFormChoices.efforts(for: kind)
                 if !efforts.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Effort").font(.caption).foregroundStyle(.secondary)
@@ -265,5 +267,9 @@ struct NewTabAgentPickerView: View {
         }
         .padding(14)
         .frame(width: 320)
+        .task {
+            // `agy models` hits the network; keep it off the main thread.
+            agyCatalog = await Task.detached(priority: .userInitiated) { AgyModelCatalog.current() }.value
+        }
     }
 }
