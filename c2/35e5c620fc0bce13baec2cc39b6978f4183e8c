@@ -1,0 +1,26 @@
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerView.swift
+  s_1d723996553b64::t_a77c5391293c5b 18,68,130,156,158,270-273
+  s_1d723996553b64::t_b712f94335440c 157
+Packages/KouenCore/Sources/KouenCore/Platform/AgyModelCatalog.swift
+  s_1d723996553b64::t_d54426c3c82c07 1-64
+Tests/KouenAppTests/NewTabAgentPickerLogicTests.swift
+  s_1d723996553b64::t_b712f94335440c 146-161
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerLogic.swift
+  s_1d723996553b64::t_a77c5391293c5b 74-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c235e5c620fc0bce13baec2cc39b6978f4183e8c",
+  "prompts": {},
+  "sessions": {
+    "s_1d723996553b64": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d7b70d90-b1ae-4ca1-8a51-0bde318b3252",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
