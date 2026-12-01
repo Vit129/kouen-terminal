@@ -1,0 +1,29 @@
+Apps/Kouen/Sources/KouenApp/Services/UpdateCheck/AutoUpdateDecision.swift
+  s_e399fc29762b56::t_0ebf1fb02be426 1-57
+Apps/Kouen/Sources/KouenApp/Services/UpdateCheck/GitCloneUpdateChecker.swift
+  s_e399fc29762b56::t_0e27aaf80efde6 20,37,50-56,66,68,74,89,91-112,114-115,123,125-127
+Apps/Kouen/Sources/KouenApp/Settings/SwiftUI/SettingsAdvancedView.swift
+  s_e399fc29762b56::t_7dbce76125875e 22-29
+Apps/Kouen/Sources/KouenApp/UI/Chrome/MainMenuBuilder.swift
+  s_e399fc29762b56::t_fb701a3b896d82 34-35
+Packages/KouenSettings/Sources/KouenSettings/KouenSettings.swift
+  s_e399fc29762b56::t_8eeaeb2698ca2a 241-243,387,468,644
+Tests/KouenAppTests/AutoUpdateDecisionTests.swift
+  s_e399fc29762b56::t_36a61ad13c37e3 1-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9ba8386fdc6fd01e10662a5aab75e421d6ff5f81",
+  "prompts": {},
+  "sessions": {
+    "s_e399fc29762b56": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8b82b741-2cb2-49d2-bd8e-49e0199dd9b3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
