@@ -107,55 +107,6 @@ struct GlassSmallButtonStyle: ButtonStyle {
     }
 }
 
-
-struct GlassStatusButtonStyle: ButtonStyle {
-    var tone: StatusPill.Tone = .success
-
-    private var color: Color {
-        switch tone {
-        case .neutral: Color.white.opacity(0.58)
-        case .pending: Color.white.opacity(0.82)
-        case .success: ImmersivePalette.SUI.success
-        case .danger:  ImmersivePalette.SUI.danger
-        }
-    }
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
-            .frame(minHeight: 20)
-            .padding(.horizontal, 22)
-            .padding(.vertical, 8)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(color.opacity(configuration.isPressed ? 0.20 : 0.13))
-                    .overlay(Capsule(style: .continuous).strokeBorder(color.opacity(0.28), lineWidth: 1))
-            )
-            .foregroundStyle(color)
-            .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
-            .animation(.spring(response: 0.18, dampingFraction: 0.75), value: configuration.isPressed)
-    }
-}
-
-struct GlassCard<Content: View>: View {
-    var cornerRadius: CGFloat = 20
-    var padding: CGFloat = 18
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        content()
-            .padding(padding)
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(.white.opacity(0.045))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .strokeBorder(.white.opacity(0.10), lineWidth: 1)
-                    )
-            )
-    }
-}
-
 struct QuietRow: View {
     let title: String
     let detail: String

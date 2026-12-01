@@ -360,10 +360,6 @@ public final class TerminalMetalRenderer {
         self.sampler = resources.sampler
     }
 
-    public func purgeImageCache() {
-        imageCache.removeAll()
-    }
-
     static func makePipeline(
         device: MTLDevice, library: MTLLibrary,
         vertex: String, fragment: String, blending: Bool

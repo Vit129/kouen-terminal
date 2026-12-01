@@ -956,51 +956,6 @@ final class StatusDotView: NSView {
     }
 }
 
-@MainActor
-final class AgentChipView: NSView {
-    private let iconView = NSImageView()
-    private let iconSize: CGFloat = 16
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.cornerCurve = .continuous
-
-        iconView.translatesAutoresizingMaskIntoConstraints = false
-        iconView.imageScaling = .scaleProportionallyUpOrDown
-        addSubview(iconView)
-        NSLayoutConstraint.activate([
-            iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
-            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: iconSize),
-            iconView.heightAnchor.constraint(equalToConstant: iconSize),
-        ])
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: iconSize, height: iconSize)
-    }
-
-    override func layout() {
-        super.layout()
-        layer?.cornerRadius = 0
-    }
-
-    func configure(kind: AgentKind, hex: String) {
-        let tint = NSColor.fromHex(hex) ?? KouenDesign.chrome.accent
-        iconView.image = AgentIconRenderer.templateOrMonogramImage(for: kind, size: iconSize)
-        iconView.contentTintColor = tint
-        layer?.backgroundColor = NSColor.clear.cgColor
-        layer?.borderWidth = 0
-        toolTip = kind.displayName
-        invalidateIntrinsicContentSize()
-        needsLayout = true
-    }
-}
-
 extension NSColor {
     static func fromHex(_ raw: String) -> NSColor? {
         var cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)

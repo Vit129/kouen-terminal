@@ -595,10 +595,6 @@ public final class TerminalHostView: NSView {
         nativeView.stopDisplayLinkForRetire()
     }
 
-    public func scheduleRepaint() {
-        nativeView.scheduleRender()
-    }
-
     /// Synchronously re-present the last frame (or force-build one) so the Metal
     /// layer shows content immediately when a hidden container is revealed.
     /// Mirrors layout()'s repaintLastFrame → forceRender path without a resize.
