@@ -1,0 +1,27 @@
+Packages/KouenTerminalKit/Sources/KouenTerminalKit/KouenTerminalSurfaceView+SelectionAndLinks.swift
+  s_edad58801ad7d2::t_276c51e030caaf 215,229-236,260-273,586
+  s_edad58801ad7d2::t_6fd7240e51449f 164-167,274,321-323,336-337,340,495-496,528-549,551
+  s_edad58801ad7d2::t_e4739cb02dae1f 275,550,552,587-589
+Packages/KouenTerminalKit/Sources/KouenTerminalKit/KouenTerminalSurfaceView.swift
+  s_edad58801ad7d2::t_6fd7240e51449f 590-595,1146-1150,1944
+Tests/KouenTerminalEngineTests/IssueRefDetectionTests.swift
+  s_edad58801ad7d2::t_276c51e030caaf 1-22
+Packages/KouenTerminalEngine/Sources/KouenTerminalEngine/URLDetection.swift
+  s_edad58801ad7d2::t_276c51e030caaf 193-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9dd5f1fded38a53eb954d36dd19e658625f07b6e",
+  "prompts": {},
+  "sessions": {
+    "s_edad58801ad7d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "35f31cc9-73b1-48ea-ae59-e485346c3a7d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
