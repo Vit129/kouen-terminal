@@ -8,6 +8,8 @@ enum AutoUpdateDecision {
     enum Action: Equatable, Sendable {
         case none
         case notifyDirtyWorkingTree
+        /// The clone is on a branch other than `main`: tell the user, never pull into it.
+        case notifyNotOnMain
         case autoInstall
         case promptUser
     }
@@ -40,6 +42,7 @@ enum AutoUpdateDecision {
         remoteVersion: Int,
         dismissedVersion: Int?,
         isDirty: Bool,
+        isOnMain: Bool,
         autoInstallEnabled: Bool,
         force: Bool
     ) -> Action {
@@ -51,6 +54,9 @@ enum AutoUpdateDecision {
         }
         if isDirty {
             return .notifyDirtyWorkingTree
+        }
+        if !isOnMain {
+            return .notifyNotOnMain
         }
         return autoInstallEnabled ? .autoInstall : .promptUser
     }

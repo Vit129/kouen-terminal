@@ -29,6 +29,7 @@ final class AutoUpdateDecisionTests: XCTestCase {
                 remoteVersion: 1,
                 dismissedVersion: nil,
                 isDirty: false,
+                isOnMain: true,
                 autoInstallEnabled: true,
                 force: false
             ),
@@ -41,6 +42,7 @@ final class AutoUpdateDecisionTests: XCTestCase {
                 remoteVersion: 2,
                 dismissedVersion: 2,
                 isDirty: false,
+                isOnMain: true,
                 autoInstallEnabled: true,
                 force: false
             ),
@@ -53,6 +55,7 @@ final class AutoUpdateDecisionTests: XCTestCase {
                 remoteVersion: 2,
                 dismissedVersion: 2,
                 isDirty: false,
+                isOnMain: true,
                 autoInstallEnabled: true,
                 force: true
             ),
@@ -65,6 +68,7 @@ final class AutoUpdateDecisionTests: XCTestCase {
                 remoteVersion: 2,
                 dismissedVersion: nil,
                 isDirty: true,
+                isOnMain: true,
                 autoInstallEnabled: true,
                 force: false
             ),
@@ -77,6 +81,7 @@ final class AutoUpdateDecisionTests: XCTestCase {
                 remoteVersion: 2,
                 dismissedVersion: nil,
                 isDirty: false,
+                isOnMain: true,
                 autoInstallEnabled: true,
                 force: false
             ),
@@ -89,10 +94,21 @@ final class AutoUpdateDecisionTests: XCTestCase {
                 remoteVersion: 2,
                 dismissedVersion: nil,
                 isDirty: false,
+                isOnMain: true,
                 autoInstallEnabled: false,
                 force: false
             ),
             .promptUser
+        )
+    }
+
+    func testNeverAutoInstallsOffMain() {
+        XCTAssertEqual(
+            AutoUpdateDecision.decideAction(
+                currentVersion: 1, remoteVersion: 2, dismissedVersion: nil,
+                isDirty: false, isOnMain: false, autoInstallEnabled: true, force: true
+            ),
+            .notifyNotOnMain
         )
     }
 }

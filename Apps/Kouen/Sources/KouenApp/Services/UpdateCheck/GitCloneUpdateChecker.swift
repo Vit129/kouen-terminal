@@ -38,6 +38,8 @@ enum GitCloneUpdateChecker {
         let updated: String
         let summary: String
         let dirty: Bool
+        /// Auto-install only fast-forwards `main`; a checkout on another branch is someone's dev work.
+        let onMain: Bool
     }
 
     private static let lastCheckKey = "KouenLastGitCloneUpdateCheckDate"
@@ -67,6 +69,7 @@ enum GitCloneUpdateChecker {
 
         let dismissed = readDismissedVersion()
         let dirty = await Task.detached(priority: .utility, operation: { isWorkingTreeDirty(gitRoot: gitRoot) }).value
+        let branch = await Task.detached(priority: .utility, operation: { currentBranch(gitRoot: gitRoot) }).value
         return CheckResult(
             gitRoot: gitRoot,
             currentVersion: currentVersion,
@@ -74,7 +77,8 @@ enum GitCloneUpdateChecker {
             dismissedVersion: dismissed,
             updated: remote.updated,
             summary: remote.summary,
-            dirty: dirty
+            dirty: dirty,
+            onMain: branch == "main"
         )
     }
 
@@ -85,12 +89,12 @@ enum GitCloneUpdateChecker {
         try? "\(version)\n".write(to: url, atomically: true, encoding: .utf8)
     }
 
-    /// Runs `git pull origin main` in the checkout root. Callers must only invoke this after
-    /// confirming `CheckResult.dirty` is false.
+    /// Fast-forwards the checkout to `origin/main`. `--ff-only` so it never creates a merge
+    /// commit; callers only invoke it on a clean checkout of `main`.
     static func pull(gitRoot: String) async -> (success: Bool, output: String) {
         await runProcess(
             executableURL: gitExecutableURL,
-            arguments: ["-C", gitRoot, "pull", "origin", "main"],
+            arguments: ["-C", gitRoot, "pull", "--ff-only", "origin", "main"],
             launchFailurePrefix: "Failed to launch git"
         )
     }
@@ -171,6 +175,20 @@ enum GitCloneUpdateChecker {
         return output
     }
 
+    private static func currentBranch(gitRoot: String) -> String? {
+        let process = Process()
+        process.executableURL = gitExecutableURL
+        process.arguments = ["-C", gitRoot, "rev-parse", "--abbrev-ref", "HEAD"]
+        let stdoutPipe = Pipe()
+        process.standardOutput = stdoutPipe
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { return nil }
+        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private static func isWorkingTreeDirty(gitRoot: String) -> Bool {
         let process = Process()
         process.executableURL = gitExecutableURL
@@ -181,11 +199,11 @@ enum GitCloneUpdateChecker {
         do {
             try process.run()
         } catch {
-            return false
+            return true // unknown state: never auto-pull over it
         }
         let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        guard process.terminationStatus == 0 else { return false }
+        guard process.terminationStatus == 0 else { return true }
         let output = String(data: data, encoding: .utf8) ?? ""
         return !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

@@ -177,6 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             remoteVersion: result.remoteVersion,
             dismissedVersion: result.dismissedVersion,
             isDirty: result.dirty,
+            isOnMain: result.onMain,
             autoInstallEnabled: autoInstallEnabled,
             force: force
         )
@@ -189,6 +190,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let alert = NSAlert()
             alert.messageText = "Kouen update available (v\(result.currentVersion) → v\(result.remoteVersion))"
             alert.informativeText = "\(result.summary)\n\nYour checkout has uncommitted changes — commit or stash, then pull manually later."
+            alert.alertStyle = .informational
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+
+        case .notifyNotOnMain:
+            let alert = NSAlert()
+            alert.messageText = "Kouen update available (v\(result.currentVersion) → v\(result.remoteVersion))"
+            alert.informativeText = "\(result.summary)\n\nYour checkout is not on main, so Kouen won't pull into it. Switch to main to update."
             alert.alertStyle = .informational
             alert.addButton(withTitle: "OK")
             alert.runModal()
