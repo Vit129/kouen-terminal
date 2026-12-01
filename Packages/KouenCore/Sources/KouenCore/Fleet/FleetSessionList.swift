@@ -1,7 +1,7 @@
 import Foundation
 import KouenIPC
 
-/// One live tab, flattened out of the workspace/session tree for `FleetView`'s single
+/// One live tab, flattened out of the workspace/session tree for the sidebar's single
 /// cross-session list. P46 Pillar 6 gap 6: today, seeing what six agents across six
 /// worktrees are doing means clicking through six tabs one at a time — this is the one
 /// screen that lists every session at once instead.
@@ -41,7 +41,7 @@ public enum ProjectTabFilter: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
-/// Pure flatten / sort / filter behind `FleetView` — no I/O, no UI, no state, so it can be
+/// Pure flatten / sort / filter behind the sidebar session list — no I/O, no UI, no state, so it can be
 /// unit-tested without a window and reasoned about (and measured) on its own.
 ///
 /// Memory investigation (Nov 2026): this used to live inside `FleetViewModel` in the UI layer

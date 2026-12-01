@@ -54,7 +54,7 @@ public final class NotificationBus: @unchecked Sendable {
     /// Used by StatusLineView to show a transient "MCP" indicator.
     public let mcpActivity = Notification.Name("KouenMCPActivity")
     /// Posted when an agent's activity state changes (idle↔working↔awaiting).
-    /// Used by BoardViewController for live card movement and ScriptRuntime for kouen.events.
+    /// Used by ScriptRuntime for kouen.events.
     public let agentStateChanged = Notification.Name("KouenAgentStateChanged")
 
     private var latest: AgentNotification?

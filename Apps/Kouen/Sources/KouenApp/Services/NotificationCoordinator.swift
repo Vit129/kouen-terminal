@@ -114,7 +114,7 @@ final class NotificationCoordinator {
                     let previous = lastAgentActivity[key]
                     lastAgentActivity[key] = agent.activity
 
-                    // Broadcast any activity change to kouen.events + BoardViewController.
+                    // Broadcast any activity change to kouen.events.
                     if previous != agent.activity {
                         NotificationBus.shared.postAgentStateChanged(
                             surfaceID: key, activity: agent.activity.rawValue
