@@ -1,0 +1,23 @@
+Tests/KouenMCPTests/KouenDaemonToolsTests.swift
+  s_76298e3caa9768::t_d2dd79f2e00807 301,324
+Tools/kouen-mcp/Sources/KouenMCP/KouenDaemonTools.swift
+  s_76298e3caa9768::t_8c4fac927146bd 1079
+Tools/kouen-mcp/Sources/KouenMCP/ToolRegistry.swift
+  s_76298e3caa9768::t_6a6939f5c26f16 274,293,673-674,683-684
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cc67fadc82882306fac4e73bb658e6f5133fdf07",
+  "prompts": {},
+  "sessions": {
+    "s_76298e3caa9768": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5f461495-a3ce-4c51-99c8-12ec1d8f236f",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
