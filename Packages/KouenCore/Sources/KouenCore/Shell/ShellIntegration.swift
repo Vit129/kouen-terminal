@@ -163,9 +163,6 @@ public enum ShellIntegration {
           esac
         done
         if (( rc )); then
-          # replaced by Kouen Companion; run `kouen rc`
-          # /usr/bin/open -a "Google Chrome" "https://claude.ai/code" >/dev/null 2>&1 &
-          (__kouen_next rc >/dev/null 2>&1 &)
           __kouen_claude_next "$@"
           return
         fi
@@ -178,7 +175,7 @@ public enum ShellIntegration {
         fi
       }
     fi
-    # Codex session mode: a `codex` typed by hand gets --rc handling when $KOUEN_CODEX_SESSION_MODE is `remote-control`; the Companion opens only for an explicit --rc.
+    # Codex session mode: a `codex` typed by hand gets --rc handling when $KOUEN_CODEX_SESSION_MODE is `remote-control`.
     if [[ -n "$KOUEN" && "$KOUEN_CODEX_SESSION_MODE" == "remote-control" && -z "$__kouen_codex_wrapped" ]]; then
       __kouen_codex_wrapped=1
       if (( ${+functions[codex]} )); then
@@ -197,11 +194,6 @@ public enum ShellIntegration {
             --remote-control|--rc) rc=1 ;;
           esac
         done
-        if [[ $rc -eq 1 ]]; then
-          # replaced by Kouen Companion; run `kouen rc`
-          # /usr/bin/open -a "Google Chrome" "https://chatgpt.com" >/dev/null 2>&1 &
-          (__kouen_next rc >/dev/null 2>&1 &)
-        fi
         __kouen_codex_next "$@"
       }
     fi
@@ -225,11 +217,6 @@ public enum ShellIntegration {
             *) n=$((n+1)) ;;
           esac
         done
-        if [[ $rc -eq 1 ]]; then
-          # replaced by Kouen Companion; run `kouen rc`
-          # /usr/bin/open -a "Google Chrome" "https://antigravity.google.com" >/dev/null 2>&1 &
-          (__kouen_next rc >/dev/null 2>&1 &)
-        fi
         if (( rc )); then __kouen_agy_next "$@"; else __kouen_agy_next --remote-control "$@"; fi
       }
     fi
@@ -252,9 +239,6 @@ public enum ShellIntegration {
             --remote) rc=1 ;;
           esac
         done
-        if [[ $rc -eq 1 ]]; then
-          (__kouen_next rc >/dev/null 2>&1 &)
-        fi
         if (( rc )); then __kouen_copilot_next "$@"; else __kouen_copilot_next --remote "$@"; fi
       }
     fi
@@ -278,7 +262,7 @@ public enum ShellIntegration {
         __kouen_hermes_next --remote "$@"
       }
     fi
-    # Kouen CLI wrapper: `kouen` delegates to `kouen-cli` (`kouen rc` opens the Companion).
+    # Kouen CLI wrapper: `kouen` delegates to `kouen-cli`.
     if [[ -n "$KOUEN" && -z "$__kouen_cli_wrapped" ]]; then
       __kouen_cli_wrapped=1
       if (( ${+functions[kouen]} )); then
@@ -349,9 +333,6 @@ public enum ShellIntegration {
           esac
         done
         if (( rc )); then
-          # replaced by Kouen Companion; run `kouen rc`
-          # /usr/bin/open -a "Google Chrome" "https://claude.ai/code" >/dev/null 2>&1 &
-          (__kouen_next rc >/dev/null 2>&1 &)
           __kouen_claude_next "$@"
           return
         fi
@@ -364,7 +345,7 @@ public enum ShellIntegration {
         fi
       }
     fi
-    # Codex session mode: a `codex` typed by hand gets --rc handling when $KOUEN_CODEX_SESSION_MODE is `remote-control`; the Companion opens only for an explicit --rc.
+    # Codex session mode: a `codex` typed by hand gets --rc handling when $KOUEN_CODEX_SESSION_MODE is `remote-control`.
     if [ -n "$KOUEN" ] && [ "$KOUEN_CODEX_SESSION_MODE" = "remote-control" ] && [ -z "$__kouen_codex_wrapped" ]; then
       __kouen_codex_wrapped=1
       if declare -F codex >/dev/null 2>&1; then
@@ -383,11 +364,6 @@ public enum ShellIntegration {
             --remote-control|--rc) rc=1 ;;
           esac
         done
-        if [[ $rc -eq 1 ]]; then
-          # replaced by Kouen Companion; run `kouen rc`
-          # /usr/bin/open -a "Google Chrome" "https://chatgpt.com" >/dev/null 2>&1 &
-          (__kouen_next rc >/dev/null 2>&1 &)
-        fi
         __kouen_codex_next "$@"
       }
     fi
@@ -411,11 +387,6 @@ public enum ShellIntegration {
             *) n=$((n+1)) ;;
           esac
         done
-        if [[ $rc -eq 1 ]]; then
-          # replaced by Kouen Companion; run `kouen rc`
-          # /usr/bin/open -a "Google Chrome" "https://antigravity.google.com" >/dev/null 2>&1 &
-          (__kouen_next rc >/dev/null 2>&1 &)
-        fi
         if (( rc )); then __kouen_agy_next "$@"; else __kouen_agy_next --remote-control "$@"; fi
       }
     fi
@@ -438,9 +409,6 @@ public enum ShellIntegration {
             --remote) rc=1 ;;
           esac
         done
-        if [[ $rc -eq 1 ]]; then
-          (__kouen_next rc >/dev/null 2>&1 &)
-        fi
         if (( rc )); then __kouen_copilot_next "$@"; else __kouen_copilot_next --remote "$@"; fi
       }
     fi
@@ -464,7 +432,7 @@ public enum ShellIntegration {
         __kouen_hermes_next --remote "$@"
       }
     fi
-    # Kouen CLI wrapper: `kouen` delegates to `kouen-cli` (`kouen rc` opens the Companion).
+    # Kouen CLI wrapper: `kouen` delegates to `kouen-cli`.
     if [ -n "$KOUEN" ] && [ -z "$__kouen_cli_wrapped" ]; then
       __kouen_cli_wrapped=1
       if declare -F kouen >/dev/null 2>&1; then
@@ -539,9 +507,6 @@ public enum ShellIntegration {
                 end
             end
             if test $rc -eq 1
-                # replaced by Kouen Companion; run `kouen rc`
-                # /usr/bin/open -a "Google Chrome" "https://claude.ai/code" >/dev/null 2>&1 &
-                __kouen_next rc >/dev/null 2>&1
                     __kouen_claude_next $argv
             else if test "$KOUEN_CLAUDE_SESSION_MODE" = cloud; and test $resume -eq 0
                 __kouen_claude_next --cloud $argv
@@ -552,7 +517,7 @@ public enum ShellIntegration {
             end
         end
     end
-    # Codex session mode: a `codex` typed by hand gets --rc handling when $KOUEN_CODEX_SESSION_MODE is `remote-control`; the Companion opens only for an explicit --rc.
+    # Codex session mode: a `codex` typed by hand gets --rc handling when $KOUEN_CODEX_SESSION_MODE is `remote-control`.
     if set -q KOUEN; and begin test "$KOUEN_CODEX_SESSION_MODE" = remote-control; end; and not set -q __kouen_codex_wrapped
         set -g __kouen_codex_wrapped 1
         if functions -q codex
@@ -575,11 +540,6 @@ public enum ShellIntegration {
                     case --remote-control --rc
                         set rc 1
                 end
-            end
-            if test $rc -eq 1
-                # replaced by Kouen Companion; run `kouen rc`
-                # /usr/bin/open -a "Google Chrome" "https://chatgpt.com" >/dev/null 2>&1 &
-                __kouen_next rc >/dev/null 2>&1
             end
                 __kouen_codex_next $argv
         end
@@ -608,11 +568,6 @@ public enum ShellIntegration {
                     case '*'
                         set n (math $n + 1)
                 end
-            end
-            if test $rc -eq 1
-                # replaced by Kouen Companion; run `kouen rc`
-                # /usr/bin/open -a "Google Chrome" "https://antigravity.google.com" >/dev/null 2>&1 &
-                __kouen_next rc >/dev/null 2>&1
             end
             if test $rc -eq 1
                 __kouen_agy_next $argv
@@ -644,9 +599,6 @@ public enum ShellIntegration {
                 end
             end
             if test $rc -eq 1
-                __kouen_next rc >/dev/null 2>&1
-            end
-            if test $rc -eq 1
                 __kouen_copilot_next $argv
             else
                 __kouen_copilot_next --remote $argv
@@ -675,7 +627,7 @@ public enum ShellIntegration {
             __kouen_hermes_next --remote $argv
         end
     end
-    # Kouen CLI wrapper: `kouen` delegates to `kouen-cli` (`kouen rc` opens the Companion).
+    # Kouen CLI wrapper: `kouen` delegates to `kouen-cli`.
     if set -q KOUEN; and not set -q __kouen_cli_wrapped
         set -g __kouen_cli_wrapped 1
         if functions -q kouen

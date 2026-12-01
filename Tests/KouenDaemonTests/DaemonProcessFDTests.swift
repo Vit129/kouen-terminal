@@ -26,27 +26,6 @@ final class DaemonProcessFDTests: XCTestCase {
         try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count
     }
 
-    func test_TS_2311_BE_IT_mobileBridgeCaptureClosesFDs() throws {
-        let echo = URL(fileURLWithPath: "/bin/echo")
-        _ = MobileBridgeServer.runProcess(executableURL: echo, arguments: ["warmup"], timeoutSeconds: 5)
-        let before = try openFDs()
-        try autoreleasepool {
-            for _ in 0..<repetitions {
-                let success = MobileBridgeServer.runProcess(executableURL: echo, arguments: ["ok"], timeoutSeconds: 5)
-                XCTAssertEqual(success.stdout, "ok\n")
-                let failure = MobileBridgeServer.runProcess(
-                    executableURL: URL(fileURLWithPath: "/no-such-executable"),
-                    arguments: [], timeoutSeconds: 5)
-                XCTAssertEqual(failure.status, -1)
-                let timeout = MobileBridgeServer.runProcess(
-                    executableURL: URL(fileURLWithPath: "/bin/sleep"),
-                    arguments: ["2"], timeoutSeconds: 0.03)
-                XCTAssertTrue(timeout.timedOut)
-            }
-            XCTAssertLessThanOrEqual(try openFDs(), before)
-        }
-    }
-
     func test_TS_2312_BE_IT_catalogAndExecutableLookupCloseFDs() throws {
         let script = FileManager.default.temporaryDirectory
             .appendingPathComponent("kouen-models-\(UUID().uuidString)")

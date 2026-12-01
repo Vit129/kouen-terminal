@@ -27,7 +27,7 @@ Source: `KouenDesign.swift`
 - Chrome metrics: `KouenDesign.tabBarHeight` 38, `tabPillHeight` 26; the sidebar header uses `tabBarHeight`
 - The terminal tab bar shows blue for running sessions, green for confirmed completion, and gray for idle sessions.
 - Draggable chrome (title strip, sidebar header, tab bar) all zoom the window on double-click via one helper, `NSView.zoomWindowIfDoubleClick(_:)`
-- Surfaces added since the original audit, all built from the same tokens: Agent Notch HUD (`UI/Notch/`, off by default, hidden while Vorssaint's notch is running), Attention Beacon dot, Agent Inbox panel, Automations/Jobs fleet view, session History view, Issue Tracker panel
+- Surfaces added since the original audit, all built from the same tokens: Attention Beacon dot, Agent Inbox panel, Automations/Jobs fleet view, session History view, Issue Tracker panel
 
 ### Projects
 
@@ -62,7 +62,7 @@ Source: `KouenDesign.swift`
 
 ## Avoid
 - System accent blue in chrome
-- Raw shadows on AppKit layers outside `applyShadow` presets. Known exceptions in SwiftUI views: the notch status-dot glow (`AgentNotchRootView`) and the tab pill (`TerminalTabBarView`)
+- Raw shadows on AppKit layers outside `applyShadow` presets. Known exception in SwiftUI views: the tab pill (`TerminalTabBarView`)
 - Custom SwiftUI `Font` extensions — funnel through `KouenDesign.Typography` instead
 
 ---

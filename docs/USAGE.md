@@ -75,14 +75,13 @@ kouen-cli install-hooks codex
 kouen-cli install-hooks cursor
 ```
 
-`⌘⇧I` opens the Agent Notch (off by default; enable in Settings). `⌘⌃I` opens the notifications inbox.
+`⌘⌃I` opens the notifications inbox.
 
 → [agent-hooks/README.md](agent-hooks/README.md)
 
 ### Steering agents from a phone
 
-Each agent launches in `remote-control` mode by default (`agentSessionModes` in `settings.json`), so Claude Code shows up in the Claude app. Run `kouen rc` to open the Kouen Companion on your phone. Details: README § Mobile.
-
+Each agent launches in `remote-control` mode by default (`agentSessionModes` in `settings.json`), so Claude Code shows up in the Claude app.
 ## 5. Recommended Shell Tools
 
 ```bash

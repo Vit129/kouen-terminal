@@ -104,7 +104,7 @@ final class KouenCLITests: XCTestCase {
         "rotate-window", "break-pane", "join-pane", "move-pane", "renumber-windows",
         "respawn-pane", "select-pane", "set-option", "show-options", "set-environment",
         "show-environment", "bind-hook", "unbind-hook", "list-hooks", "display-message",
-        "kill-server", "start-server", "rc", "show-messages",
+        "kill-server", "start-server", "show-messages",
     ]
 
     /// Catalog verbs that are *intentionally* not dispatch cases (e.g. a completion-only stub for a
@@ -321,9 +321,5 @@ final class KouenCLITests: XCTestCase {
         XCTAssertEqual(emacs, "copy-mode-emacs")
     }
 
-    func testHandleRCHelpReturnsZero() {
-        let code = KouenCLI.handleRC(["rc", "--help"])
-        XCTAssertEqual(code, 0)
-    }
 }
 

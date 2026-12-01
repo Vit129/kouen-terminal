@@ -49,9 +49,6 @@ if set -q KOUEN; and set -q KOUEN_CLAUDE_SESSION_MODE; and not set -q __kouen_cl
             end
         end
         if test $rc -eq 1
-            # replaced by Kouen Companion; run `kouen rc`
-            # /usr/bin/open -a "Google Chrome" "https://claude.ai/code" >/dev/null 2>&1 &
-            __kouen_next rc >/dev/null 2>&1
                 __kouen_claude_next $argv
         else if test "$KOUEN_CLAUDE_SESSION_MODE" = cloud; and test $resume -eq 0
             __kouen_claude_next --cloud $argv
@@ -62,7 +59,7 @@ if set -q KOUEN; and set -q KOUEN_CLAUDE_SESSION_MODE; and not set -q __kouen_cl
         end
     end
 end
-# Codex session mode: a `codex` typed by hand gets --rc handling when $KOUEN_CODEX_SESSION_MODE is `remote-control`; the Companion opens only for an explicit --rc.
+# Codex session mode: a `codex` typed by hand gets --rc handling when $KOUEN_CODEX_SESSION_MODE is `remote-control`.
 if set -q KOUEN; and begin test "$KOUEN_CODEX_SESSION_MODE" = remote-control; end; and not set -q __kouen_codex_wrapped
     set -g __kouen_codex_wrapped 1
     if functions -q codex
@@ -85,11 +82,6 @@ if set -q KOUEN; and begin test "$KOUEN_CODEX_SESSION_MODE" = remote-control; en
                 case --remote-control --rc
                     set rc 1
             end
-        end
-        if test $rc -eq 1
-            # replaced by Kouen Companion; run `kouen rc`
-            # /usr/bin/open -a "Google Chrome" "https://chatgpt.com" >/dev/null 2>&1 &
-            __kouen_next rc >/dev/null 2>&1
         end
             __kouen_codex_next $argv
     end
@@ -118,11 +110,6 @@ if set -q KOUEN; and begin test "$KOUEN_AGY_SESSION_MODE" = remote-control; end;
                 case '*'
                     set n (math $n + 1)
             end
-        end
-        if test $rc -eq 1
-            # replaced by Kouen Companion; run `kouen rc`
-            # /usr/bin/open -a "Google Chrome" "https://antigravity.google.com" >/dev/null 2>&1 &
-            __kouen_next rc >/dev/null 2>&1
         end
         if test $rc -eq 1
             __kouen_agy_next $argv
@@ -154,9 +141,6 @@ if set -q KOUEN; and begin test "$KOUEN_COPILOT_SESSION_MODE" = remote-control; 
             end
         end
         if test $rc -eq 1
-            __kouen_next rc >/dev/null 2>&1
-        end
-        if test $rc -eq 1
             __kouen_copilot_next $argv
         else
             __kouen_copilot_next --remote $argv
@@ -185,7 +169,7 @@ if set -q KOUEN; and test "$KOUEN_HERMES_SESSION_MODE" = remote-control; and not
         __kouen_hermes_next --remote $argv
     end
 end
-# Kouen CLI wrapper: `kouen` delegates to `kouen-cli` (`kouen rc` opens the Companion).
+# Kouen CLI wrapper: `kouen` delegates to `kouen-cli`.
 if set -q KOUEN; and not set -q __kouen_cli_wrapped
     set -g __kouen_cli_wrapped 1
     if functions -q kouen

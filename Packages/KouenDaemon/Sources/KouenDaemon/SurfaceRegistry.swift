@@ -586,8 +586,6 @@ public final class SurfaceRegistry: @unchecked Sendable {
         switch request {
         case .openGitPanel, .activateGUIWindow:
             return .ok // intercepted at connection layer; never reaches here
-        case .mobileListClients, .mobileRevokeClient, .mobilePairingInfo, .setMobileBridgeEnabled:
-            return .ok // intercepted at connection layer; never reaches here
         case .ccRunStart, .ccRunGet, .ccRunList, .ccRunCancel:
             return .ok // intercepted at connection layer; never reaches here
         case .swarmSpawn, .swarmSend, .swarmTerminate, .swarmList:
@@ -2141,7 +2139,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
 
     /// Fired with a surface's key whenever its tab reaches `.waiting` or `.done` — lets
     /// `DaemonServer` wake any `kouen agent wait` blocked on that surface's channel instead of
-    /// it busy-polling (P46 Pillar 6 gap 4). Same closure-hook shape as `PairedDeviceStore.onRevoke`.
+    /// it busy-polling (P46 Pillar 6 gap 4).
     /// May fire from a different queue than the caller's own (`processMonitors` runs on
     /// `hookQueue`, `.notify`/`.notifyDone` run on `DaemonServer`'s `queue`) — the receiver must
     /// hop to whatever queue it needs, not assume one.
@@ -2670,7 +2668,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         if keep {
             // The retained dead pane must not keep live-looking metadata: the detector was just
             // unregistered, so no later scanner pass can emit a nil change for this surface —
-            // without these clears, list-agents/the notch/tab chips keep showing the old agent
+            // without these clears, list-agents/the tab chips keep showing the old agent
             // and any waiting-notification on a dead pane until respawn.
             editor.setAgent(nil, forSurfaceKey: surfaceID)
             editor.setSubagents([], forSurfaceKey: surfaceID)

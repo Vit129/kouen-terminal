@@ -171,7 +171,7 @@ private struct AgentStatusDot: NSViewRepresentable {
     }
 }
 
-/// Mirrors `AgentNotchProjection.agentDetail`: `project (branch) · tab-title · workspace`.
+/// Agent detail line: `project (branch) · tab-title · workspace`.
 private func agentDetail(_ agent: AgentSessionSummary) -> String {
     var parts: [String] = []
     let path = (agent.cwd as NSString).lastPathComponent

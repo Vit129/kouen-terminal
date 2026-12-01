@@ -40,7 +40,6 @@ final class KouenSidebarPanelViewController: NSViewController {
     private let jobsModel = AutomationsFleetModel()
     private var sessionHistoryHostingView: NSView?
     let sessionHistoryModel = AgentSessionHistoryModel()
-    // private var issueTrackerHostingView: NSView?  // Issues tab disabled across the system
     let fleetModel = FleetViewModel()
     // Project & Workspace Storage (Orca Session == Project)
     let projectStore = ProjectStore()
@@ -106,8 +105,6 @@ final class KouenSidebarPanelViewController: NSViewController {
         setupFileViewer()
         setupJobsView()
         setupSessionHistoryView()
-        // TODO: Issues tab disabled — re-enable with setupIssuesView() once Jira domain config UI + Azure impl are complete
-        // setupIssuesView()
         selectSidebarTab(index: 0)
         reload()
         applyChromeColors()
@@ -929,23 +926,6 @@ final class KouenSidebarPanelViewController: NSViewController {
         }
     }
 
-    // Issues tab disabled across the system
-    /*
-    private func setupIssuesView() {
-        let hosting = NSHostingView(rootView: IssueTrackerPanelView())
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        hosting.isHidden = true
-        issueTrackerHostingView = hosting
-        view.addSubview(hosting)
-        NSLayoutConstraint.activate([
-            hosting.topAnchor.constraint(equalTo: sectionLabelHostingView.bottomAnchor),
-            hosting.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            hosting.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            hosting.bottomAnchor.constraint(equalTo: footerHostingView.topAnchor),
-        ])
-    }
-    */
-
     @objc private func handleOpenGitPanel(_ note: Notification) {
         SessionCoordinator.shared.openLazygit(direction: .horizontal)
     }
@@ -1053,7 +1033,6 @@ final class KouenSidebarPanelViewController: NSViewController {
         }
         jobsHostingView?.isHidden = index != 2
         sessionHistoryHostingView?.isHidden = index != 3
-        // issueTrackerHostingView?.isHidden = index != 4  // Issues tab disabled — see TODO in viewDidLoad
         switch index {
         case 1:
             sidebarSectionModel.text = "FILES"
@@ -1073,9 +1052,6 @@ final class KouenSidebarPanelViewController: NSViewController {
         case 3:
             sidebarSectionModel.text = "SESSION HISTORY"
             sidebarSectionModel.isRepoHeader = false
-        // case 4:
-        //     sidebarSectionModel.text = "ISSUES"
-        //     sidebarSectionModel.isRepoHeader = false
         default:
             sidebarSectionModel.isRepoHeader = true
             updateRepoSectionHeader()

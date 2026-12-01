@@ -32,7 +32,7 @@ IDE = has tooling bound to source code **as something to run/debug**, as a first
 Orca has none of these despite being VS-Code-shaped — it's an agent-orchestrator wearing an
 IDE's window chrome (explorer tree, side panels, tabs), not an IDE. That chrome (sidebar
 tabs, file tree, split panes) is *not* the dividing line — Kouen already has sidebar tabs
-(Sessions/Files/Git/Issues) and that alone doesn't make it an IDE either.
+(Sessions/Files/Jobs/History) and that alone doesn't make it an IDE either.
 
 **The actual test for any new Kouen feature:** does it require a Run button, a
 breakpoint/Debug Console, or a Problems panel showing inline compiler/LSP errors bound to a
@@ -43,8 +43,7 @@ a real terminal pane — it stays terminal/orchestrator territory, in scope.
 Checked against the P45 plan (all pass): Worktree Lineage & Fleet Dashboard (git/process
 state only), History Hub — resuming a session always re-attaches a **real PTY** replaying
 real CLI scrollback (`claude --resume <id>` etc.), never a separate chat-bubble/document
-reader — Diff Viewer (reads git diff, no compile/lint), Issue Tracker Drawer (fetches
-tickets, spawns worktrees/sessions), Browser Design Mode Bridge (forwards a CSS string to an
+reader — Diff Viewer (reads git diff, no compile/lint), Browser Design Mode Bridge (forwards a CSS string to an
 agent, never executes user code). `FileEditorView`/`DiffPaneView` do syntax highlighting plus
 on-demand LSP lookups (`gd`, `K`, `:errors` from the ex prompt) — no persistent Problems panel,
 no breakpoints, no Run button.
@@ -88,14 +87,14 @@ on AppKit, SwiftUI or Metal (accepted by the owner, 2026-11-22).
 | Package | Path | Role | Target Platform |
 |---|---|---|---|
 | `KouenIPC` | `Packages/KouenIPC/` | Wire contracts: `IPCMessage`/`IPCCodec`, agent snapshots/summaries, `AgentSessionMode`, `AgentLaunchCommands` (data-driven per-agent launch table). | All |
-| `KouenSettings` | `Packages/KouenSettings/` | `KouenSettings` model, `ExperienceMode`, notch visibility, project config, shell RC wiring. | All |
+| `KouenSettings` | `Packages/KouenSettings/` | `KouenSettings` model, `ExperienceMode`, project config, shell RC wiring. | All |
 | `KouenCommands` | `Packages/KouenCommands/` | Command parser/executor, tmux-style command set, SGR mouse, board model. | All |
 | `KouenCore` | `Packages/KouenCore/` | Shared domain logic: worktree manager, `TaskStore`, `AgentHistoryScanner`, paths/LaunchAgent installer, keybindings, persistence. | All |
 | `KouenTerminalEngine` | `Packages/KouenTerminalEngine/` | Pure-Swift VT100/Xterm parser and screen grid model. No AppKit/Metal. | All |
 | `KouenCopyMode` | `Packages/KouenCopyMode/` | UI-agnostic keyboard copy-mode reducer. | All |
 | `KouenTheme` | `Packages/KouenTheme/` | Theme catalog (`.kouentheme`), base64 embedded in `BundledThemesData.swift`. | All |
 | `CKouenSys` | `Packages/CKouenSys/` | C shim for variadic `ioctl` and POSIX PTY helpers. | Darwin / Glibc |
-| `KouenDaemonCore` | `Packages/KouenDaemon/` | Daemon library: socket server, PTY registry, checkpoints/verify, automations, agent adapters, headless workers. Also hosts `MobileBridgeServer` (Kouen Companion PWA; see Communication Protocols). | All |
+| `KouenDaemonCore` | `Packages/KouenDaemon/` | Daemon library: socket server, PTY registry, checkpoints/verify, automations, agent adapters, headless workers. | All |
 | `KouenCLI` | `Tools/kouen/Sources/KouenCLI/` | Command-line client (`attach`, `send-keys`, `capture-pane`, `undo`, `verify`, `cc`, `history`, `task`). | All |
 | `KouenMCP` | `Tools/kouen-mcp/Sources/KouenMCP/` | MCP server (`kouen-mcp`): stdio and remote HTTP/SSE transports; browser, task, worktree, host, automation, swarm and worker tools. | All |
 | `KouenLSP` | `Packages/KouenLSP/` | LSP client, server registry, transport (21 languages). | All |
@@ -103,7 +102,7 @@ on AppKit, SwiftUI or Metal (accepted by the owner, 2026-11-22).
 | `KouenOnboarding` | `Packages/KouenOnboarding/` | First-run onboarding flow. | macOS |
 | `KouenTerminalRenderer` | `Packages/KouenTerminalRenderer/` | CoreText & Metal glyph atlas, GPU frame builder, wide-gamut sRGB/Display P3. | macOS |
 | `KouenTerminalKit` | `Packages/KouenTerminalKit/` | AppKit terminal host view (`TerminalHostView`, gesture/input handling). | macOS |
-| `KouenApp` | `Apps/Kouen/Sources/KouenApp/` | Native macOS application: windows, sidebar, Fleet/Jobs/History views, Agent Notch HUD, issue tracker, diff and file editor. | macOS |
+| `KouenApp` | `Apps/Kouen/Sources/KouenApp/` | Native macOS application: windows, sidebar, Fleet/Jobs/History views, diff and file editor. | macOS |
 
 ## Communication Protocols
 
@@ -116,9 +115,6 @@ on AppKit, SwiftUI or Metal (accepted by the owner, 2026-11-22).
    - Managed via `SSHTunnelManager` (`ssh -N -L <local>:<remote>`) exposing a local loopback Unix endpoint with transparent IPC.
 3. **kouen-mcp remote transport (HTTP/SSE):**
    - Added v4.16.0 alongside stdio, with the same tool registry. HTTP always requires a Bearer header (a per-process token is generated and printed if omitted), validates Host/Origin before reading the body, and exposes no wildcard CORS. Explicit remote binds remain supported. Stdio is unchanged.
-4. **Mobile bridge (Kouen Companion PWA, opt-in):**
-   - `MobileBridgeServer` (P51) ships in `KouenDaemonCore`, gated by `mobileBridgeEnabled` (default `false`) and the `setMobileBridgeEnabled`/`mobile*` IPC messages. Un-deprecated and redesigned in 2026-10-09 (P51) as a zero-install Mobile PWA (Tailscale/LAN + QR pairing). Terminal emulation (xterm.js) was completely replaced with a native mobile-first chat feed (ANSI stripped to readable text), inline interactive diff/preview/draft-PR cards, slide-up review panels, and one-tap approvals.
-
 ## Layers and Dependency Direction
 
 The package dependencies below are the direct edges declared in `Package.swift`. A layer may use only its listed dependencies; dependencies must not point back toward a higher layer. The headless foundation stays free of AppKit, SwiftUI, and Metal. The macOS targets are conditional on the host platform.

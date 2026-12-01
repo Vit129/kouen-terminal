@@ -50,8 +50,7 @@ Kouen recognizes standard notification OSC sequences (9, 99, 777) emitted by age
 
 ## Jump to waiting agent
 
-Press `Cmd+Shift+I` in Kouen to open the Agent Notch and select the notifying agent, press
-`Cmd+Shift+U` for the notifications inbox, or run:
+Press `Cmd+Shift+U` in Kouen to open the notifications inbox and select the notifying agent, or run:
 
 ```bash
 # Use the command palette (Cmd+P) → jump-notification

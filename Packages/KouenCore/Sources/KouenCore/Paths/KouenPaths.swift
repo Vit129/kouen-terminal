@@ -157,17 +157,6 @@ public enum KouenPaths {
         sessionsDirectory.appendingPathComponent("remote-hosts.json.lock")
     }
 
-    /// P25 F3: devices paired to the mobile WS bridge (`PairedDeviceStore`), so a paired
-    /// phone/iPad survives a daemon restart without a fresh QR scan.
-    public static var pairedDevicesURL: URL {
-        sessionsDirectory.appendingPathComponent("paired-devices.json")
-    }
-
-    /// Sidecar lock file for `paired-devices.json`, same shape as `remoteHostsLockURL`.
-    public static var pairedDevicesLockURL: URL {
-        sessionsDirectory.appendingPathComponent("paired-devices.json.lock")
-    }
-
     /// Local sockets that SSH forwards to remote daemons (one per connected host). Kept short and
     /// under the runtime dir so the forwarded path comfortably fits `sockaddr_un.sun_path`.
     public static var tunnelsDirectory: URL {
@@ -266,7 +255,7 @@ public enum KouenPaths {
         applicationSupport.appendingPathComponent("memo.json")
     }
 
-    /// Sidecar lock file for `memo.json`, same shape as `remoteHostsLockURL`/`pairedDevicesLockURL` —
+    /// Sidecar lock file for `memo.json`, same shape as `remoteHostsLockURL` —
     /// `kouen memo set/delete/clear` are each a fresh CLI process, so only a cross-process `flock`
     /// (not an in-process `NSLock`) can serialize their read-modify-write cycles.
     public static var memoLockURL: URL {
@@ -368,7 +357,7 @@ public enum KouenPaths {
     /// Run `body` (a load-modify-save of a JSON store) while holding an exclusive `flock` on
     /// `lockURL`, so concurrent processes' read-modify-write cycles serialize instead of clobbering
     /// each other — this was independently reimplemented in `RemoteHostStore` and
-    /// `PairedDeviceStore` (P46 Pillar 6 Existing Asset Scan flagged the 3rd copy in `kouen memo`),
+    /// (P46 Pillar 6 Existing Asset Scan flagged the 3rd copy in `kouen memo`),
     /// so it now lives here once. Any in-process lock (`NSLock` etc.) guarding the caller's own
     /// in-memory state must already be held before calling this — it only arbitrates *across*
     /// processes, not within one.

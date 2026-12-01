@@ -74,22 +74,14 @@ final class ShellIntegrationTests: XCTestCase {
         }
     }
 
-    func testVendorWebAutoOpenIsCommentedOut() {
+    func testWrappersNoLongerOpenCompanion() {
+        // The Kouen Companion (mobile bridge) was removed: no wrapper may call `kouen rc` any more,
+        // and no vendor web auto-open line may be left behind.
         for shell in ShellIntegration.Shell.allCases {
             let s = ShellIntegration.script(for: shell)
-            for line in s.split(separator: "\n") where line.contains("Google Chrome") {
-                XCTAssertTrue(line.trimmingCharacters(in: .whitespaces).hasPrefix("#"), "\(shell): vendor web open must stay commented out: \(line)")
-            }
-            XCTAssertTrue(s.contains("__kouen_next rc"), "\(shell) wrapper must open the companion via kouen-cli rc")
+            XCTAssertFalse(s.contains("__kouen_next rc"), "\(shell) wrapper must not open the removed companion")
+            XCTAssertFalse(s.contains("Google Chrome"), "\(shell) wrapper must not carry a vendor web auto-open line")
             XCTAssertFalse(s.contains("localhost:7777"), "\(shell) wrapper must not hardcode the companion port")
-        }
-    }
-
-    func testCopilotWrapperOpensCompanion() {
-        for shell in ShellIntegration.Shell.allCases {
-            let s = ShellIntegration.script(for: shell)
-            let copilot = s[s.range(of: "GitHub Copilot session mode")!.lowerBound..<s.range(of: "Hermes session mode")!.lowerBound]
-            XCTAssertTrue(copilot.contains("__kouen_next rc"), "\(shell) copilot wrapper must open the companion")
         }
     }
 

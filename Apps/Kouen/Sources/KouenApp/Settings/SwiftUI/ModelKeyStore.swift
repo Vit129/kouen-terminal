@@ -2,9 +2,8 @@ import Foundation
 import KouenCore
 
 /// Keychain-backed API key storage for `ModelProvider`s and user-added custom endpoints —
-/// same `SecItemAdd`/`SecItemCopyMatching` pattern as `IssueKeychainStore`
-/// (`Apps/Kouen/Sources/KouenApp/UI/Issues/IssueKeychainStore.swift`), generalized from one
-/// tracker enum to one model-provider enum plus arbitrary custom endpoint ids.
+/// same `SecItemAdd`/`SecItemCopyMatching` pattern as the removed Issues tracker store,
+/// generalized from one tracker enum to one model-provider enum plus arbitrary custom endpoint ids.
 public enum ModelKeyStore {
     private static let servicePrefix = "com.vit129.kouen.models."
     private static let customEndpointsFile = "model-endpoints.json"

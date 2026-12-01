@@ -23,7 +23,6 @@ struct SettingsAgentsView: View {
         Form {
             notifySection
             deliverySection
-            notchSection
             detectionSection
             agentsSection
         }
@@ -107,28 +106,6 @@ struct SettingsAgentsView: View {
                     .buttonStyle(.bordered)
                 }
             }
-        }
-    }
-
-    // MARK: - Notch HUD
-
-    private var notchSection: some View {
-        Section("Notch HUD") {
-            Picker("Visibility", selection: Binding(
-                get: { model.settings.notchVisibilityMode },
-                set: { model.update(\.notchVisibilityMode, $0) }
-            )) {
-                Text("Automatic").tag(NotchVisibilityMode.automatic)
-                Text("On").tag(NotchVisibilityMode.on)
-                Text("Off").tag(NotchVisibilityMode.off)
-            }
-            .pickerStyle(.segmented)
-            .help("Automatic shows the notch in Agent Workspace only.")
-
-            Toggle("Hover", isOn: Binding(
-                get: { model.settings.notchOpenOnHover },
-                set: { model.update(\.notchOpenOnHover, $0) }
-            ))
         }
     }
 

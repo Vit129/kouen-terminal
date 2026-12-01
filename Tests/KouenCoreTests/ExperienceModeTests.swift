@@ -77,13 +77,11 @@ final class ExperienceModeTests: XCTestCase {
     // MARK: - Per-component (decoupled) chrome overrides
 
     func testPerComponentDefaultsByMode() {
-        // Prefix + status line default on only for Full; the notch defaults off for every mode.
+        // Prefix + status line default on only for Full.
         XCTAssertTrue(ExperienceMode.full.showsPrefixByDefault)
         XCTAssertTrue(ExperienceMode.full.showsStatusLineByDefault)
         XCTAssertFalse(ExperienceMode.plain.showsPrefixByDefault)
         XCTAssertFalse(ExperienceMode.plain.showsStatusLineByDefault)
-        XCTAssertFalse(ExperienceMode.agent.notchEnabledByDefault)
-        XCTAssertFalse(ExperienceMode.full.notchEnabledByDefault)
     }
 
     func testGranularOverridesDecouplePrefixFromStatusLine() {

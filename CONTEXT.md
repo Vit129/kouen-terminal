@@ -62,8 +62,6 @@ _Avoid_: Session restore, Fork Conversation (that splits a live pane)
 Sidebar tab flattening every live session across every workspace, needs-attention first.
 _Avoid_: Task Dashboard
 
-**Agent Notch**:
-Menu-bar-notch HUD summarizing agent status; off by default, hidden while Vorssaint's notch is running.
 _Avoid_: Notification inbox (⌘⌃I)
 
 **Project**:
@@ -119,7 +117,7 @@ _Avoid_: Terminal autocomplete, AI prompt popup
 
 
 ### Menu-bar icon
-The K status item in the macOS menu bar, separate from the Agent Notch HUD. It can be hidden in Settings → Appearance and restored through the app’s Settings command (⌘,).
+The K status item in the macOS menu bar. It can be hidden in Settings → Appearance and restored through the app’s Settings command (⌘,).
 
 Workflow plans and agent-specific state are external to Kouen.
 

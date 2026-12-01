@@ -297,34 +297,16 @@ final class KouenSettingsTests: XCTestCase {
         XCTAssertFalse(decoded.notificationSoundEnabled)
     }
 
-    func testNotchSettingsDefaultAndLegacyDecode() throws {
-        XCTAssertEqual(KouenSettings().notchVisibilityMode, .automatic)
-        XCTAssertTrue(KouenSettings().notchOpenOnHover)
-
-        let legacy = Data("""
-        { "fontSize": 14, "customBackgroundHex": "#000000" }
+    func testSettingsFileWithRemovedMobileAndNotchKeysStillLoads() throws {
+        // Settings files written before the mobile bridge and the Agent Notch were removed still
+        // hold those keys; the decoder must ignore them and keep every other value.
+        let old = Data("""
+        { "fontSize": 14, "customBackgroundHex": "#000000", "mobileBridgeEnabled": true,
+          "notchVisibilityMode": "off", "notchOpenOnHover": false }
         """.utf8)
-        let migrated = try JSONDecoder().decode(KouenSettings.self, from: legacy)
-        XCTAssertEqual(migrated.notchVisibilityMode, .automatic)
-        XCTAssertTrue(migrated.notchOpenOnHover)
-    }
-
-    func testNotchSettingsRoundTripAndAutomaticResolution() throws {
-        var settings = KouenSettings()
-        settings.notchVisibilityMode = .off
-        settings.notchOpenOnHover = false
-
-        let decoded = try JSONDecoder().decode(KouenSettings.self, from: try JSONEncoder().encode(settings))
-
-        XCTAssertEqual(decoded.notchVisibilityMode, .off)
-        XCTAssertFalse(decoded.notchOpenOnHover)
-
-        XCTAssertFalse(NotchVisibilityMode.automatic.isEnabled(for: .plain))
-        XCTAssertFalse(NotchVisibilityMode.automatic.isEnabled(for: .persistent))
-        XCTAssertFalse(NotchVisibilityMode.automatic.isEnabled(for: .full))
-        XCTAssertFalse(NotchVisibilityMode.automatic.isEnabled(for: .agent))
-        XCTAssertTrue(NotchVisibilityMode.on.isEnabled(for: .plain))
-        XCTAssertFalse(NotchVisibilityMode.off.isEnabled(for: .agent))
+        let decoded = try JSONDecoder().decode(KouenSettings.self, from: old)
+        XCTAssertEqual(decoded.fontSize, 14)
+        XCTAssertEqual(decoded.customBackgroundHex, "#000000")
     }
 
     func testOffMainParserFramePipelineDefaultsOnAndRoundTrips() throws {

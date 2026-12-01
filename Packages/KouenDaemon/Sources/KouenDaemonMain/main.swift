@@ -106,12 +106,6 @@ nonisolated(unsafe) private var signalSources: [DispatchSourceSignal] = []
 /// Logs an early warning when open fds approach the limit (see `FDWatchdog`).
 private let fdWatchdog = FDWatchdog()
 
-/// Retained for the daemon's lifetime — see the assignment site for why a bare
-/// temporary would silently break every closure inside it.
-#if canImport(Network)
-nonisolated(unsafe) private var mobileBridgeServer: MobileBridgeServer?
-#endif
-
 // MARK: - Stale instance handling
 
 /// If a previous daemon left a PID file behind and that PID is no longer a live
@@ -185,43 +179,6 @@ do {
     AgentRemoteControlDaemonService.shared.startConfiguredDaemons(log: daemonLog)
     fdWatchdog.start(log: daemonLog)
     daemonLog("KouenDaemon ready (socket=\(KouenPaths.socketURL.path))")
-
-    // P25 W1 slice 1: opt-in mobile WS bridge. Unavailable on the Linux headless build
-    // (Network.framework is Apple-only). The instance is always created so the Settings
-    // toggle (`.setMobileBridgeEnabled`) can start/stop it in the running daemon — no restart
-    // needed any more, which used to drop whatever pane/agent hosted the toggle click.
-    #if canImport(Network)
-    let bridgeWSPort = ProcessInfo.processInfo.environment["KOUEN_MOBILE_BRIDGE_PORT"]
-        .flatMap(UInt16.init) ?? 7777
-    // A preview daemon (KOUEN_HOME under /tmp/kouen-preview-*, set by Scripts/preview.sh) must not
-    // fight the installed Kouen for 8080 — however it was started (app spawn, relaunch, by hand).
-    let isPreviewHome = (ProcessInfo.processInfo.environment["KOUEN_HOME"] ?? "").contains("/kouen-preview-")
-    let bridgePageURLPort = ProcessInfo.processInfo.environment["KOUEN_MOBILE_BRIDGE_PAGE_PORT"]
-        .flatMap(Int.init) ?? (isPreviewHome ? 8081 : 8080)
-    // Must outlive this scope — a bare `MobileBridgeServer().start(...)` temporary gets
-    // deallocated the instant `start()` returns, silently turning every `[weak self]` closure
-    // inside it (listener callbacks, the pairing loop) into a no-op.
-    let bridge = MobileBridgeServer()
-    mobileBridgeServer = bridge
-    // P37 B1: let the IPC layer read the live pairing URL/countdown from the bridge, the
-    // same shared-reference pattern as `server.pairedDevices` above (main.swift holds both).
-    server.mobilePairingInfoProvider = { mobileBridgeServer?.currentPairingInfo() ?? (url: nil, secondsRemaining: 0, enabled: false) }
-    server.mobileBridgeSetEnabledHandler = { enabled in
-        if enabled {
-            bridge.start(wsPort: bridgeWSPort, pageURLPort: bridgePageURLPort, store: server.pairedDevices, log: daemonLog)
-        } else {
-            bridge.stop()
-        }
-    }
-    // Still opt-in at boot: auto-start when the persisted setting is on, or the LaunchAgent
-    // env var is set. Reading the setting here matters because launchd restarts (install,
-    // kill-server, crash) never pass the env var, which left the Companion off until the
-    // Settings toggle was flipped. A live toggle goes through `mobileBridgeSetEnabledHandler`.
-    if KouenSettings.load().mobileBridgeEnabled
-        || ProcessInfo.processInfo.environment["KOUEN_MOBILE_BRIDGE_PORT"] != nil {
-        bridge.start(wsPort: bridgeWSPort, pageURLPort: bridgePageURLPort, store: server.pairedDevices, log: daemonLog)
-    }
-    #endif
 
     server.runLoop()
 } catch {

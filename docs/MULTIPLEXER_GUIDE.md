@@ -332,7 +332,7 @@ automatically and notify via Kouen's activity path, so there's nothing to instal
 | `Cmd-1`…`Cmd-9` | Switch to session N | | `Cmd-,` | Settings |
 | `Cmd-Shift-[` / `]` | Prev / next session | | `Cmd-\` | Toggle sidebar |
 | `Cmd-K` | Quick Context Injector | | `Cmd-+` / `-` / `0` | Font bigger / smaller / reset |
-| `Cmd-Shift-I` | Toggle Agent Notch | | `Cmd-Ctrl-I` | Notifications inbox |
+| `Cmd-Ctrl-I` | Notifications inbox |
 
 > Coming from another multiplexer? [MIGRATION.md](MIGRATION.md) has a key-by-key translation table
 > and a tested path for bringing your config and bindings over. You can migrate a `.tmux.conf` by

@@ -65,17 +65,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
-        let openNotch = NSMenuItem(title: "Open Notch HUD", action: #selector(openNotchHUD), keyEquivalent: "")
-        openNotch.target = self
-        menu.addItem(openNotch)
-        let closeNotch = NSMenuItem(title: "Close Notch HUD", action: #selector(closeNotchHUD), keyEquivalent: "")
-        closeNotch.target = self
-        menu.addItem(closeNotch)
-        let notchSettings = NSMenuItem(title: "Notch HUD Settings…", action: #selector(openNotchSettings), keyEquivalent: "")
-        notchSettings.target = self
-        menu.addItem(notchSettings)
-
-        menu.addItem(.separator())
         let open = NSMenuItem(title: "Open Kouen", action: #selector(openKouen), keyEquivalent: "")
         open.target = self
         menu.addItem(open)
@@ -210,18 +199,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func openKouen() { bringToFront() }
-
-    @objc private func openNotchHUD() {
-        NotchPanelController.shared.openFromMenu()
-    }
-
-    @objc private func closeNotchHUD() {
-        NotchPanelController.shared.closeFromMenu()
-    }
-
-    @objc private func openNotchSettings() {
-        SettingsWindowController.show()
-    }
 
     private func bringToFront() {
         NSApp.activate(ignoringOtherApps: true)

@@ -947,8 +947,7 @@ public actor AgentHistoryScanner {
 
     // MARK: - Live Claude Agents CLI ("claude agents --json")
 
-    /// Resolve `claude`'s path the same way `MobileBridgeServer.cachedClaudePath` and
-    /// `GitHubCLIClient.cachedGhPath` already do: common install locations first (found via
+    /// Resolve `claude`'s path the same way `GitHubCLIClient.cachedGhPath` already does: common install locations first (found via
     /// live-testing — the curl-installer default `~/.local/bin` isn't on a launchd-spawned
     /// process's PATH, so a bare `which` fallback alone would miss it), then `which claude`.
     /// Last resort is a login zsh's `whence -p claude`: the GUI app is launched with a minimal

@@ -281,7 +281,7 @@ final class NotificationCoordinator {
         }
     }
 
-    /// Routes a clicked macOS notification to the same place as clicking its notch/inbox entry:
+    /// Routes a clicked macOS notification to the same place as clicking its inbox entry:
     /// select the owning workspace + tab, focus the pane, clear the waiting state.
     func openSurface(_ surfaceID: SurfaceID) {
         guard let tabID = coord.activePaneService.tabID(forSurface: surfaceID) else { return }
