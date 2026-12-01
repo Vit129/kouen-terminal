@@ -4,8 +4,10 @@ import KouenCore
 import KouenIPC
 
 @MainActor
-final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate {
+final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBoxDelegate {
     struct FormResult {
+        let repoPath: String
+        let workspaceID: UUID?
         let prompt: String
         let agent: String
         let intervalMinutes: Int
@@ -27,11 +29,24 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate {
         "Custom cron..."
     ]
 
-    private static let agentKeys = ["claude", "codex", "gemini", "auto"]
-    private static let effortTitles = ["Default", "low", "medium", "high", "xhigh", "max"]
+    private let projects: [AutomationFormChoices.Project]
+    private let agentChoices: [AutomationFormChoices.AgentChoice]
+    private let fallbackRepoPath: String
 
-    let promptInput = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 22))
+    let promptInput = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 22))
+    private let projectPopup = NSPopUpButton()
+    private let workspaceSegmented = NSSegmentedControl(labels: ["Worktree", "Current folder"], trackingMode: .selectOne, target: nil, action: nil)
+    private let branchRow = NSStackView()
+    private let branchPopup = NSPopUpButton()
+    private let protectedWarningLabel = NSTextField(labelWithString: "This branch is protected: automation prompts are refused here. Use Worktree.")
+
     private let agentPopup = NSPopUpButton()
+    private let modelRow = NSStackView()
+    private let modelCombo = NSComboBox(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+    private let effortRow = NSStackView()
+    private var effortSegmented = NSSegmentedControl(labels: ["Default"], trackingMode: .selectOne, target: nil, action: nil)
+    private var currentEffortLevels: [String] = []
+
     private let repeatPopup = NSPopUpButton()
 
     private let timeRow = NSStackView()
@@ -51,16 +66,36 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate {
     private let precheckField = NSTextField(frame: NSRect(x: 0, y: 0, width: 250, height: 22))
     private let timeoutField = NSTextField(frame: NSRect(x: 0, y: 0, width: 60, height: 22))
 
-    private let modelField = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 22))
-    private let effortPopup = NSPopUpButton()
-
     private weak var createButton: NSButton?
     private var draft = AutomationScheduleDraft()
 
-    init(createButton: NSButton?) {
+    private var loadedBranches: [String] = []
+    private var isLoadingBranches = false
+    private var isProtectedBranch = false
+    private var branchLoadGeneration = 0
+
+    init(
+        createButton: NSButton?,
+        snapshot: SessionSnapshot,
+        recents: [String] = RecentProjectsStore.load(),
+        activeCwd: String?,
+        fallbackRepoPath: String
+    ) {
         self.createButton = createButton
-        super.init(frame: NSRect(x: 0, y: 0, width: 340, height: 320))
-        setupUI()
+        self.fallbackRepoPath = fallbackRepoPath
+        let wtManager = WorktreeManager()
+        let resolved = AutomationFormChoices.projects(
+            snapshot: snapshot,
+            recents: recents,
+            repoRoot: { wtManager.repoRoot(for: $0) },
+            activeCwd: activeCwd
+        )
+        self.projects = resolved.items
+        self.agentChoices = AutomationFormChoices.agents()
+        super.init(frame: NSRect(x: 0, y: 0, width: 380, height: 420))
+        setupUI(defaultProjectIndex: resolved.defaultIndex)
+        rebuildAgentOptions()
+        reloadProjectGitState()
         refreshState()
     }
 
@@ -68,25 +103,75 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private var selectedProject: AutomationFormChoices.Project? {
+        guard !projects.isEmpty else { return nil }
+        let idx = max(0, min(projectPopup.indexOfSelectedItem, projects.count - 1))
+        return projects[idx]
+    }
+
+    private var selectedAgent: AutomationFormChoices.AgentChoice {
+        let idx = max(0, min(agentPopup.indexOfSelectedItem, agentChoices.count - 1))
+        return agentChoices[idx]
+    }
+
+    private var isWorktreeMode: Bool {
+        workspaceSegmented.selectedSegment == 0
+    }
+
     var result: FormResult? {
         let prompt = promptInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return nil }
         guard case let .valid(schedule, _, _) = draft.resolve() else { return nil }
-        let agent = Self.agentKeys[max(0, min(agentPopup.indexOfSelectedItem, Self.agentKeys.count - 1))]
+        if isWorktreeMode && isLoadingBranches { return nil }
+
+        let chosenAgent = selectedAgent
         let interval = schedule.kind == .interval ? (schedule.intervalMinutes ?? 0) : 0
         let precheck = precheckField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let timeoutVal = Int(timeoutField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines))
-        let modelVal = modelField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effortIdx = effortPopup.indexOfSelectedItem
-        let effortVal: String? = effortIdx > 0 ? Self.effortTitles[effortIdx] : nil
+
+        let modelVal: String?
+        if chosenAgent.kind != nil, !modelRow.isHidden {
+            let trimmed = modelCombo.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            modelVal = trimmed.isEmpty ? nil : trimmed
+        } else {
+            modelVal = nil
+        }
+
+        let effortVal: String?
+        if chosenAgent.kind != nil, !effortRow.isHidden {
+            let seg = effortSegmented.selectedSegment
+            effortVal = (seg > 0 && seg - 1 < currentEffortLevels.count) ? currentEffortLevels[seg - 1] : nil
+        } else {
+            effortVal = nil
+        }
+
+        let workspaceMode = isWorktreeMode ? "worktree" : "current"
+        let baseBranch: String?
+        if isWorktreeMode, !loadedBranches.isEmpty {
+            let idx = max(0, min(branchPopup.indexOfSelectedItem, loadedBranches.count - 1))
+            baseBranch = loadedBranches[idx]
+        } else {
+            baseBranch = nil
+        }
 
         let options = AutomationOptions(
             precheckCommand: precheck.isEmpty ? nil : precheck,
             precheckTimeoutSeconds: timeoutVal,
-            model: modelVal.isEmpty ? nil : modelVal,
-            effort: effortVal
+            model: modelVal,
+            effort: effortVal,
+            workspaceMode: workspaceMode,
+            baseBranch: baseBranch
         )
-        return FormResult(prompt: prompt, agent: agent, intervalMinutes: interval, schedule: schedule, options: options)
+        let project = selectedProject
+        return FormResult(
+            repoPath: project?.rootPath ?? fallbackRepoPath,
+            workspaceID: project?.workspaceID,
+            prompt: prompt,
+            agent: chosenAgent.id,
+            intervalMinutes: interval,
+            schedule: schedule,
+            options: options
+        )
     }
 
     func validateForSubmit() -> String? {
@@ -97,14 +182,16 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate {
         if case let .invalid(msg) = draft.resolve() {
             return msg
         }
-        let modelVal = modelField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !modelVal.isEmpty && !AutomationOptions.isValidModel(modelVal) {
-            return "Model contains invalid characters (allowed: letters, digits, . _ : / -)."
+        if !modelRow.isHidden {
+            let modelVal = modelCombo.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !modelVal.isEmpty && !AutomationOptions.isValidModel(modelVal) {
+                return "Model contains invalid characters (allowed: letters, digits, . _ : / -)."
+            }
         }
         return nil
     }
 
-    private func setupUI() {
+    private func setupUI(defaultProjectIndex: Int) {
         orientation = .vertical
         alignment = .leading
         spacing = 8
@@ -116,9 +203,76 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate {
         addArrangedSubview(promptLabel)
         addArrangedSubview(promptInput)
 
-        agentPopup.addItems(withTitles: ["Claude (claude)", "Codex (codex)", "Gemini (gemini)", "Auto-Routed (auto)"])
+        // Project picker
+        if projects.isEmpty {
+            projectPopup.addItem(withTitle: ProjectGroupResolver.projectGroupDisplayName(forRootPath: fallbackRepoPath))
+            projectPopup.toolTip = fallbackRepoPath
+            projectPopup.isEnabled = false
+        } else {
+            for (idx, proj) in projects.enumerated() {
+                projectPopup.addItem(withTitle: proj.displayName)
+                projectPopup.item(at: idx)?.toolTip = proj.rootPath
+            }
+            projectPopup.selectItem(at: max(0, min(defaultProjectIndex, projects.count - 1)))
+        }
+        projectPopup.target = self
+        projectPopup.action = #selector(projectChanged)
+        addArrangedSubview(labeledRow("Project:", control: projectPopup))
+
+        // Workspace segmented control
+        workspaceSegmented.selectedSegment = 0
+        workspaceSegmented.target = self
+        workspaceSegmented.action = #selector(workspaceModeChanged)
+        addArrangedSubview(labeledRow("Workspace:", control: workspaceSegmented))
+
+        // Base branch row (Worktree)
+        branchRow.orientation = .horizontal
+        branchRow.spacing = 8
+        let branchLabel = NSTextField(labelWithString: "Base branch:")
+        branchLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        branchPopup.addItem(withTitle: "Loading branches...")
+        branchPopup.isEnabled = false
+        branchRow.addArrangedSubview(branchLabel)
+        branchRow.addArrangedSubview(branchPopup)
+        addArrangedSubview(branchRow)
+
+        // Protected branch warning (Current folder)
+        protectedWarningLabel.font = .systemFont(ofSize: 10.5)
+        protectedWarningLabel.textColor = .systemOrange
+        protectedWarningLabel.lineBreakMode = .byWordWrapping
+        protectedWarningLabel.preferredMaxLayoutWidth = 360
+        protectedWarningLabel.isHidden = true
+        addArrangedSubview(protectedWarningLabel)
+
+        // Agent picker
+        agentPopup.addItems(withTitles: agentChoices.map(\.title))
+        agentPopup.target = self
+        agentPopup.action = #selector(agentChanged)
         addArrangedSubview(labeledRow("AI Agent:", control: agentPopup))
 
+        // Model combo (editable)
+        modelRow.orientation = .horizontal
+        modelRow.spacing = 8
+        let modelLabel = NSTextField(labelWithString: "Model:")
+        modelLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        modelCombo.isEditable = true
+        modelCombo.completes = true
+        modelCombo.placeholderString = "Default"
+        modelCombo.delegate = self
+        modelRow.addArrangedSubview(modelLabel)
+        modelRow.addArrangedSubview(modelCombo)
+        addArrangedSubview(modelRow)
+
+        // Effort segmented control
+        effortRow.orientation = .horizontal
+        effortRow.spacing = 8
+        let effortLabel = NSTextField(labelWithString: "Effort:")
+        effortLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        effortRow.addArrangedSubview(effortLabel)
+        effortRow.addArrangedSubview(effortSegmented)
+        addArrangedSubview(effortRow)
+
+        // Repeat popup
         repeatPopup.addItems(withTitles: Self.repeatTitles)
         repeatPopup.target = self
         repeatPopup.action = #selector(repeatChanged)
@@ -206,23 +360,6 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate {
         precheckH.addArrangedSubview(timeoutField)
         addArrangedSubview(precheckLabel)
         addArrangedSubview(precheckH)
-
-        // Model + Effort
-        modelField.placeholderString = "e.g. claude-opus-4-5"
-        modelField.delegate = self
-        effortPopup.addItems(withTitles: Self.effortTitles)
-        let aiRow = NSStackView()
-        aiRow.orientation = .horizontal
-        aiRow.spacing = 8
-        let modelLabel = NSTextField(labelWithString: "Model:")
-        modelLabel.font = .systemFont(ofSize: 11, weight: .medium)
-        let effortLabel = NSTextField(labelWithString: "Effort:")
-        effortLabel.font = .systemFont(ofSize: 11, weight: .medium)
-        aiRow.addArrangedSubview(modelLabel)
-        aiRow.addArrangedSubview(modelField)
-        aiRow.addArrangedSubview(effortLabel)
-        aiRow.addArrangedSubview(effortPopup)
-        addArrangedSubview(aiRow)
     }
 
     private func labeledRow(_ title: String, control: NSView) -> NSStackView {
@@ -234,6 +371,20 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate {
         row.addArrangedSubview(lbl)
         row.addArrangedSubview(control)
         return row
+    }
+
+    @objc private func projectChanged() {
+        reloadProjectGitState()
+        refreshState()
+    }
+
+    @objc private func workspaceModeChanged() {
+        refreshState()
+    }
+
+    @objc private func agentChanged() {
+        rebuildAgentOptions()
+        refreshState()
     }
 
     @objc private func repeatChanged() {
@@ -265,7 +416,72 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate {
         refreshState()
     }
 
+    func comboBoxSelectionDidChange(_ notification: Notification) {
+        refreshState()
+    }
+
+    private func rebuildAgentOptions() {
+        let kind = selectedAgent.kind
+        let models = AutomationFormChoices.models(for: kind)
+        let supportsModel = kind.map { AgentLaunchCommands.supportsModel(kind: $0) } ?? false
+        modelRow.isHidden = !supportsModel
+        modelCombo.removeAllItems()
+        modelCombo.addItems(withObjectValues: models)
+        modelCombo.stringValue = ""
+
+        let efforts = AutomationFormChoices.efforts(for: kind)
+        currentEffortLevels = efforts
+        effortRow.isHidden = efforts.isEmpty
+        let labels = ["Default"] + efforts.map(AutomationFormChoices.effortLabel)
+        let newSeg = NSSegmentedControl(labels: labels, trackingMode: .selectOne, target: nil, action: nil)
+        newSeg.selectedSegment = 0
+        effortRow.removeArrangedSubview(effortSegmented)
+        effortSegmented.removeFromSuperview()
+        effortSegmented = newSeg
+        effortRow.addArrangedSubview(effortSegmented)
+    }
+
+    private func reloadProjectGitState() {
+        let repo = selectedProject?.rootPath ?? fallbackRepoPath
+        branchLoadGeneration += 1
+        let gen = branchLoadGeneration
+        isLoadingBranches = true
+        loadedBranches = []
+        branchPopup.removeAllItems()
+        branchPopup.addItem(withTitle: "Loading branches...")
+        branchPopup.isEnabled = false
+        isProtectedBranch = false
+
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let branches = AutomationFormChoices.branches(repo: repo)
+            let defaultBranch = WorktreeManager().defaultBaseBranch(repoPath: repo)
+            let headBranch = SessionCoordinator.readGitHead(at: repo)
+            let protected = headBranch.map { WorktreeManager.protectedBranches.contains($0) } ?? false
+            await MainActor.run {
+                guard let self, self.branchLoadGeneration == gen else { return }
+                self.isLoadingBranches = false
+                self.loadedBranches = branches
+                self.isProtectedBranch = protected
+                self.branchPopup.removeAllItems()
+                if branches.isEmpty {
+                    self.branchPopup.addItem(withTitle: "(no branches)")
+                    self.branchPopup.isEnabled = false
+                } else {
+                    self.branchPopup.addItems(withTitles: branches)
+                    if let idx = AutomationFormChoices.defaultBranchSelection(branches: branches, default: defaultBranch) {
+                        self.branchPopup.selectItem(at: idx)
+                    }
+                    self.branchPopup.isEnabled = true
+                }
+                self.refreshState()
+            }
+        }
+    }
+
     private func refreshState() {
+        branchRow.isHidden = !isWorktreeMode
+        protectedWarningLabel.isHidden = isWorktreeMode || !isProtectedBranch
+
         switch draft.choice {
         case .manual, .interval:
             timeRow.isHidden = true
@@ -302,9 +518,10 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate {
                 choice: draft.choice, cron: cron, nextRun: nextRun
             )
             let promptOk = !promptInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            let modelVal = modelField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            let modelOk = modelVal.isEmpty || AutomationOptions.isValidModel(modelVal)
-            createButton?.isEnabled = promptOk && modelOk
+            let modelVal = modelCombo.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let modelOk = modelRow.isHidden || modelVal.isEmpty || AutomationOptions.isValidModel(modelVal)
+            let branchOk = !isWorktreeMode || !isLoadingBranches
+            createButton?.isEnabled = promptOk && modelOk && branchOk
         case .invalid(let msg):
             previewLabel.textColor = .systemRed
             previewLabel.stringValue = msg
@@ -313,6 +530,6 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate {
 
         layoutSubtreeIfNeeded()
         let size = fittingSize
-        frame = NSRect(x: 0, y: 0, width: max(340, size.width), height: size.height)
+        frame = NSRect(x: 0, y: 0, width: max(380, size.width), height: size.height)
     }
 }

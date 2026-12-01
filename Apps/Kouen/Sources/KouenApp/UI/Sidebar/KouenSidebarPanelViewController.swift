@@ -956,7 +956,17 @@ final class KouenSidebarPanelViewController: NSViewController {
         let createButton = alert.addButton(withTitle: "Create Job")
         alert.addButton(withTitle: "Cancel")
 
-        let accessory = AutomationFormAccessory(createButton: createButton)
+        let coordinator = SessionCoordinator.shared
+        let activeCwd = coordinator.snapshot.activeWorkspace?.activeTab?.cwd
+        let fallbackCwd = activeCwd ?? FileManager.default.currentDirectoryPath
+        let fallbackRepo = WorktreeManager().repoRoot(for: fallbackCwd) ?? fallbackCwd
+
+        let accessory = AutomationFormAccessory(
+            createButton: createButton,
+            snapshot: coordinator.snapshot,
+            activeCwd: activeCwd,
+            fallbackRepoPath: fallbackRepo
+        )
         alert.accessoryView = accessory
         alert.window.initialFirstResponder = accessory.promptInput
 
@@ -973,14 +983,11 @@ final class KouenSidebarPanelViewController: NSViewController {
             }
             guard let formResult = accessory.result else { return }
 
-            let coordinator = SessionCoordinator.shared
-            let cwd = coordinator.snapshot.activeWorkspace?.activeTab?.cwd ?? FileManager.default.currentDirectoryPath
-            let repo = WorktreeManager().repoRoot(for: cwd) ?? cwd
-            let wsID = coordinator.snapshot.activeWorkspaceID
+            let wsID = formResult.workspaceID ?? coordinator.snapshot.activeWorkspaceID
 
             Task { @MainActor in
                 await coordinator.requestDaemon(.automationCreate(
-                    repoPath: repo,
+                    repoPath: formResult.repoPath,
                     workspaceID: wsID,
                     agent: formResult.agent,
                     prompt: formResult.prompt,
