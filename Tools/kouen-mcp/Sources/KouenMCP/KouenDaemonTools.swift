@@ -960,31 +960,41 @@ struct KouenDaemonTools: Sendable {
     }
 
     func automationCreate(
-        repoPath: String, workspaceId: String?, agent: String, prompt: String, intervalMinutes: Int
+        repoPath: String, workspaceId: String?, agent: String, prompt: String, intervalMinutes: Int,
+        schedule: AutomationSchedule? = nil, options: AutomationOptions? = nil
     ) async -> (AnyCodable?, JSONRPCError?) {
         guard isToolAllowed("kouenAutomationCreate") else { return (nil, disabledError("kouenAutomationCreate")) }
         let workspaceID = workspaceId.flatMap(UUID.init(uuidString:))
         guard let response = await send(.automationCreate(
             repoPath: repoPath, workspaceID: workspaceID, agent: agent, prompt: prompt,
-            intervalMinutes: intervalMinutes
+            intervalMinutes: intervalMinutes, schedule: schedule, options: options
         )) else {
             return (nil, Self.daemonUnavailableError)
         }
-        guard case let .automationInfo(automation) = response, let automation else {
+        switch response {
+        case let .automationInfo(automation):
+            guard let automation else {
+                return (nil, JSONRPCError(code: -32000, message: "Unexpected response to automationCreate"))
+            }
+            return (toolResult(json: Self.automationJSON(automation)), nil)
+        case let .error(message):
+            return (nil, JSONRPCError(code: -32000, message: message))
+        default:
             return (nil, JSONRPCError(code: -32000, message: "Unexpected response to automationCreate"))
         }
-        return (toolResult(json: Self.automationJSON(automation)), nil)
     }
 
     func automationUpdate(
-        id: String, repoPath: String?, agent: String?, prompt: String?, intervalMinutes: Int?
+        id: String, repoPath: String?, agent: String?, prompt: String?, intervalMinutes: Int?,
+        schedule: AutomationSchedule? = nil, options: AutomationOptions? = nil
     ) async -> (AnyCodable?, JSONRPCError?) {
         guard isToolAllowed("kouenAutomationUpdate") else { return (nil, disabledError("kouenAutomationUpdate")) }
         guard let uuid = UUID(uuidString: id) else {
             return (nil, JSONRPCError(code: -32602, message: "'id' is not a valid UUID"))
         }
         guard let response = await send(.automationUpdate(
-            id: uuid, repoPath: repoPath, agent: agent, prompt: prompt, intervalMinutes: intervalMinutes
+            id: uuid, repoPath: repoPath, agent: agent, prompt: prompt, intervalMinutes: intervalMinutes,
+            schedule: schedule, options: options
         )) else {
             return (nil, Self.daemonUnavailableError)
         }
@@ -1055,6 +1065,15 @@ struct KouenDaemonTools: Sendable {
             "agent": .string(automation.agent),
             "prompt": .string(automation.prompt),
             "intervalMinutes": .int(automation.intervalMinutes),
+            "scheduleKind": automation.schedule.map { AnyCodable.string($0.kind.rawValue) } ?? .null,
+            "hour": automation.schedule?.hour.map(AnyCodable.int) ?? .null,
+            "minute": automation.schedule?.minute.map(AnyCodable.int) ?? .null,
+            "weekday": automation.schedule?.weekday.map(AnyCodable.int) ?? .null,
+            "cron": automation.schedule?.cron.map(AnyCodable.string) ?? .null,
+            "precheckCommand": automation.precheckCommand.map(AnyCodable.string) ?? .null,
+            "precheckTimeoutSeconds": automation.precheckTimeoutSeconds.map(AnyCodable.int) ?? .null,
+            "model": automation.model.map(AnyCodable.string) ?? .null,
+            "effort": automation.effort.map(AnyCodable.string) ?? .null,
             "enabled": .bool(automation.enabled),
             "lastRunAt": automation.lastRunAt.map { AnyCodable.string(ISO8601DateFormatter().string(from: $0)) } ?? .null,
             "lastRunStatus": automation.lastRunStatus.map(AnyCodable.string) ?? .null,

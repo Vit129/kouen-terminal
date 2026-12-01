@@ -254,19 +254,37 @@ struct ToolRegistry: Sendable {
             toolDef("kouenAutomationGet", "Get a single Automation by id", [
                 param("id", "string", "Automation UUID"),
             ]),
-            toolDef("kouenAutomationCreate", "Create an Automation. On fire, spawns a session in repoPath, launches agent, then types prompt (requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1)", [
+            toolDef("kouenAutomationCreate", "Create an Automation. On fire, spawns a session in repoPath, launches agent, then types prompt. Supports intervalMinutes or scheduleKind presets/cron, optional precheckCommand (skipped by kouenAutomationRunNow), model, and effort (requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1)", [
                 param("repoPath", "string", "Working directory to spawn the session in"),
                 param("agent", "string", "Agent to launch: 'claude', 'codex', 'kiro', or 'gemini'"),
                 param("prompt", "string", "Text typed into the agent after launch — e.g. \"ทำต่อ agent-memory/plans/p40.../dev-task-progress.md\" to resume a specific plan via this project's own continuation convention"),
-                param("intervalMinutes", "number", "Minutes between auto-fires. 0 disables auto-fire (manual/run-now only)"),
+                param("intervalMinutes", "number", "Legacy auto-fire interval in minutes. 0 disables auto-fire (manual/run-now only); still works when scheduleKind is omitted"),
                 param("workspaceId", "string", "Workspace UUID to spawn in (optional, uses first workspace if omitted)"),
+                param("scheduleKind", "string", "Schedule kind: manual|interval|hourly|daily|weekdays|weekly|cron (optional)"),
+                param("hour", "number", "Hour 0-23 for daily/weekdays/weekly schedules (optional)"),
+                param("minute", "number", "Minute 0-59 for hourly/daily/weekdays/weekly schedules (optional)"),
+                param("weekday", "number", "Weekday 0=Sun..6=Sat for weekly schedule (optional)"),
+                param("cron", "string", "5-field cron expression when scheduleKind is 'cron' (optional)"),
+                param("precheckCommand", "string", "Shell command run in repoPath before firing; non-zero exit skips the run (optional; bypassed by kouenAutomationRunNow)"),
+                param("precheckTimeoutSeconds", "number", "Precheck timeout in seconds, 1-600, default 60 (optional)"),
+                param("model", "string", "Model override passed to the agent CLI (optional)"),
+                param("effort", "string", "Reasoning effort: low|medium|high|xhigh|max (optional)"),
             ]),
-            toolDef("kouenAutomationUpdate", "Update an Automation's repoPath/agent/prompt/intervalMinutes (requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1)", [
+            toolDef("kouenAutomationUpdate", "Update an Automation's fields, schedule, precheck, model, or effort (requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1)", [
                 param("id", "string", "Automation UUID"),
                 param("repoPath", "string", "New working directory (optional)"),
                 param("agent", "string", "New agent (optional)"),
                 param("prompt", "string", "New prompt text (optional)"),
-                param("intervalMinutes", "number", "New auto-fire interval in minutes (optional)"),
+                param("intervalMinutes", "number", "New auto-fire interval in minutes (optional; still works when scheduleKind is omitted)"),
+                param("scheduleKind", "string", "Schedule kind: manual|interval|hourly|daily|weekdays|weekly|cron (optional)"),
+                param("hour", "number", "Hour 0-23 (optional)"),
+                param("minute", "number", "Minute 0-59 (optional)"),
+                param("weekday", "number", "Weekday 0=Sun..6=Sat (optional)"),
+                param("cron", "string", "5-field cron expression (optional)"),
+                param("precheckCommand", "string", "Precheck shell command; empty string clears (optional; bypassed by kouenAutomationRunNow)"),
+                param("precheckTimeoutSeconds", "number", "Precheck timeout in seconds, 1-600 (optional)"),
+                param("model", "string", "Model override; empty string clears (optional)"),
+                param("effort", "string", "Reasoning effort: low|medium|high|xhigh|max; empty string clears (optional)"),
             ]),
             toolDef("kouenAutomationDelete", "Delete an Automation (requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1)", [
                 param("id", "string", "Automation UUID"),
@@ -575,9 +593,19 @@ struct ToolRegistry: Sendable {
             return (nil, JSONRPCError(code: -32602, message: "Missing 'repoPath', 'agent', or 'prompt' parameter"))
         }
         let intervalMinutes = intArg(args["intervalMinutes"], default: 0)
+        let schedule: AutomationSchedule?
+        do {
+            schedule = try parseScheduleArgs(args, intervalMinutes: intervalMinutes)
+        } catch let err as JSONRPCError {
+            return (nil, err)
+        } catch {
+            return (nil, JSONRPCError(code: -32602, message: error.localizedDescription))
+        }
+        let options = parseAutomationOptions(args)
         return await daemonTools.automationCreate(
             repoPath: repoPath, workspaceId: optionalStringArg(args["workspaceId"]),
-            agent: agent, prompt: prompt, intervalMinutes: intervalMinutes
+            agent: agent, prompt: prompt, intervalMinutes: intervalMinutes,
+            schedule: schedule, options: options
         )
     }
 
@@ -587,9 +615,56 @@ struct ToolRegistry: Sendable {
         }
         var intervalMinutes: Int?
         if case let .int(i)? = args["intervalMinutes"] { intervalMinutes = i }
+        let schedule: AutomationSchedule?
+        do {
+            schedule = try parseScheduleArgs(args, intervalMinutes: intervalMinutes)
+        } catch let err as JSONRPCError {
+            return (nil, err)
+        } catch {
+            return (nil, JSONRPCError(code: -32602, message: error.localizedDescription))
+        }
+        let options = parseAutomationOptions(args)
         return await daemonTools.automationUpdate(
             id: id, repoPath: optionalStringArg(args["repoPath"]), agent: optionalStringArg(args["agent"]),
-            prompt: optionalStringArg(args["prompt"]), intervalMinutes: intervalMinutes
+            prompt: optionalStringArg(args["prompt"]), intervalMinutes: intervalMinutes,
+            schedule: schedule, options: options
+        )
+    }
+
+    private func parseScheduleArgs(_ args: [String: AnyCodable], intervalMinutes: Int?) throws -> AutomationSchedule? {
+        guard let kindStr = optionalStringArg(args["scheduleKind"]) else {
+            return nil
+        }
+        guard let kind = AutomationSchedule.Kind(rawValue: kindStr) else {
+            throw JSONRPCError(code: -32602, message: "Unknown scheduleKind '\(kindStr)'")
+        }
+        let hour = args["hour"].flatMap { if case let .int(v) = $0 { return v }; return nil }
+        let minute = args["minute"].flatMap { if case let .int(v) = $0 { return v }; return nil }
+        let weekday = args["weekday"].flatMap { if case let .int(v) = $0 { return v }; return nil }
+        let cron = optionalStringArg(args["cron"])
+        return AutomationSchedule(
+            kind: kind,
+            intervalMinutes: kind == .interval ? (intervalMinutes ?? 0) : nil,
+            hour: hour,
+            minute: minute,
+            weekday: weekday,
+            cron: cron
+        )
+    }
+
+    private func parseAutomationOptions(_ args: [String: AnyCodable]) -> AutomationOptions? {
+        let precheck = optionalStringArg(args["precheckCommand"])
+        let timeout = args["precheckTimeoutSeconds"].flatMap { if case let .int(v) = $0 { return v }; return nil }
+        let model = optionalStringArg(args["model"])
+        let effort = optionalStringArg(args["effort"])
+        if precheck == nil, timeout == nil, model == nil, effort == nil {
+            return nil
+        }
+        return AutomationOptions(
+            precheckCommand: precheck,
+            precheckTimeoutSeconds: timeout,
+            model: model,
+            effort: effort
         )
     }
 
