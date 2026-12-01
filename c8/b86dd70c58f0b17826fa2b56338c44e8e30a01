@@ -1,0 +1,70 @@
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  s_76298e3caa9768::t_479d6ba8f6419f 2671
+Tests/KouenCoreTests/KouenSettingsTests.swift
+  s_76298e3caa9768::t_f66de471c76e91 300-302,304-305
+ARCHITECTURE.md
+  s_76298e3caa9768::t_7b7dca4be2bc18 90
+  s_76298e3caa9768::t_26c3757c88680c 105
+Apps/Kouen/Sources/KouenApp/AppIntents/KouenAppIntents.swift
+  s_76298e3caa9768::t_050e7d5041ae04 45
+CONTEXT.md
+  s_76298e3caa9768::t_13305363316378 120
+docs/MODES.md
+  s_76298e3caa9768::t_58fcc333bec6ae 38
+Apps/Kouen/Sources/KouenApp/Services/NotificationCoordinator.swift
+  s_76298e3caa9768::t_6fb3fb0dccbe28 284
+DESIGN.md
+  s_76298e3caa9768::t_b62354d9a9156a 30
+  s_76298e3caa9768::t_01c6da6a6f2507 65
+docs/agent-hooks/grok.md
+  s_76298e3caa9768::t_495a295a98e7bb 32
+docs/agent-hooks/opencode.md
+  s_76298e3caa9768::t_495a295a98e7bb 40
+docs/agent-hooks/README.md
+  s_76298e3caa9768::t_495a295a98e7bb 53
+Apps/Kouen/Sources/KouenApp/UI/Notifications/AgentInboxPanelView.swift
+  s_76298e3caa9768::t_be190c744a0d72 174
+Apps/Kouen/Sources/KouenApp/Services/SurfaceProgressTracker.swift
+  s_76298e3caa9768::t_9567ac9d2af954 46
+Tests/KouenCoreTests/ExperienceModeTests.swift
+  s_76298e3caa9768::t_9acd97f2c8aac4 80
+Apps/Kouen/Sources/KouenApp/Services/WindowActivator.swift
+  s_76298e3caa9768::t_9134da23d519c8 1-14
+Packages/KouenCore/Sources/KouenCore/Agents/AgentHookInstaller.swift
+  s_76298e3caa9768::t_262fe9b4b55c9d 539
+docs/agent-hooks/codex.md
+  s_76298e3caa9768::t_495a295a98e7bb 39
+docs/agent-hooks/claude-code.md
+  s_76298e3caa9768::t_495a295a98e7bb 61
+docs/agent-hooks/cursor.md
+  s_76298e3caa9768::t_495a295a98e7bb 42
+Apps/Kouen/Sources/KouenApp/Services/DaemonSyncService.swift
+  s_76298e3caa9768::t_53da813fa92b92 68-69
+docs/MULTIPLEXER_GUIDE.md
+  s_76298e3caa9768::t_7e73a0220fccd0 335
+docs/AGENT-HANDBOOK.md
+  s_76298e3caa9768::t_456d9db943d508 463,569
+  s_76298e3caa9768::t_1410600f640693 270
+  s_76298e3caa9768::t_7c9e4b321556f8 232
+  s_76298e3caa9768::t_c6bcc266e5eb05 224
+docs/USAGE.md
+  s_76298e3caa9768::t_7e580acb489b04 78
+Packages/KouenSettings/Sources/KouenSettings/KouenSettings.swift
+  s_76298e3caa9768::t_7e73a0220fccd0 83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c8b86dd70c58f0b17826fa2b56338c44e8e30a01",
+  "prompts": {},
+  "sessions": {
+    "s_76298e3caa9768": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5f461495-a3ce-4c51-99c8-12ec1d8f236f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
