@@ -14,6 +14,7 @@ struct NewTabAgentPickerWhereSection: View {
     @State private var branchesRepo: String?
     @State private var isLoadingBranches = false
     @State private var currentBranch: String?
+    @State private var location: NewTabAgentPickerLogic.Location = .thisWorktree
 
     private typealias Location = NewTabAgentPickerLogic.Location
 
@@ -35,19 +36,22 @@ struct NewTabAgentPickerWhereSection: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Where").font(.caption).foregroundStyle(.secondary)
-                Picker("Where", selection: Binding(
-                    get: { NewTabAgentPickerLogic.location(of: selection) },
-                    set: { setLocation($0) }
-                )) {
+                // Plain @State selection: a computed get/set binding plus a per-segment
+                // `.disabled` left the segmented control stuck on its first segment.
+                Picker("Where", selection: $location) {
                     Text("This worktree").tag(Location.thisWorktree)
-                    Text("New worktree").tag(Location.newWorktree).disabled(repoRoot == nil)
+                    Text("New worktree").tag(Location.newWorktree)
                     Text("Other project").tag(Location.otherProject)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .accessibilityIdentifier("newTabPicker.workspace")
+                .onAppear { location = NewTabAgentPickerLogic.location(of: selection) }
+                .onChange(of: location) { _, new in
+                    if new != NewTabAgentPickerLogic.location(of: selection) { setLocation(new) }
+                }
 
-                if NewTabAgentPickerLogic.location(of: selection) == .thisWorktree, let repo = repoRoot {
+                if location == .thisWorktree, let repo = repoRoot {
                     Label(
                         [currentBranch, (repo as NSString).lastPathComponent].compactMap { $0 }.joined(separator: " · "),
                         systemImage: "arrow.triangle.branch"
@@ -56,14 +60,14 @@ struct NewTabAgentPickerWhereSection: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                } else if repoRoot == nil, NewTabAgentPickerLogic.location(of: selection) != .otherProject {
+                } else if repoRoot == nil, location != .otherProject {
                     Text("Worktree requires a git repository")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
 
-            if NewTabAgentPickerLogic.location(of: selection) == .otherProject {
+            if location == .otherProject {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Project").font(.caption).foregroundStyle(.secondary)
                     Picker("Project", selection: Binding(
