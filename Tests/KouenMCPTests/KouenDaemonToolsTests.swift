@@ -321,9 +321,25 @@ final class KouenDaemonToolsTests: XCTestCase {
               case let .object(props)? = schema["properties"] else {
             return XCTFail("Expected kouenAutomationCreate inputSchema properties")
         }
-        for key in ["scheduleKind", "hour", "minute", "weekday", "cron", "precheckCommand", "precheckTimeoutSeconds", "model", "effort"] {
+        for key in ["scheduleKind", "hour", "minute", "weekday", "cron", "precheckCommand", "precheckTimeoutSeconds", "model", "effort", "workspaceMode", "baseBranch"] {
             XCTAssertNotNil(props[key], "Missing param \(key) on kouenAutomationCreate")
         }
+    }
+
+    func testKouenAutomationCreateRejectsUnknownWorkspaceMode() async {
+        let registry = ToolRegistry(policy: { ToolPolicy(allowControl: true, allowedTools: ["kouenAutomationCreate"]) })
+        let params: AnyCodable = .object([
+            "name": .string("kouenAutomationCreate"),
+            "arguments": .object([
+                "repoPath": .string("/tmp"),
+                "agent": .string("claude"),
+                "prompt": .string("hi"),
+                "workspaceMode": .string("invalid-mode"),
+            ]),
+        ])
+        let (result, error) = await registry.callTool(params: params)
+        XCTAssertNil(result)
+        XCTAssertEqual(error?.code, -32602)
     }
 
     func testKouenAutomationRunNowBlockedWhenGateClosed() async {

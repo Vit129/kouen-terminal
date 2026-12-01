@@ -269,10 +269,12 @@ struct ToolRegistry: Sendable {
                 param("precheckTimeoutSeconds", "number", "Precheck timeout in seconds, 1-600, default 60 (optional)"),
                 param("model", "string", "Model override passed to the agent CLI (optional)"),
                 param("effort", "string", "Reasoning effort: low|medium|high|xhigh|max (optional)"),
+                param("workspaceMode", "string", "Where to run: 'current' (repoPath directly) or 'worktree' (fresh .kouen-worktrees/auto-* on branch auto/<id8>-<stamp> off baseBranch) (optional)"),
+                param("baseBranch", "string", "Local base branch for worktree mode; defaults to repo default branch (optional)"),
             ]),
             toolDef("kouenAutomationUpdate", "Update an Automation's fields, schedule, precheck, model, or effort (requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1)", [
                 param("id", "string", "Automation UUID"),
-                param("repoPath", "string", "New working directory (optional)"),
+                param("repoPath", "string", "New working directory / project repo path (optional)"),
                 param("agent", "string", "New agent (optional)"),
                 param("prompt", "string", "New prompt text (optional)"),
                 param("intervalMinutes", "number", "New auto-fire interval in minutes (optional; still works when scheduleKind is omitted)"),
@@ -285,6 +287,8 @@ struct ToolRegistry: Sendable {
                 param("precheckTimeoutSeconds", "number", "Precheck timeout in seconds, 1-600 (optional)"),
                 param("model", "string", "Model override; empty string clears (optional)"),
                 param("effort", "string", "Reasoning effort: low|medium|high|xhigh|max; empty string clears (optional)"),
+                param("workspaceMode", "string", "Workspace mode: 'current' or 'worktree' (fresh .kouen-worktrees/auto-* with branch auto/<id8>-<stamp>); empty string clears (optional)"),
+                param("baseBranch", "string", "Base branch for worktree mode; empty string clears (optional)"),
             ]),
             toolDef("kouenAutomationDelete", "Delete an Automation (requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1)", [
                 param("id", "string", "Automation UUID"),
@@ -594,14 +598,15 @@ struct ToolRegistry: Sendable {
         }
         let intervalMinutes = intArg(args["intervalMinutes"], default: 0)
         let schedule: AutomationSchedule?
+        let options: AutomationOptions?
         do {
             schedule = try parseScheduleArgs(args, intervalMinutes: intervalMinutes)
+            options = try parseAutomationOptions(args)
         } catch let err as JSONRPCError {
             return (nil, err)
         } catch {
             return (nil, JSONRPCError(code: -32602, message: error.localizedDescription))
         }
-        let options = parseAutomationOptions(args)
         return await daemonTools.automationCreate(
             repoPath: repoPath, workspaceId: optionalStringArg(args["workspaceId"]),
             agent: agent, prompt: prompt, intervalMinutes: intervalMinutes,
@@ -616,14 +621,15 @@ struct ToolRegistry: Sendable {
         var intervalMinutes: Int?
         if case let .int(i)? = args["intervalMinutes"] { intervalMinutes = i }
         let schedule: AutomationSchedule?
+        let options: AutomationOptions?
         do {
             schedule = try parseScheduleArgs(args, intervalMinutes: intervalMinutes)
+            options = try parseAutomationOptions(args)
         } catch let err as JSONRPCError {
             return (nil, err)
         } catch {
             return (nil, JSONRPCError(code: -32602, message: error.localizedDescription))
         }
-        let options = parseAutomationOptions(args)
         return await daemonTools.automationUpdate(
             id: id, repoPath: optionalStringArg(args["repoPath"]), agent: optionalStringArg(args["agent"]),
             prompt: optionalStringArg(args["prompt"]), intervalMinutes: intervalMinutes,
@@ -652,19 +658,26 @@ struct ToolRegistry: Sendable {
         )
     }
 
-    private func parseAutomationOptions(_ args: [String: AnyCodable]) -> AutomationOptions? {
+    private func parseAutomationOptions(_ args: [String: AnyCodable]) throws -> AutomationOptions? {
         let precheck = optionalStringArg(args["precheckCommand"])
         let timeout = args["precheckTimeoutSeconds"].flatMap { if case let .int(v) = $0 { return v }; return nil }
         let model = optionalStringArg(args["model"])
         let effort = optionalStringArg(args["effort"])
-        if precheck == nil, timeout == nil, model == nil, effort == nil {
+        let workspaceMode = optionalStringArg(args["workspaceMode"])
+        if let workspaceMode, !workspaceMode.isEmpty, !AutomationOptions.allowedWorkspaceModes.contains(workspaceMode) {
+            throw JSONRPCError(code: -32602, message: "Unknown workspaceMode '\(workspaceMode)'. Valid values: current, worktree")
+        }
+        let baseBranch = optionalStringArg(args["baseBranch"])
+        if precheck == nil, timeout == nil, model == nil, effort == nil, workspaceMode == nil, baseBranch == nil {
             return nil
         }
         return AutomationOptions(
             precheckCommand: precheck,
             precheckTimeoutSeconds: timeout,
             model: model,
-            effort: effort
+            effort: effort,
+            workspaceMode: workspaceMode,
+            baseBranch: baseBranch
         )
     }
 

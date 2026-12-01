@@ -1074,6 +1074,8 @@ struct KouenDaemonTools: Sendable {
             "precheckTimeoutSeconds": automation.precheckTimeoutSeconds.map(AnyCodable.int) ?? .null,
             "model": automation.model.map(AnyCodable.string) ?? .null,
             "effort": automation.effort.map(AnyCodable.string) ?? .null,
+            "workspaceMode": .string(automation.workspaceMode == "worktree" ? "worktree" : "current"),
+            "baseBranch": automation.baseBranch.map(AnyCodable.string) ?? .null,
             "enabled": .bool(automation.enabled),
             "lastRunAt": automation.lastRunAt.map { AnyCodable.string(ISO8601DateFormatter().string(from: $0)) } ?? .null,
             "lastRunStatus": automation.lastRunStatus.map(AnyCodable.string) ?? .null,
