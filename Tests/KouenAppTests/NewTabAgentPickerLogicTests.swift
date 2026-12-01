@@ -167,4 +167,29 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
         let cmd = NewTabAgentPickerLogic.command(for: selection, mode: .local, cwd: "/tmp/wt-path")
         XCTAssertEqual(cmd, "cursor /tmp/wt-path")
     }
+
+    func testDefaultsRoundTripExcludesPrompt() {
+        let suiteName = "NewTabAgentPickerDefaultsTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let agents = NewTabAgentPickerLogic.agentChoices()
+        let claude = agents.first(where: { $0.kind == .claudeCode })!
+        let saved = NewTabAgentPickerLogic.Selection(
+            agent: claude,
+            model: "claude-opus-4-8",
+            effort: "high",
+            prompt: "secret prompt",
+            useWorktree: true,
+            baseBranch: "main"
+        )
+        NewTabAgentPickerDefaults.save(saved, defaults: defaults)
+
+        let loaded = NewTabAgentPickerDefaults.load(agents: agents, defaults: defaults)
+        XCTAssertEqual(loaded.agent, claude)
+        XCTAssertEqual(loaded.model, "claude-opus-4-8")
+        XCTAssertEqual(loaded.effort, "high")
+        XCTAssertEqual(loaded.prompt, "")
+        XCTAssertTrue(loaded.useWorktree)
+    }
 }
