@@ -1,0 +1,31 @@
+Packages/KouenCore/Sources/KouenCore/Automations/AutomationSchedule+Next.swift
+  s_b48abdef16b962::t_78d5235c142435 1-43
+Packages/KouenCore/Sources/KouenCore/Automations/CronExpression.swift
+  s_3418470ca574e6::t_15b6ca7934b2eb 1-185
+Tests/KouenCoreTests/CronExpressionTests.swift
+  s_b48abdef16b962::t_b132557610f5be 1-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1cdfb8a71dca5efe3f6b3e0b875e37f47e5e513e",
+  "prompts": {},
+  "sessions": {
+    "s_3418470ca574e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "08d84fe8-3bdd-4ff6-9d96-18f5f2abbd90",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    },
+    "s_b48abdef16b962": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9a3e4c96-af67-4fa1-b104-a29bba0cec67",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}

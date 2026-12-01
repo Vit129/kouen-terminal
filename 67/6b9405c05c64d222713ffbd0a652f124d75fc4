@@ -1,0 +1,25 @@
+Tests/KouenMCPTests/KouenDaemonToolsTests.swift
+  s_3418470ca574e6::t_e86ff5d00bc2bc 324,329-344
+Tools/kouen-mcp/Sources/KouenMCP/KouenDaemonTools.swift
+  s_3418470ca574e6::t_fd8b43b988e585 1077-1078
+Tools/kouen-mcp/Sources/KouenMCP/ToolRegistry.swift
+  s_3418470ca574e6::t_c24773d0c3d4c7 272-273,277,290-291,601,604,624,627,661,666-671,678-680
+docs/mcp-tools.md
+  s_3418470ca574e6::t_3f742f0ecf27f7 47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "676b9405c05c64d222713ffbd0a652f124d75fc4",
+  "prompts": {},
+  "sessions": {
+    "s_3418470ca574e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "08d84fe8-3bdd-4ff6-9d96-18f5f2abbd90",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}

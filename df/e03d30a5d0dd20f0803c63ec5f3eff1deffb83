@@ -1,0 +1,37 @@
+Apps/Kouen/Sources/KouenApp/UI/Automations/AutomationScheduleFormatter.swift
+  s_3418470ca574e6::t_58cb208a72e544 1-61
+Apps/Kouen/Sources/KouenApp/UI/Automations/AutomationsFleetModel.swift
+  s_581db59343cee9::t_760f1d23888da8 48-49,194-195,356-357
+Apps/Kouen/Sources/KouenApp/UI/Automations/AutomationsFleetView.swift
+  s_581db59343cee9::t_21725cb56a4c48 368,473,475,477
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/AutomationFormAccessory.swift
+  s_581db59343cee9::t_3e959b9406a518 1-318
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/KouenSidebarPanelViewController.swift
+  s_581db59343cee9::t_a4f3156bcff054 956,959-974,976-979,981-993
+Tests/KouenAppTests/AutomationScheduleFormatterTests.swift
+  s_581db59343cee9::t_389b319b83d29d 1-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dfe03d30a5d0dd20f0803c63ec5f3eff1deffb83",
+  "prompts": {},
+  "sessions": {
+    "s_3418470ca574e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "08d84fe8-3bdd-4ff6-9d96-18f5f2abbd90",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    },
+    "s_581db59343cee9": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "56abce47-b590-4f87-9ffb-b078390f45eb",
+        "model": "claude-haiku-5.5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}

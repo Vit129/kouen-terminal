@@ -1,0 +1,29 @@
+Packages/KouenCore/Sources/KouenCore/Automations/PrecheckRunner.swift
+  s_b48abdef16b962::t_837bf93178c370 1-51
+Tests/KouenCoreTests/PrecheckRunnerTests.swift
+  s_f51dc2bf728690::t_a2413f8ff35a51 1-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "94fb6475761c9e8b9773b9bd2b693fcc2c567a63",
+  "prompts": {},
+  "sessions": {
+    "s_b48abdef16b962": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9a3e4c96-af67-4fa1-b104-a29bba0cec67",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    },
+    "s_f51dc2bf728690": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7ba9fae1-0a38-461e-bdbf-91fcd4f8797f",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}

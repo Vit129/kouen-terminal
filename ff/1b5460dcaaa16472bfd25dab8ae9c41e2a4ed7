@@ -1,0 +1,21 @@
+Packages/KouenCore/Sources/KouenCore/Automations/AutomationStore.swift
+  s_b48abdef16b962::t_2aec74cc010d5d 24-36,42-47,61-65,90-91,95,101-102,105-107,110-115,117,127-128,135,139-144,146-147,149-163,178,180-183,185,219-221,229-265
+Tests/KouenCoreTests/AutomationStoreTests.swift
+  s_b48abdef16b962::t_83793146166deb 97-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ff1b5460dcaaa16472bfd25dab8ae9c41e2a4ed7",
+  "prompts": {},
+  "sessions": {
+    "s_b48abdef16b962": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9a3e4c96-af67-4fa1-b104-a29bba0cec67",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
