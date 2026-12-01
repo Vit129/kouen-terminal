@@ -139,7 +139,7 @@ struct NewTabAgentPickerView: View {
                                 Button("Default") { selection.model = "" }
                                 Divider()
                                 ForEach(models, id: \.self) { m in
-                                    Button(m) { selection.model = m }
+                                    Button(NewTabAgentPickerLogic.modelLabel(m, agyCatalog: agyCatalog)) { selection.model = m }
                                 }
                             } label: {
                                 Image(systemName: "chevron.down")

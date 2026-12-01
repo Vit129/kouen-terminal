@@ -80,7 +80,22 @@ public enum NewTabAgentPickerLogic {
     static let pickerKinds: Set<AgentKind> = [.claudeCode, .antigravity]
 
     /// Full Claude ids known to this release; the Claude ids `agy models` reports are added live.
-    static let claudeModelIDs = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+    /// Same order as Claude Code's `/model` menu.
+    static let claudeModelIDs = [
+        "claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-haiku-5-5",
+        "claude-fable-5-1", "claude-haiku-4-5", "claude-sonnet-5",
+    ]
+
+    /// Menu label: agy's own label when it has one, else `claude-opus-5-5` → `Opus 5.5`.
+    public static func modelLabel(_ id: String, agyCatalog: AgyModelCatalog.Catalog?) -> String {
+        if let pair = agyCatalog?.models.first(where: { $0.first == id }), pair.count > 1,
+           !id.hasPrefix("claude-") {
+            return pair[1]
+        }
+        let parts = id.split(separator: "-")
+        guard parts.count >= 3, parts[0] == "claude" else { return id }
+        return parts[1].capitalized + " " + parts.dropFirst(2).joined(separator: ".")
+    }
 
     /// Model ids for the picker menu: `agy models` for agy, Claude's aliases for Claude.
     public static func models(for kind: AgentKind, agyCatalog: AgyModelCatalog.Catalog?) -> [String] {
