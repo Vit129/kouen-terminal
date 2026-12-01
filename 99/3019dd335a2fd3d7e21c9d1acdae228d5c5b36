@@ -1,0 +1,25 @@
+Packages/KouenTerminalKit/Sources/KouenTerminalKit/KouenTerminalSurfaceView+SelectionAndLinks.swift
+  s_b48abdef16b962::t_ac93d467f62fcc 544-552
+Tests/KouenTerminalEngineTests/EngineConformanceTests.swift
+  s_b48abdef16b962::t_7e10d7be347ecb 387-397
+Packages/KouenTerminalEngine/Sources/KouenTerminalEngine/URLDetection.swift
+  s_b48abdef16b962::t_6d3cea00c833ee 94-97
+Packages/KouenTerminalKit/Sources/KouenTerminalKit/KouenTerminalSurfaceView+Find.swift
+  s_b48abdef16b962::t_e9f40c5e0bfa56 90-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "993019dd335a2fd3d7e21c9d1acdae228d5c5b36",
+  "prompts": {},
+  "sessions": {
+    "s_b48abdef16b962": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9a3e4c96-af67-4fa1-b104-a29bba0cec67",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
