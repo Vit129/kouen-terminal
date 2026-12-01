@@ -1,0 +1,21 @@
+Packages/KouenCore/Sources/KouenCore/Automations/AutomationScheduleDraft.swift
+  s_b48abdef16b962::t_5d4458cb3c44ce 1-133
+Tests/KouenCoreTests/AutomationScheduleDraftTests.swift
+  s_b48abdef16b962::t_5e2d18b2b58c96 1-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f4f2f9934593b1efe8054d7cca975037f97c3cbc",
+  "prompts": {},
+  "sessions": {
+    "s_b48abdef16b962": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9a3e4c96-af67-4fa1-b104-a29bba0cec67",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
