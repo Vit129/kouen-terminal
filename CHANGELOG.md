@@ -5,6 +5,12 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.24.8] - 2026-12-01
+
+### Fixed
+- Plain click opens links even when the program tracks the mouse ([`c4b38c1`](https://github.com/Vit129/kouen-terminal/commit/c4b38c1642251af50d55bb35bee9900007febad9))
+
+
 ## [4.24.7] - 2026-12-01
 
 ### Added
