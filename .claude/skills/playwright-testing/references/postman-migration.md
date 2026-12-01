@@ -290,7 +290,7 @@ Before declaring a migration complete, confirm:
 
 ## Self-Learning
 
-After user approves the output, per the `agent-memory` skill's promotion flow (or `docs/skill-learning.md`):
+After user approves the output, per the `memory` skill's promotion flow (or `docs/skill-learning.md`):
 
 1. **Record good example:** Patch the approved output pattern into this file (or `SKILL.md`), not a separate lessons log
 2. **Record failures:** If output required manual correction → note what went wrong for next time

@@ -127,13 +127,14 @@ def main(argv):
     days = int(argv[argv.index("--days") + 1]) if "--days" in argv else 7
     parts = [section(n, c, days) for n, c in AGENTS.items() if c["root"].is_dir()]
     parts += [x for x in [agy_section(days)] if x]
-    hooks = next((d for d in (HERE.parent / "hooks", HERE.parent.parent / "hooks") if (d / "work-log.py").is_file()), None)
+    hooks_bin = next((p for p in (HERE.parent / "hooks" / "aodd-hooks", HERE.parent.parent / "hooks" / "aodd-hooks",
+                                  HERE.parent / "hooks-rs" / "target" / "release" / "aodd-hooks") if p.is_file()), None)
     month = datetime.date.today().strftime("%Y-%m")
-    for title, cmd in ((f"Work Log {month}", hooks and [hooks / "work-log.py", "--report", month]),
-                       ("Skill learning loop", [HERE / "skill_learning_report.py"])):
+    for title, cmd in ((f"Work Log {month}", hooks_bin and [str(hooks_bin), "work-log", "--report", month]),
+                       ("Skill learning loop", [sys.executable, str(HERE / "skill_learning_report.py")])):
         if not cmd:
             continue
-        rep = subprocess.run([sys.executable, *map(str, cmd)], capture_output=True, text=True).stdout
+        rep = subprocess.run(cmd, capture_output=True, text=True).stdout
         parts.append(f"## {title}\n\n" + "\n".join(rep.splitlines()[-40:]))
     out.write_text("\n\n".join(parts))
     return 0

@@ -1,15 +1,7 @@
 ---
 name: frontend-dev
 description: >
-  Thai triggers: "ทำหน้าเว็บ", "เขียน component", "ทำ UI ตาม design", "ทำแอป React/Flutter".
-  This skill should be used when the user asks to "build a React app",
-  "create a Flutter widget", "set up Tailwind",
-  "configure Vite", "build Android Kotlin UI",
-  "build iOS Swift UI", "write a component",
-  "implement this design in code", "implement design", "set up Next.js",
-  "use Server Components", "use React 19 hooks", "use useActionState", "use useOptimistic",
-  or needs frontend development guidance for web or mobile applications.
-  Use this for IMPLEMENTATION (how to code it), not design decisions (what to build).
+  Frontend implementation, how to code it (not what to design): "ทำหน้าเว็บ", "เขียน component", "ทำ UI ตาม design", "build a React app", "create a Flutter widget", "set up Tailwind/Vite/Next.js", "implement this design", React 19 hooks, Android Kotlin or iOS Swift UI.
 version: 1.0.1
 ---
 
@@ -66,7 +58,8 @@ a dedicated skill). For a native mobile or Flutter task, fall back to `rules/ai-
 5. **Write LLM-friendly comments** — Non-trivial functions get JSDoc/TSDoc with: what + why + who calls + params/return/throws.
 6. **Follow platform patterns** — React 19: useActionState, useOptimistic. Next.js 15: Server vs Client Components. Mobile: MVVM, proper state management.
 7. **Apply shared standards** — Environment config, error handling, logging, navigation, fresh provider/store per test.
-8. **Verify build** — `data-testid` present, all 4 UI states handled, build passes, TypeScript clean (`tsc --noEmit`).
+8. **fe-code-review** — check your own change against `references/shared/frontend-code-review.md` before the build; this is not the pre-merge `/sdlc-review`.
+9. **Verify build** — `data-testid` present, all 4 UI states handled, build passes, TypeScript clean (`tsc --noEmit`).
 
 ## ⚠️ Gotchas
 
@@ -141,11 +134,11 @@ Before declaring frontend implementation complete, confirm:
 | Existing component patterns in codebase | Source code | Match conventions, reuse patterns |
 | `references/web/` | Reference docs | Web-specific implementation patterns (React/Next.js/Tailwind/Vite) |
 | `uxui-designer` skill output (if exists) | Design spec | Component specs and design tokens |
-| `rules/coding.md` & `rules/aodd.md` | Rule | Core engineering principles and verification gates |
+| `rules/coding.md` & `rules/ai-sdlc-workflow.md` | Rule | Core engineering principles and verification gates |
 | `rules/data-testid-mapping.md` | Rule | Canonical `data-testid` naming — `references/shared/testability-standards.md` implements it, doesn't redefine it |
 | `knowledge/` | Lessons learnt | Check before execute |
 
-Related: drive the implementation test-first (Red→Green), then review the diff before merge against `references/shared/frontend-code-review.md`'s checklist.
+Related: drive the implementation test-first (Red→Green). After Phase 5 verification passes, use `/sdlc-review` on the diff before merge with `references/shared/frontend-code-review.md`'s checklist.
 
 ## Human-in-the-Loop Points
 
@@ -155,7 +148,7 @@ Related: drive the implementation test-first (Red→Green), then review the diff
 | After state management choice | Single select (local vs global vs server) | When multiple state approaches are valid |
 | After UI states implementation | Open field | Review loading/empty/error state handling |
 
-**Rule:** At decision points, always present 2-3 options with tradeoffs — never a single answer.
+For decision points, follow `rules/ai-sdlc-workflow.md` § Boss mode.
 
 ## Pitfalls (verified)
 
@@ -165,9 +158,3 @@ Related: drive the implementation test-first (Red→Green), then review the diff
 - **Chart.js plugins:** register per chart (`plugins: [plugin]` / `plugins={[plugin]}`), not globally — global plugin ids collide.
 - **iOS Safari modal:** lock `overflow` on both `document.documentElement` and `document.body` on mount, restore on unmount, or the page behind scrolls.
 - **Mobile full-height drawer:** use `100dvh` (not `100vh`) and `flex-shrink: 0` on children so it can scroll on short screens; only block touch-move when `scrollHeight == clientHeight`.
-
-## Self-Update (after every use)
-
-This skill is its own memory. When using it brought a correction, a gotcha,
-or a wrong/missing step, and the fix was verified, patch this file in place: a UI/state pattern or pitfall goes in its section; depth goes to `references/<topic>.md`.
-Then bump `version` (patch) and `last_improved`. Procedure: `docs/skill-learning.md`.

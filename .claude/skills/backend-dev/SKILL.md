@@ -1,13 +1,7 @@
 ---
 name: backend-dev
 description: >
-  Thai triggers: "ออกแบบ API", "ทำ backend", "ออกแบบ database", "ทำ auth/login", "ทำ Docker".
-  This skill should be used when the user asks to "design an API",
-  "set up authentication", "design the database schema",
-  "build a backend service", "create a REST endpoint",
-  "dockerize the app", or needs guidance on API design, database schema
-  design, authentication, or Docker — language-agnostic backend architecture,
-  not language-specific implementation syntax.
+  Backend design, language-agnostic: "ออกแบบ API", "ทำ backend", "ออกแบบ database", "ทำ auth/login", "ทำ Docker", "design an API", "set up authentication", "design the database schema", "create a REST endpoint", "dockerize the app". Not language-specific syntax.
 version: 1.0.0
 ---
 
@@ -47,7 +41,7 @@ Build and maintain backend services and APIs.
 4. **Database discipline** — Create migration files for EVERY schema change. Use batch queries (WHERE IN, JOIN) — never DB calls inside loops. Include timestamps on all resources.
 5. **Write LLM-friendly comments** — Every non-trivial function gets: what + why + who calls + params/return/throws.
 6. **Framework patterns** — Node.js: Express/Fastify/NestJS. Python: FastAPI/Django. C#: ASP.NET Core + EF Core + Clean Architecture. C++: Modern C++17/20, CMake, RAII.
-7. **Code review** — Static audit: validation present, auth applied, no N+1, no secrets, migrations exist, comments present.
+7. **be-code-review** — self-check while building, against `references/backend-code-review.md` (the pre-merge `/sdlc-review` comes later, after Phase 5): validation present, auth applied, no N+1, no secrets, migrations exist, comments present.
 8. **Verify build** — `npm run build` / `dotnet build` / `python -m py_compile` passes clean.
 
 ## ⚠️ Gotchas
@@ -89,10 +83,10 @@ Write comments that AI agents can understand — not just humans:
 | Existing API patterns in codebase | Source code | Match conventions, avoid inconsistency |
 | DB schema / migrations folder | Database | Understand current data model |
 | `references/*.md` (one per concern) | Skill reference | API design, DB, auth, Docker — no framework-specific reference, see Inline Process step 1 |
-| `rules/coding.md` & `rules/aodd.md` | Rule | Core engineering principles and verification gates |
+| `rules/coding.md` & `rules/ai-sdlc-workflow.md` | Rule | Core engineering principles and verification gates |
 | `knowledge/` | Lessons learnt | Check before execute |
 
-Related: drive the implementation test-first (Red→Green), then review the diff before merge against `references/backend-code-review.md`'s checklist.
+Related: drive the implementation test-first (Red→Green). After Phase 5 verification passes, use `/sdlc-review` on the diff before merge with `references/backend-code-review.md`'s checklist.
 
 ## Human-in-the-Loop Points
 
@@ -102,10 +96,4 @@ Related: drive the implementation test-first (Red→Green), then review the diff
 | After implementation approach selection | Single select (framework/pattern choice) | When multiple valid approaches exist |
 | After security review | Open field | Before deploying auth/data changes |
 
-**Rule:** At decision points, always present 2-3 options with tradeoffs — never a single answer.
-
-## Self-Update (after every use)
-
-This skill is its own memory. When using it brought a correction, a gotcha,
-or a wrong/missing step, and the fix was verified, patch this file in place: an API/DB pattern or pitfall goes in its section; depth goes to `references/<topic>.md`.
-Then bump `version` (patch) and `last_improved`. Procedure: `docs/skill-learning.md`.
+For decision points, follow `rules/ai-sdlc-workflow.md` § Boss mode.

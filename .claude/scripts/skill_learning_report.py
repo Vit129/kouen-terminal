@@ -2,7 +2,7 @@
 
   capture yield   sessions where hooks/skill-capture-nudge.py fired, and what the session did next
                   (wrote/patched a skill, or declined); test sessions with no transcript are skipped
-  recall use      hooks/memory-recall.py hits (recall-hits.jsonl, agent-memory module) that were then opened
+  recall use      aodd-hooks memory recall hits (recall-hits.jsonl, memory module) that were then opened
                   with Read in the same session
   per skill       each `origin: auto-captured` skill (Claude home and $AODD_REPOS/*/.claude/skills): created
                   date, Skill-tool invocations since then
@@ -184,7 +184,7 @@ def curate(calls, today: date | None = None):
     for i, a in enumerate(keys):
         for b in keys[i + 1:]:
             if Path(a).parent.name == Path(b).parent.name:
-                continue  # same skill copied into several projects, not a merge candidate
+                continue  # same skill copied into several projects (e.g. a shared tool skill), not a merge candidate
             u = descs[a] | descs[b]
             if u and len(descs[a] & descs[b]) / len(u) >= OVERLAP:
                 overlap.append((Path(a).parent.name, Path(b).parent.name))

@@ -1,15 +1,9 @@
 ---
 name: playwright-testing
 description: >
-  skill should used when user asks "write Playwright tests", "เขียน Playwright tests",
-  "review test code", "review test", "run tests", "รัน tests", "fix failing tests",
-  "แก้ test ที่ fail", "heal test failures", "heal failures", "visual regression test",
-  "screenshot comparison", "accessibility test", "axe-core", "WCAG", "component test",
-  "test React component in browser", "ทดสอบ React component", "check Playwright coding standards",
-  "Playwright rules", "what are the Playwright rules", "convert Postman to Playwright",
-  "postman to playwright", "แปลง Postman เป็น Playwright", or needs full Playwright
-  automation cycle: write code, review quality, execute tests, auto-heal failures.
-version: 1.2.1
+  Playwright test work: "write Playwright tests", "เขียน Playwright tests", "review test code", "run tests", "fix failing tests", "heal failures", "visual regression", "accessibility test", "axe-core", "component test", "Playwright rules", "convert Postman to Playwright". Covers write, review, run and auto-heal.
+version: 1.2.2
+last_improved: 2026-11-30
 ---
 
 # Playwright Testing
@@ -20,7 +14,7 @@ version: 1.2.1
 |-----------|---------|
 | `rules/playwright/` | MUST read before writing/reviewing any code (`pw-coding-standards.md`, `api.md`, `web-ui.md`) |
 | `rules/data-testid-mapping.md` | MUST read before naming a `data-testid` — shared with `robotframework-testing`'s `accessibility_id` naming |
-| `rules/coding.md` & `rules/aodd.md` | Core engineering principles and verification gates |
+| `rules/coding.md` & `rules/ai-sdlc-workflow.md` | Core engineering principles and verification gates |
 | `references/runtime-inspection.md` | Navigate, screenshot, inspect live pages via plain `npx playwright` commands |
 | `knowledge/` (project memory) | Project patterns & lessons learned — prevent repeat failures |
 
@@ -60,6 +54,7 @@ Selector/wait/`waitForTimeout` rules live in `rules/playwright/` (loaded via Req
 - **Screenshot baseline mismatch on CI** — macOS vs Linux font rendering differs. Always generate baselines on CI, not locally.
 - **DB seed not cleaned up** — data written via db-writer persists and pollutes later tests. Always teardown in `afterEach` or use transaction rollback.
 - **Automated visit wipes real data** — a dev server wired to production backends will happily save from a headless run. Before any automated visit, stub every write (`page.route('**/*', r => r.request().method() === 'POST' ? r.fulfill(...) : r.continue())`) and GET-snapshot the remote data first.
+- **Generated report shows as modified after a run** — `git status` lists `playwright-report/` or `test-results/` files: they were committed before the `.gitignore` entry (ignore does not apply to tracked files). Check `git ls-files <report-dir>`; untrack with `git rm --cached <file>` and commit, never restore-and-forget. A tracked report dirties the tree on every run and voids audits that check for writes.
 - **`Executable doesn't exist … chromium-NNNN`** — browsers not installed for this project: `npx playwright install chromium`. A CLI proxy (RTK) may hide this behind a generic error; read its raw log.
 
 ## Anti-Rationalization
@@ -89,7 +84,7 @@ Before declaring implementation complete:
 - [ ] POM instantiated fresh per test (no state leak)
 - [ ] DB seed has corresponding teardown in `afterEach`
 - [ ] Tests pass locally
-- [ ] `playwright-code-review.md` checklist passed
+- [ ] **pw-code-review**: the `references/playwright-code-review.md` checklist passed as your own check before handoff (merge review stays with `/sdlc-review`)
 - [ ] `knowledge/` checked before writing new patterns
 
 ## Human-in-the-Loop Points
@@ -101,26 +96,20 @@ Before declaring implementation complete:
 | Self-heal exhausted (workflow.md's attempt cap) | Accept heal / manual fix / skip test | After heal attempts run out |
 | Before committing healed code | Review weakened assertions | Every heal |
 
-## Self-Update (after every use)
-
-This skill is its own memory. When using it brought a correction, a gotcha,
-or a wrong/missing step, and the fix was verified, patch this file in place: a locator/wait pattern that held across features; for a self-heal, symptom -> root cause -> fix.
-Then bump `version` (patch) and `last_improved`. Procedure: `docs/skill-learning.md`.
-
 ## Bug Life Cycle Integration (GUARD state)
 
 When writing a regression test after a bug fix, this skill is the GUARD state:
 
 ```text
-debug-mantra (FIX) — fix validated
+bug-hunt (FIX) — fix validated
       ↓
 playwright-testing ← YOU ARE HERE (GUARD) — regression test
       ↓
-post-mortem (CLOSED) — document root cause
+incident-record (CLOSED) — document root cause
 ```
 
 Regression test rules:
 - Must fail without the fix applied, pass with it
 - Name it with the bug reference: `[TS-XXX] regression: {bug description}`
 - Tag `@regression` for easy filtering
-- After GUARD passes → offer to write a post-mortem
+- After GUARD passes → offer to write an incident record (`skills/ai-sdlc/references/incident-record.md`)

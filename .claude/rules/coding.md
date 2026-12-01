@@ -1,5 +1,4 @@
 ---
-# Single place to register a language: add its extension here + one row in coding/programming-language.md
 paths:
   - "**/*.{swift,py,js,jsx,mjs,cjs,ts,tsx,go,rs,sh,c,h,m,java,kt,kts,cpp,cc,cxx,hpp,hh,cs,gd}"
 ---
@@ -20,7 +19,6 @@ Before implementing:
 - If something is unclear, stop. Name what's confusing. Ask.
 - **Scope = every place the change must reach:** read the task and the code it touches, then list the callers, tests, fixtures, config and exports the change affects, and what it could break for users (data it would destroy or expose, callers that stop working). That is scope; extra features are not.
 - **Architecture-First (Medium+ tasks, Dev & QA):** before writing code or tests that add or split files, state a short separation plan (where logic, UI/integration, and tests/fixtures go) — see § Anti-Monolith & Separation Pattern.
-- **Plan co-location:** when planning a project or feature, put the architecture document in `$AODD_PLANS/<feature>/<feature>-architecture.md` (or `<feature>-architecture/`), in the same folder as `ai-sdlc-task-progress.md`. Do not scatter planning documents.
 
 ## 2. Simplicity First
 
@@ -53,19 +51,22 @@ Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, sim
 - **Mark a deliberate shortcut** that has a known ceiling (global lock, O(n²) scan, naive heuristic) with a comment `shortcut: <the limit>, <when to upgrade>` (older code may say `ponytail:`). List them with `git grep -nE '(#|//|/[*]) ?(shortcut|ponytail):'`; a marker with no upgrade trigger is debt that rots, flag it `no-trigger`.
 - **Never lazy about:** understanding the problem, input validation at trust boundaries, error handling that prevents data loss, security, accessibility, calibration real hardware needs, anything explicitly requested. Non-trivial logic leaves ONE runnable check behind (a small assert-based self-check or one test file); trivial one-liners need none.
 
-- Never write or open report-style HTML files with large embedded data (for example a code-graph visualization, or a test/coverage report) in the workspace: they burn tokens and context. Write other documents and reports as Markdown or plain text.
+- Never write or open report-style HTML files with large embedded data (for example a code-graph visualization, or a test/coverage report) in the workspace: they burn tokens and context. For code questions use `project_search`; write other documents and reports as Markdown or plain text.
 
 ## 3. Search Before Edit
 
-Find code with `rg` and `Read`; use whatever code-search backend the environment provides. No specific tool is assumed.
+Find code with `project_search` (one call returns text hits and, when a graph backend is configured, graph hits such as callers and impact). No specific tool is assumed: `rg` + `Read` is the primary method and always works; the graph backend is optional and configured in one place (`AODD_INDEX_CMD`, see the README).
 
 | To do | Use |
 |---|---|
-| find a symbol / concept / file | `rg "<q>"`, then `Read` the file |
-| find exact text, error message, config key | `rg "<text>"` |
-| who is affected by a change | `rg` the symbol name across source and tests |
+| find a symbol / concept / file | `project_search "<q>"`; then `Read` the file |
+| find exact text, error message, config key | `project_search "<text>"`, or `rg "<text>"` |
+| who is affected by a change | `project_search` for callers/impact; confirm with `rg` on the symbol name |
+| rename a symbol | `rg` every use, change each, run the tests |
 
-`rg` is the final check for a change that must reach every caller. Skip all of this for trivial changes (typos, config values, docs).
+`rg` is the final check for a change that must reach every caller (a graph can miss dynamic or attribute calls) and for files a backend does not index (YAML, config, scripts). Skip all of this for trivial changes (typos, config values, docs).
+
+**After modifying code:** nothing to refresh by hand; the index (when configured) updates on its own.
 
 ## 4. Surgical Changes
 
@@ -100,7 +101,7 @@ not a reason to split.
 **Boundary check** — most bugs hide where two things disagree about a contract: verify
 casing/shape consistency at serialization boundaries (camelCase vs snake_case, date formats),
 every `async` call that should be awaited actually is, and no `catch` block swallows an error
-silently (log or re-throw, never `catch (e) {}` / `except: pass` with nothing in it). A bug fix
+silently. A bug fix
 without a regression test that fails without the fix and passes with it isn't done.
 
 ## 5. Goal-Driven Execution
@@ -160,21 +161,20 @@ Files must remain modular, maintainable, and testable for both **Dev and QA**.
 
 ## 7. Coding flow (after reading this file)
 
-Each step names what to read or call next. **[hook]** means the step is enforced mechanically, not just written down.
+Each step names what to read or call next. **[hook]** means a hook reminds you at that step (advice only; the exceptions are the hard-safety set in the README).
 
 | Step | Do | Read / call |
 |---|---|---|
-| 1. Orient | Project root `ARCHITECTURE.md`, `CONTEXT.md`; find code with `rg`; past decisions in the project's memory (`knowledge/`, `plans/`) | `rules/product-design.md` |
-| 2. Size it | AODD triage in `rules/aodd.md`. Small: just do it. Medium: Architecture-First (§1, § Anti-Monolith), `chief-of-staff` light. Large: suggest `/ai-sdlc` in one line, `chief-of-staff` full | `skills/chief-of-staff` |
-| 3. Branch | New branch from `main` before the first edit (rule only; the hook blocks switching away from uncommitted work, not editing on `main`) | your project's git conventions |
+| 1. Orient | Project root `ARCHITECTURE.md`, `CONTEXT.md`; find code with `project_search` (or rg); past decisions in the project's memory (`knowledge/`, `plans/`) | `rules/product-design.md` |
+| 2. Size it | Medium: Architecture-First (§1, § Anti-Monolith), `chief-of-staff` light. AODD triage is in `rules/ai-sdlc-workflow.md`. Large: `chief-of-staff` full. Every change takes a path in `rules/ai-sdlc-workflow.md` | `skills/chief-of-staff` |
+| 3. Branch | New branch from `main` before the first edit (rule only; the hook reminds you once before switching away from uncommitted work, not about editing on `main`) | your project's git conventions |
 | 4. Place code | Logic vs UI vs Tests split (§6) & Anti-Monolith pattern (target 300–400 lines); structure work → blueprint | `rules/coding/project-blueprint.md`, `project-blueprint` skill |
-| 5. Domain skill | Web/mobile UI → `frontend-dev` (+ `uxui-designer` if no design tokens); API/DB → `backend-dev`; SwiftUI → `macos-swiftui`; bug → trace the failing path and falsify your hypothesis before fixing; auth/input/secrets → `security`; UI layout bug → `rules/gui-fixes.md` | the skill |
-| 6. Verify | Tests + the language's type/syntax checker; UI change → look at it in a browser/screenshot | `rules/coding/programming-language.md` |
-| 7. Review | Medium+: review the diff against the brief (an independent reviewer if available); tracked feature or 5+ files: `scripts/audit.py` (independent, cross-family) **[done-gate hook reads its verdict; only PASS allows Done]** | `rules/coding/review-report.md` |
-| 8. Close | Tick progress boxes **[done-gate hook]**, skill patch **[skill-capture-nudge hook, at 20+ tool calls with a learning signal]**, graph refresh if used | `docs/skill-learning.md` |
+| 5. Domain skill | Web/mobile UI → `frontend-dev` (+ `uxui-designer` if no design tokens); API/DB → `backend-dev`; SwiftUI → `macos-swiftui`; auth/input/secrets → `security`; UI layout bug → `rules/gui-fixes.md` | the skill |
+| 6. Verify | Use covering PASS scenario results; otherwise run applicable tests/checks (`rules/ai-sdlc-workflow.md` § Verification evidence). Reuse valid evidence without duplicate runs | — |
+| 7. Review | Medium+: review the diff against the brief (an independent reviewer if available); **[done-gate hook notes a non-PASS verdict]** | `/sdlc-review` |
+| 8. Close | Tick progress boxes **[done-gate hook]**, skill patch **[skill-capture-nudge hook, at 20+ tool calls with a learning signal]** | `docs/skill-learning.md` |
 
 - **Read before write:** understand existing code before modifying it.
-- **New feature branch before coding** unless instructed otherwise. Never commit work-in-progress directly on `main`/`master`.
 - **End the reply** with one or two lines: what you skipped or did not check, and any risk the user must know.
 
 ## Citation Format
@@ -205,8 +205,7 @@ Subject answers "why" — the diff shows "what".
 
 ## On-demand sub-files (`rules/coding/`, excluded from auto-load)
 
-- Producing a code review → `coding/review-report.md` (Code Review Report Format)
+- Producing a code review → `/sdlc-review` → `coding/review-report.md` (Code Review Report Format)
 - Choosing `.md` vs HTML/Artifact output, or using the Workflow tool → `coding/output-and-workflow.md`
 - Cutting a release / changelog → `coding/release.md`
 - Folder structure → `coding/project-blueprint.md`
-- Per-language checks (type/syntax checker per extension) → `coding/programming-language.md`

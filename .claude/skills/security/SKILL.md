@@ -1,14 +1,9 @@
 ---
 name: security
 description: >
-  Thai triggers: "เช็คความปลอดภัย", "ช่องโหว่", "ทำ auth ให้ปลอดภัย", "สแกน secret".
-  Unified security rules for Dev + QA — all platforms (API, Web UI, Mobile).
-  Dev: secure coding (OWASP prevention, input validation, auth patterns).
-  QA: security test scenario design + automation patterns (Playwright, RF).
-  Triggers: "security", "OWASP", "auth test", "permission matrix", "injection",
-  "secure coding", "security hardening", "security scenarios", security concern flagged during architecture/QA-design,
-  "scan Docker image", "Trivy", "CodeQL", "secret detection", "Gitleaks", "SAST", "SCA", "security gate in pipeline", "shift-left security".
-version: 2.2.1
+  Security for Dev and QA on every platform: "เช็คความปลอดภัย", "ช่องโหว่", "security", "OWASP", "auth test", "permission matrix", "injection", "secure coding", "security scenarios", "Trivy", "CodeQL", "Gitleaks", "SAST", "SCA", "security gate in pipeline", "สแกน secret".
+version: 2.2.2
+last_improved: 2026-11-09
 ---
 
 # Security
@@ -27,13 +22,14 @@ version: 2.2.1
 | Dependency | Purpose |
 |---|---|
 | `rules/coding.md` | Zero secrets in code, input validation at every boundary |
-| `rules/aodd.md` | Verification gates — no secure-coding claim without a passing test |
+| `rules/ai-sdlc-workflow.md` | Verification gates — no secure-coding claim without a passing test |
 
 ## Related Skills
 
 - **Dev implementation:** `backend-dev` — RBAC, token management, validation-layer code the Dev half of this skill governs.
 - **QA automation:** `playwright-testing` / `robotframework-testing` — automate the auth/permission-matrix scenarios the QA half designs.
-- **Pre-merge audit:** a code review of the diff — run alongside this skill's own checklist for injection/auth/PII vectors.
+- **Pre-merge audit:** use `/sdlc-review` on the diff alongside this skill's own checklist for injection/auth/PII vectors.
+- **Full codebase audit or pen test:** pair this skill with `security-audit` (Cloudflare, MIT, install from `github.com/cloudflare/security-audit-skill`, folder `skills/security-audit`). It runs a multi-phase audit with verified, machine-readable findings; this skill stays the build-and-test rules. If it is not installed, run this skill's checklist and say a full audit was not run.
 
 ## When to Load This Skill
 
@@ -51,9 +47,3 @@ version: 2.2.1
 - Never `cat`/`sed`/`head` a secret-bearing file to look at it or "redact" it — a pattern like `s/KEY=.*//` misses `export X_API_KEY="..."` and prints the key. Read only the variable you need in-process, or check presence with `grep -c` / `test -f`.
 - To see a config's shape, print keys only (`jq 'paths'`, `python -c 'print(list(json.load(f)))'`), never values. Gitignored does not mean safe to print.
 - If a secret was printed into a session, say so at once and tell the user which key to rotate.
-
-## Self-Update (after every use)
-
-This skill is its own memory. When using it brought a correction, a gotcha,
-or a wrong/missing step, and the fix was verified, patch this file in place: a missed vulnerability class, a scanner false-positive pattern, a new OWASP/CI-scanning fact (`references/rules.md`, `references/pipeline-scanning.md`).
-Then bump `version` (patch) and `last_improved`. Procedure: `docs/skill-learning.md`.
