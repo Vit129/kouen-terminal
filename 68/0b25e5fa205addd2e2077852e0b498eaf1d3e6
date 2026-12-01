@@ -9,12 +9,15 @@ docs/features.md
   s_76298e3caa9768::t_a1879dea90c940 41-43
 docs/AGENT-HANDBOOK.md
   s_76298e3caa9768::t_af4e7a956500c1 418-419
+  s_76298e3caa9768::t_67e70f1e07a4a1 232,270
 docs/USAGE.md
   s_76298e3caa9768::t_e1117ae2f71865 115
   s_76298e3caa9768::t_35dac7114ebba3 57,59-61
 docs/MIGRATION.md
   s_76298e3caa9768::t_125bf9ead820ad 41
   s_76298e3caa9768::t_55c99d0392d3df 25
+ARCHITECTURE.md
+  s_76298e3caa9768::t_67e70f1e07a4a1 90
 ---
 {
   "schema_version": "authorship/3.0.0",
