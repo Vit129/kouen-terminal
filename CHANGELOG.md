@@ -10,7 +10,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 ### Added
 - Dotted link underline, plain-click open, #N PR links ([`9dd5f1f`](https://github.com/Vit129/kouen-terminal/commit/9dd5f1fded38a53eb954d36dd19e658625f07b6e))
 
-
 ## [4.24.6] - 2026-12-01
 
 ### Fixed
