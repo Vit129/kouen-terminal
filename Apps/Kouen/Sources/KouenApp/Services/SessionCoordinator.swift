@@ -242,6 +242,9 @@ final class SessionCoordinator: NSObject {
         )
     }
     func addTab(to workspaceID: WorkspaceID, cwd: String? = nil) { sessionLifecycleService.addTab(to: workspaceID, cwd: cwd) }
+    func launchAgentTab(plan: NewTabAgentPickerLogic.Plan, workspaceID: WorkspaceID) {
+        sessionLifecycleService.launchAgentTab(plan: plan, workspaceID: workspaceID)
+    }
     @discardableResult
     func addAgentTask(to workspaceID: WorkspaceID, taskName: String, baseBranch: String? = nil) -> String? {
         sessionLifecycleService.addAgentTask(to: workspaceID, taskName: taskName, baseBranch: baseBranch)

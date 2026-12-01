@@ -73,6 +73,8 @@ enum MainMenuBuilder {
         workspace.submenu = NSMenu(title: "Session")
         let newSessionItem = menuItem("New Session", action: #selector(MenuTarget.newSession), binding: BannerShortcutRegistry.newSession)
         workspace.submenu?.addItem(newSessionItem)
+        let newAgentSessionItem = menuItem("New Agent Session...", action: #selector(MenuTarget.newAgentSession), binding: BannerShortcutRegistry.newAgentSession)
+        workspace.submenu?.addItem(newAgentSessionItem)
         let closeTab = menuItem("Close Tab", action: #selector(MenuTarget.closeTab), binding: BannerShortcutRegistry.closeTab)
         workspace.submenu?.addItem(closeTab)
         let closeSession = NSMenuItem(title: "Close Session", action: #selector(MenuTarget.closeSession), keyEquivalent: "")
@@ -435,6 +437,10 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
         }
         NSLog("[DBG-activestate] newSession() workspaceID=\(id)")
         coordinator.addSession(to: id)
+    }
+
+    @objc func newAgentSession() {
+        NotificationCenter.default.post(name: .openNewTabAgentPicker, object: nil)
     }
 
     @objc func closeSession() {

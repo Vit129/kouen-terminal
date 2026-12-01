@@ -2,6 +2,10 @@ import AppKit
 import SwiftUI
 import KouenCore
 
+extension Notification.Name {
+    static let openNewTabAgentPicker = Notification.Name("kouen.openNewTabAgentPicker")
+}
+
 // SwiftUI 5.1+ also exports `Tab` (TabView content). Disambiguate.
 typealias Tab = KouenIPC.Tab
 
@@ -9,6 +13,7 @@ typealias Tab = KouenIPC.Tab
 protocol TerminalTabBarDelegate: AnyObject {
     func tabBarDidSelect(tabID: TabID)
     func tabBarDidRequestNewTab()
+    func tabBarDidRequestAgentPicker()
     func tabBarDidRequestClose(tabID: TabID)
     func tabBarDidReorder(tabID: TabID, toIndex: Int)
     func tabBarDidRequestCloseOthers(tabID: TabID)
@@ -18,6 +23,7 @@ protocol TerminalTabBarDelegate: AnyObject {
 }
 
 extension TerminalTabBarDelegate {
+    func tabBarDidRequestAgentPicker() {}
     func tabBarDidRequestClose(tabID: TabID) {}
     func tabBarDidReorder(tabID: TabID, toIndex: Int) {}
     func tabBarDidRequestCloseOthers(tabID: TabID) {}
@@ -44,6 +50,9 @@ private final class TerminalTabBarModel {
     var trailingInset: CGFloat = 0
     var chromeEpoch: Int = 0
     var draggingTabID: TabID?
+    var showAgentPicker = false
+    var pickerRepoRoot: String?
+    var pickerCWD: String = ""
     var dragOffsetX: CGFloat = 0
     var dragOriginalIndex: Int?
     var dragTargetIndex: Int?
@@ -181,6 +190,7 @@ private struct TerminalTabBarBody: View {
 
     private let edgeInset: CGFloat = 10
     private let buttonSize: CGFloat = 24
+    private let newTabControlsWidth: CGFloat = 57 // 34 (+) + 1 (divider) + 22 (chevron)
     private let minPillWidth: CGFloat = 72
     private let maxPillWidth: CGFloat = 200
     private let pillSpacing = KouenDesign.Spacing.xs
@@ -219,15 +229,63 @@ private struct TerminalTabBarBody: View {
                     .zIndex(model.draggingTabID == tab.id ? 10 : 0)
                 }
 
-                Button {
-                    model.delegate?.tabBarDidRequestNewTab()
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .medium))
-                        .frame(width: buttonSize, height: buttonSize)
+                HStack(spacing: 0) {
+                    Button {
+                        if NSEvent.modifierFlags.contains(.option) {
+                            openAgentPicker()
+                        } else {
+                            model.delegate?.tabBarDidRequestNewTab()
+                        }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 11, weight: .medium))
+                            .frame(width: 34, height: buttonSize)
+                    }
+                    .buttonStyle(TabBarIconButtonStyle())
+                    .help("New tab (Option-click for agent)")
+
+                    Divider()
+                        .frame(height: 14)
+
+                    Button {
+                        openAgentPicker()
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .frame(width: 22, height: buttonSize)
+                    }
+                    .buttonStyle(TabBarIconButtonStyle())
+                    .help("New tab with agent...")
+                    .popover(
+                        isPresented: Binding(
+                            get: { model.showAgentPicker },
+                            set: { model.showAgentPicker = $0 }
+                        ),
+                        arrowEdge: .bottom
+                    ) {
+                        NewTabAgentPickerView(
+                            repoRoot: model.pickerRepoRoot,
+                            onLaunch: { selection in
+                                model.showAgentPicker = false
+                                let coord = SessionCoordinator.shared
+                                guard let wsID = coord.snapshot.activeWorkspaceID else { return }
+                                let plan = NewTabAgentPickerLogic.makePlan(
+                                    selection,
+                                    cwd: model.pickerCWD,
+                                    repoRoot: model.pickerRepoRoot,
+                                    settings: coord.settings
+                                )
+                                coord.launchAgentTab(plan: plan, workspaceID: wsID)
+                            },
+                            onCancel: {
+                                model.showAgentPicker = false
+                            }
+                        )
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: .openNewTabAgentPicker)) { _ in
+                        openAgentPicker()
+                    }
                 }
-                .buttonStyle(TabBarIconButtonStyle())
-                .help("New tab")
 
                 if !overflowTabs.isEmpty {
                     Menu {
@@ -302,6 +360,20 @@ private struct TerminalTabBarBody: View {
         .ignoresSafeArea()
     }
 
+    private func openAgentPicker() {
+        let coord = SessionCoordinator.shared
+        let cwd = coord.activeTabCWD ?? coord.settings.defaultCWD
+        model.pickerCWD = cwd
+        model.pickerRepoRoot = nil
+        model.showAgentPicker = true
+        Task.detached(priority: .userInitiated) {
+            let root = WorktreeManager().repoRoot(for: cwd)
+            await MainActor.run {
+                model.pickerRepoRoot = root
+            }
+        }
+    }
+
     private func cycleNextWaitingTab(waitingTabs: [Tab]) {
         guard !waitingTabs.isEmpty else { return }
         if let active = model.activeTabID,
@@ -321,7 +393,7 @@ private struct TerminalTabBarBody: View {
 
         let contentLeft = edgeInset + model.leadingInset
         let contentRight = edgeInset + model.trailingInset
-        let allTabsWidth = availableWidth - contentLeft - contentRight - buttonSize - pillSpacing
+        let allTabsWidth = availableWidth - contentLeft - contentRight - newTabControlsWidth - pillSpacing
         let allPillWidth = (allTabsWidth - pillSpacing * CGFloat(max(0, count - 1))) / CGFloat(count)
 
         if allPillWidth >= minPillWidth {
@@ -332,7 +404,7 @@ private struct TerminalTabBarBody: View {
             )
         }
 
-        let overflowWidth = availableWidth - contentLeft - contentRight - buttonSize * 2 - pillSpacing * 2
+        let overflowWidth = availableWidth - contentLeft - contentRight - newTabControlsWidth - buttonSize - pillSpacing * 2
         let visibleCount = min(count, max(1, Int((overflowWidth + pillSpacing) / (minPillWidth + pillSpacing))))
         let pillWidth = min(
             maxPillWidth,
