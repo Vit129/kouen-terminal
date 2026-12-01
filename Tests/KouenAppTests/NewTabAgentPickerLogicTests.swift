@@ -1,0 +1,170 @@
+import XCTest
+import KouenCore
+import KouenIPC
+@testable import KouenApp
+
+final class NewTabAgentPickerLogicTests: XCTestCase {
+    private func choice(for kind: AgentKind) -> AutomationFormChoices.AgentChoice {
+        AutomationFormChoices.AgentChoice(
+            id: kind.rawValue,
+            title: AutomationFormChoices.displayTitle(for: kind),
+            kind: kind
+        )
+    }
+
+    func testPlainShellPlanHasNilCommand() {
+        let selection = NewTabAgentPickerLogic.Selection()
+        let plan = NewTabAgentPickerLogic.makePlan(
+            selection,
+            cwd: "/tmp/project",
+            repoRoot: "/tmp/project",
+            settings: KouenSettings()
+        )
+        XCTAssertNil(plan.kind)
+        XCTAssertNil(plan.command)
+        XCTAssertNil(plan.followUpText)
+        XCTAssertNil(plan.worktree)
+        XCTAssertEqual(plan.cwd, "/tmp/project")
+    }
+
+    func testClaudeLocalCommandWithModelAndEffort() {
+        var settings = KouenSettings()
+        settings.agentSessionModes[.claudeCode] = .local
+
+        let selection = NewTabAgentPickerLogic.Selection(
+            agent: choice(for: .claudeCode),
+            model: "claude-opus-4-8",
+            effort: "high",
+            prompt: "  fix the tests  "
+        )
+        let plan = NewTabAgentPickerLogic.makePlan(
+            selection,
+            cwd: "/tmp/project",
+            repoRoot: "/tmp/project",
+            settings: settings
+        )
+        XCTAssertEqual(plan.kind, .claudeCode)
+        XCTAssertEqual(plan.command, "claude --model claude-opus-4-8 --effort high")
+        XCTAssertEqual(plan.followUpText, "fix the tests")
+        XCTAssertEqual(plan.tabName, AgentKind.claudeCode.displayName)
+    }
+
+    func testCodexCommandWithModelAndEffort() {
+        var settings = KouenSettings()
+        settings.agentSessionModes[.codex] = .local
+
+        let selection = NewTabAgentPickerLogic.Selection(
+            agent: choice(for: .codex),
+            model: "gpt-5",
+            effort: "high"
+        )
+        let plan = NewTabAgentPickerLogic.makePlan(
+            selection,
+            cwd: "/tmp/project",
+            repoRoot: nil,
+            settings: settings
+        )
+        XCTAssertEqual(plan.command, "codex -m gpt-5 -c model_reasoning_effort=high")
+    }
+
+    func testEffortAndModelDroppedWhenUnsupported() {
+        var settings = KouenSettings()
+        settings.agentSessionModes[.gemini] = .local
+        settings.agentSessionModes[.copilot] = .local
+
+        let geminiSelection = NewTabAgentPickerLogic.Selection(
+            agent: choice(for: .gemini),
+            model: "gemini-2.5-pro",
+            effort: "high"
+        )
+        let geminiPlan = NewTabAgentPickerLogic.makePlan(
+            geminiSelection,
+            cwd: "/tmp/project",
+            repoRoot: nil,
+            settings: settings
+        )
+        XCTAssertFalse(geminiPlan.command?.contains("high") ?? true)
+        XCTAssertTrue(geminiPlan.command?.contains("gemini-2.5-pro") ?? false)
+
+        let copilotSelection = NewTabAgentPickerLogic.Selection(
+            agent: choice(for: .copilot),
+            model: "some-model",
+            effort: "high"
+        )
+        let copilotPlan = NewTabAgentPickerLogic.makePlan(
+            copilotSelection,
+            cwd: "/tmp/project",
+            repoRoot: nil,
+            settings: settings
+        )
+        XCTAssertEqual(copilotPlan.command, "copilot")
+    }
+
+    func testPromptTrimmedAndEmptyBecomesNil() {
+        let selection = NewTabAgentPickerLogic.Selection(
+            agent: choice(for: .claudeCode),
+            prompt: "   \n\t  "
+        )
+        let plan = NewTabAgentPickerLogic.makePlan(
+            selection,
+            cwd: "/tmp/project",
+            repoRoot: nil,
+            settings: KouenSettings()
+        )
+        XCTAssertNil(plan.followUpText)
+    }
+
+    func testValidationRejectsInvalidModelAndMissingRepoForWorktree() {
+        let badModel = NewTabAgentPickerLogic.Selection(
+            agent: choice(for: .claudeCode),
+            model: "a b;rm"
+        )
+        XCTAssertNotNil(NewTabAgentPickerLogic.validate(badModel, repoRoot: nil))
+
+        let noRepo = NewTabAgentPickerLogic.Selection(
+            agent: choice(for: .claudeCode),
+            useWorktree: true
+        )
+        XCTAssertEqual(
+            NewTabAgentPickerLogic.validate(noRepo, repoRoot: nil),
+            "This folder is not inside a git repository"
+        )
+
+        let promptWithoutAgent = NewTabAgentPickerLogic.Selection(
+            agent: nil,
+            prompt: "hello"
+        )
+        XCTAssertEqual(
+            NewTabAgentPickerLogic.validate(promptWithoutAgent, repoRoot: nil),
+            "Pick an agent to send a prompt to"
+        )
+    }
+
+    func testAgentChoicesFiltersOutAuto() {
+        let choices = NewTabAgentPickerLogic.agentChoices()
+        XCTAssertFalse(choices.contains(where: { $0.id == "auto" }))
+        XCTAssertFalse(choices.isEmpty)
+    }
+
+    func testWorktreeNamesValidForAllAgentKinds() {
+        let date = Date(timeIntervalSince1970: 1_796_117_405)
+        let tz = TimeZone(secondsFromGMT: 0)!
+        for kind in AgentKind.allCases {
+            let names = NewTabAgentPickerLogic.worktreeNames(agent: kind, now: date, timeZone: tz)
+            XCTAssertTrue(
+                AutomationOptions.isValidBranchName(names.folder),
+                "Invalid folder name for \(kind): \(names.folder)"
+            )
+            XCTAssertTrue(
+                AutomationOptions.isValidBranchName(names.branch),
+                "Invalid branch name for \(kind): \(names.branch)"
+            )
+        }
+    }
+
+    func testCursorCommandBuiltFromGivenCwd() {
+        let selection = NewTabAgentPickerLogic.Selection(agent: choice(for: .cursor))
+        let cmd = NewTabAgentPickerLogic.command(for: selection, mode: .local, cwd: "/tmp/wt-path")
+        XCTAssertEqual(cmd, "cursor /tmp/wt-path")
+    }
+}

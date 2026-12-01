@@ -1,0 +1,192 @@
+import Foundation
+import KouenCore
+import KouenIPC
+
+/// Pure logic for the new-tab agent picker (validation, command building, worktree naming, launch plan).
+public enum NewTabAgentPickerLogic {
+    public struct Selection: Sendable, Equatable {
+        public var agent: AutomationFormChoices.AgentChoice?
+        public var model: String
+        public var effort: String?
+        public var prompt: String
+        public var useWorktree: Bool
+        public var baseBranch: String?
+
+        public init(
+            agent: AutomationFormChoices.AgentChoice? = nil,
+            model: String = "",
+            effort: String? = nil,
+            prompt: String = "",
+            useWorktree: Bool = false,
+            baseBranch: String? = nil
+        ) {
+            self.agent = agent
+            self.model = model
+            self.effort = effort
+            self.prompt = prompt
+            self.useWorktree = useWorktree
+            self.baseBranch = baseBranch
+        }
+    }
+
+    public struct WorktreeRequest: Sendable, Equatable {
+        public var repoPath: String
+        public var sessionFolder: String
+        public var branch: String
+        public var baseRef: String?
+
+        public init(repoPath: String, sessionFolder: String, branch: String, baseRef: String? = nil) {
+            self.repoPath = repoPath
+            self.sessionFolder = sessionFolder
+            self.branch = branch
+            self.baseRef = baseRef
+        }
+    }
+
+    public struct Plan: Sendable, Equatable {
+        public var kind: AgentKind?
+        public var command: String?
+        public var followUpText: String?
+        public var tabName: String
+        public var worktree: WorktreeRequest?
+        public var cwd: String
+
+        public init(
+            kind: AgentKind?,
+            command: String?,
+            followUpText: String?,
+            tabName: String,
+            worktree: WorktreeRequest?,
+            cwd: String
+        ) {
+            self.kind = kind
+            self.command = command
+            self.followUpText = followUpText
+            self.tabName = tabName
+            self.worktree = worktree
+            self.cwd = cwd
+        }
+    }
+
+    public static func agentChoices(
+        catalog: [AgentKind: AgentCatalog.AgentConfig] = AgentCatalog.agents
+    ) -> [AutomationFormChoices.AgentChoice] {
+        AutomationFormChoices.agents(catalog: catalog).filter { $0.id != "auto" }
+    }
+
+    public static func validate(_ s: Selection, repoRoot: String?) -> String? {
+        let trimmedPrompt = s.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let kind = s.agent?.kind else {
+            if !trimmedPrompt.isEmpty {
+                return "Pick an agent to send a prompt to"
+            }
+            return nil
+        }
+
+        let trimmedModel = s.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if AgentLaunchCommands.supportsModel(kind: kind), !trimmedModel.isEmpty {
+            if !AutomationOptions.isValidModel(trimmedModel) {
+                return "Invalid model name"
+            }
+        }
+
+        if AgentLaunchCommands.supportsEffort(kind: kind), let effort = s.effort {
+            if !AutomationOptions.allowedEfforts.contains(effort) {
+                return "Invalid effort level"
+            }
+        }
+
+        if s.prompt.count > 8000 {
+            return "Prompt is too long (max 8000 characters)"
+        }
+
+        if s.useWorktree {
+            guard repoRoot != nil else {
+                return "This folder is not inside a git repository"
+            }
+            if let base = s.baseBranch?.trimmingCharacters(in: .whitespacesAndNewlines), !base.isEmpty {
+                if !AutomationOptions.isValidBranchName(base) {
+                    return "Invalid base branch name"
+                }
+            }
+        }
+
+        return nil
+    }
+
+    public static func command(for s: Selection, mode: AgentSessionMode, cwd: String) -> String? {
+        guard let kind = s.agent?.kind else { return nil }
+        let trimmedModel = s.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = (AgentLaunchCommands.supportsModel(kind: kind) && !trimmedModel.isEmpty) ? trimmedModel : nil
+        let effort = AgentLaunchCommands.supportsEffort(kind: kind) ? s.effort : nil
+        return AgentLaunchCommands.launch(kind: kind, mode: mode, cwd: cwd, model: model, effort: effort)
+    }
+
+    public static func worktreeNames(
+        agent: AgentKind,
+        now: Date = Date(),
+        timeZone: TimeZone = .current
+    ) -> (folder: String, branch: String) {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyMMdd-HHmmss"
+        let stamp = formatter.string(from: now)
+        return (
+            folder: "agent-\(agent.chip.lowercased())-\(stamp)",
+            branch: "agent/\(agent.rawValue)-\(stamp)"
+        )
+    }
+
+    public static func makePlan(
+        _ s: Selection,
+        cwd: String,
+        repoRoot: String?,
+        settings: KouenSettings,
+        now: Date = Date()
+    ) -> Plan {
+        guard let kind = s.agent?.kind else {
+            return Plan(
+                kind: nil,
+                command: nil,
+                followUpText: nil,
+                tabName: "Shell",
+                worktree: nil,
+                cwd: cwd
+            )
+        }
+
+        let trimmedPrompt = s.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let followUpText = trimmedPrompt.isEmpty ? nil : trimmedPrompt
+        let mode = settings.sessionMode(for: kind)
+        let cmd = command(for: s, mode: mode, cwd: cwd)
+
+        if s.useWorktree, let repo = repoRoot {
+            let names = worktreeNames(agent: kind, now: now)
+            let trimmedBase = s.baseBranch?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let baseRef = (trimmedBase?.isEmpty == false) ? trimmedBase : nil
+            return Plan(
+                kind: kind,
+                command: cmd,
+                followUpText: followUpText,
+                tabName: names.branch,
+                worktree: WorktreeRequest(
+                    repoPath: repo,
+                    sessionFolder: names.folder,
+                    branch: names.branch,
+                    baseRef: baseRef
+                ),
+                cwd: cwd
+            )
+        }
+
+        return Plan(
+            kind: kind,
+            command: cmd,
+            followUpText: followUpText,
+            tabName: kind.displayName,
+            worktree: nil,
+            cwd: cwd
+        )
+    }
+}
