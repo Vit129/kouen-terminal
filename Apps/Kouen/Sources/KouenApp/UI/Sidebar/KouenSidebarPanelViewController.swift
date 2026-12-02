@@ -969,7 +969,13 @@ final class KouenSidebarPanelViewController: NSViewController {
         )
         alert.accessoryView = accessory
         alert.window.initialFirstResponder = accessory.promptInput
+        runAutomationForm(alert: alert, accessory: accessory)
+    }
 
+    /// Presents the form until the user cancels or submits. A launchd install failure re-enters this
+    /// with the same alert and accessory, so every field keeps the user's values.
+    private func runAutomationForm(alert: NSAlert, accessory: AutomationFormAccessory) {
+        let coordinator = SessionCoordinator.shared
         while true {
             guard alert.runModal() == .alertFirstButtonReturn else { return }
             if let errorMessage = accessory.validateForSubmit() {
@@ -984,16 +990,22 @@ final class KouenSidebarPanelViewController: NSViewController {
             guard let formResult = accessory.result else { return }
 
             if formResult.isLaunchd {
-                if let message = installLaunchdJob(formResult) {
-                    let errAlert = NSAlert()
-                    errAlert.alertStyle = .warning
-                    errAlert.messageText = "Could not create launchd job"
-                    errAlert.informativeText = message
-                    errAlert.addButton(withTitle: "OK")
-                    errAlert.runModal()
-                    continue
+                // Install off the main thread; on failure hop back and re-present the same form.
+                Task { [weak self] in
+                    let message = await Task.detached { Self.installLaunchdJob(formResult) }.value
+                    guard let self else { return }
+                    if let message {
+                        let errAlert = NSAlert()
+                        errAlert.alertStyle = .warning
+                        errAlert.messageText = "Could not create launchd job"
+                        errAlert.informativeText = message
+                        errAlert.addButton(withTitle: "OK")
+                        errAlert.runModal()
+                        self.runAutomationForm(alert: alert, accessory: accessory)
+                    } else {
+                        await self.jobsModel.load()
+                    }
                 }
-                Task { @MainActor in await self.jobsModel.load() }
                 return
             }
 
@@ -1016,9 +1028,7 @@ final class KouenSidebarPanelViewController: NSViewController {
     }
 
     /// Installs a launchd job from the form; returns an error message, or nil on success.
-    /// shortcut: runs on the main thread (a few small file writes plus one `launchctl bootstrap`) so a failure
-    /// can re-present the form with the same values; move off-main with a retained draft if launchctl ever stalls.
-    private func installLaunchdJob(_ form: AutomationFormAccessory.FormResult) -> String? {
+    nonisolated private static func installLaunchdJob(_ form: AutomationFormAccessory.FormResult) -> String? {
         guard let kind = form.agentKind else { return "Pick a specific agent for the launchd runner." }
         var dirs = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
         for dir in ProcessRunner.standardBinSearchPaths where !dirs.contains(dir) { dirs.append(dir) }
