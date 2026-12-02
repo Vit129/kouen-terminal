@@ -151,11 +151,29 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         for agentString: String,
         cwd: String? = nil,
         model: String? = nil,
-        effort: String? = nil
+        effort: String? = nil,
+        pinnedSessionID: String? = nil,
+        resumeSessionID: String? = nil
     ) -> String {
         let kind = AgentLaunchCommands.kind(from: agentString) ?? defaultAgentKind
         let mode = sessionMode(for: kind)
-        return AgentLaunchCommands.launch(kind: kind, mode: mode, cwd: cwd, model: model, effort: effort) + "\n"
+        if let resumeSessionID {
+            return AgentLaunchCommands.resume(
+                kind: kind,
+                sessionID: resumeSessionID,
+                mode: mode,
+                model: model,
+                effort: effort
+            ) + "\n"
+        }
+        return AgentLaunchCommands.launch(
+            kind: kind,
+            mode: mode,
+            cwd: cwd,
+            model: model,
+            effort: effort,
+            pinnedSessionID: pinnedSessionID
+        ) + "\n"
     }
     /// Color of the 1px hairline divider between sidebar and content (and any
     /// other in-window divider line). nil → derive from the theme.

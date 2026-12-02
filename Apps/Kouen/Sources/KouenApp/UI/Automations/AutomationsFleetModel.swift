@@ -87,7 +87,7 @@ public struct FleetJobItem: Identifiable, Sendable, Equatable {
         switch state.lowercased() {
         case "running": return "Running"
         case "blocked": return "Needs Input"
-        case "done", "success", "ok": return "Done"
+        case let s where s == "done" || s == "success" || s == "ok" || s.hasPrefix("ok "): return "Done"
         case "failed", "error": return "Failed"
         case "cancelled": return "Cancelled"
         case let s where s.hasPrefix("skipped"): return "Skipped"
@@ -213,7 +213,13 @@ final class AutomationsFleetModel {
                     updatedAt: a.updatedAt,
                     source: .daemon,
                     outputSummary: nil,
-                    detailText: a.lastRunStatus != nil ? "Last execution status: \(a.lastRunStatus!)" : nil,
+                    detailText: {
+                        let parts = [
+                            a.lastRunStatus.map { "Last execution status: \($0)" },
+                            a.sessionMode == "reuse" ? "Session: reuse" : nil
+                        ].compactMap { $0 }
+                        return parts.isEmpty ? nil : parts.joined(separator: " • ")
+                    }(),
                     artifacts: artifacts
                 )
                 fetchedJobs.append(item)

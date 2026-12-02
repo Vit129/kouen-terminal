@@ -22,6 +22,7 @@ public struct AgentLaunchConfig: Sendable {
     public let modelFlag: String?
     public let effortFlag: String?
     public let effortValuePrefix: String
+    public let sessionIDFlag: String?
 
     public init(
         binary: String,
@@ -32,7 +33,8 @@ public struct AgentLaunchConfig: Sendable {
         appendModeFlagsOnResume: Bool = false,
         modelFlag: String? = nil,
         effortFlag: String? = nil,
-        effortValuePrefix: String = ""
+        effortValuePrefix: String = "",
+        sessionIDFlag: String? = nil
     ) {
         self.binary = binary
         self.supportedModes = supportedModes
@@ -43,6 +45,7 @@ public struct AgentLaunchConfig: Sendable {
         self.modelFlag = modelFlag
         self.effortFlag = effortFlag
         self.effortValuePrefix = effortValuePrefix
+        self.sessionIDFlag = sessionIDFlag
     }
 }
 
@@ -64,7 +67,8 @@ public enum AgentLaunchCommands {
             resumeStyle: .flag("--resume"),
             appendModeFlagsOnResume: true,
             modelFlag: "--model",
-            effortFlag: "--effort"
+            effortFlag: "--effort",
+            sessionIDFlag: "--session-id"
         ),
         .antigravity: AgentLaunchConfig(
             binary: "agy",
@@ -225,18 +229,29 @@ public enum AgentLaunchCommands {
         configs[kind]?.effortFlag != nil
     }
 
-    /// Full shell command string to start a fresh agent session.
-    public static func launch(kind: AgentKind, mode: AgentSessionMode, cwd: String? = nil) -> String {
-        launch(kind: kind, mode: mode, cwd: cwd, model: nil, effort: nil)
+    /// Whether automation jobs for this agent support reusing the previous session (v1: Claude Code only).
+    public static func supportsSessionReuse(kind: AgentKind) -> Bool {
+        kind == .claudeCode
     }
 
-    /// Full shell command string to start a fresh agent session with optional model and effort flags.
+    /// Whether the agent CLI accepts an explicit session UUID at launch time.
+    public static func supportsSessionPinning(kind: AgentKind) -> Bool {
+        configs[kind]?.sessionIDFlag != nil
+    }
+
+    /// Full shell command string to start a fresh agent session.
+    public static func launch(kind: AgentKind, mode: AgentSessionMode, cwd: String? = nil) -> String {
+        launch(kind: kind, mode: mode, cwd: cwd, model: nil, effort: nil, pinnedSessionID: nil)
+    }
+
+    /// Full shell command string to start a fresh agent session with optional model, effort, and pinned session ID.
     public static func launch(
         kind: AgentKind,
         mode: AgentSessionMode,
         cwd: String? = nil,
         model: String? = nil,
-        effort: String? = nil
+        effort: String? = nil,
+        pinnedSessionID: String? = nil
     ) -> String {
         if kind == .cursor {
             return cwd.map { "cursor \($0)" } ?? "cursor ."
@@ -244,6 +259,22 @@ public enum AgentLaunchCommands {
         let binary = binaryName(kind: kind)
         var parts = [binary] + launchFlags(kind: kind, mode: mode)
         let config = configs[kind]
+        if let sessionIDFlag = config?.sessionIDFlag,
+           let pinnedSessionID,
+           let uuid = UUID(uuidString: pinnedSessionID) {
+            parts.append(sessionIDFlag)
+            parts.append(uuid.uuidString.lowercased())
+        }
+        appendModelAndEffort(to: &parts, config: config, model: model, effort: effort)
+        return parts.joined(separator: " ")
+    }
+
+    private static func appendModelAndEffort(
+        to parts: inout [String],
+        config: AgentLaunchConfig?,
+        model: String?,
+        effort: String?
+    ) {
         if let modelFlag = config?.modelFlag, let model, !model.isEmpty {
             parts.append(modelFlag)
             parts.append(shellQuoteIfNeeded(model))
@@ -253,7 +284,6 @@ public enum AgentLaunchCommands {
             parts.append(effortFlag)
             parts.append(shellQuoteIfNeeded(prefix + effort))
         }
-        return parts.joined(separator: " ")
     }
 
     private static func shellQuoteIfNeeded(_ value: String) -> String {
@@ -275,6 +305,17 @@ public enum AgentLaunchCommands {
     }
 
     public static func resume(kind: AgentKind, sessionID: String, mode: AgentSessionMode = .local) -> String {
+        resume(kind: kind, sessionID: sessionID, mode: mode, model: nil, effort: nil)
+    }
+
+    /// Full shell command string to resume an existing agent session with optional model and effort flags.
+    public static func resume(
+        kind: AgentKind,
+        sessionID: String,
+        mode: AgentSessionMode = .local,
+        model: String? = nil,
+        effort: String? = nil
+    ) -> String {
         var resolved = resolveMode(kind: kind, mode: mode)
         if resolved == .cloud {
             resolved = .remoteControl
@@ -283,24 +324,20 @@ public enum AgentLaunchCommands {
             return "agent --resume \(sessionID)"
         }
         let head = config.binary
-        var base: String
+        var parts: [String]
         switch config.resumeStyle {
         case .subcommand(let sub):
-            base = "\(head) \(sub) \(sessionID)"
+            parts = [head, sub, sessionID]
         case .flag(let flag):
-            base = "\(head) \(flag) \(sessionID)"
-        case .bare:
-            base = "\(head) \(sessionID)"
-        case .none:
-            base = "\(head) \(sessionID)"
+            parts = [head, flag, sessionID]
+        case .bare, .none:
+            parts = [head, sessionID]
         }
         if config.appendModeFlagsOnResume {
-            let modeFlags = config.launchFlags[resolved] ?? []
-            if !modeFlags.isEmpty {
-                base += " " + modeFlags.joined(separator: " ")
-            }
+            parts.append(contentsOf: config.launchFlags[resolved] ?? [])
         }
-        return base
+        appendModelAndEffort(to: &parts, config: config, model: model, effort: effort)
+        return parts.joined(separator: " ")
     }
 
     /// Resolves common agent alias strings into an `AgentKind`.

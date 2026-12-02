@@ -135,6 +135,7 @@ public struct AutomationOptions: Codable, Sendable, Equatable {
     public var workspaceMode: String?
     public var baseBranch: String?
     public var graceSeconds: Int?
+    public var sessionMode: String?
 
     public init(
         precheckCommand: String? = nil,
@@ -143,7 +144,8 @@ public struct AutomationOptions: Codable, Sendable, Equatable {
         effort: String? = nil,
         workspaceMode: String? = nil,
         baseBranch: String? = nil,
-        graceSeconds: Int? = nil
+        graceSeconds: Int? = nil,
+        sessionMode: String? = nil
     ) {
         self.precheckCommand = precheckCommand
         self.precheckTimeoutSeconds = precheckTimeoutSeconds
@@ -152,10 +154,12 @@ public struct AutomationOptions: Codable, Sendable, Equatable {
         self.workspaceMode = workspaceMode
         self.baseBranch = baseBranch
         self.graceSeconds = graceSeconds
+        self.sessionMode = sessionMode
     }
 
     public static let allowedEfforts = ["low", "medium", "high", "xhigh", "max"]
     public static let allowedWorkspaceModes = ["current", "worktree"]
+    public static let allowedSessionModes = ["fresh", "reuse"]
     public static let defaultPrecheckTimeoutSeconds = 60
 
     public func clampedTimeout() -> Int {

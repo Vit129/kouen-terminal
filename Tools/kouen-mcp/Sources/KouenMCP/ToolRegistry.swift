@@ -254,7 +254,7 @@ struct ToolRegistry: Sendable {
             toolDef("kouenAutomationGet", "Get a single Automation by id", [
                 param("id", "string", "Automation UUID"),
             ]),
-            toolDef("kouenAutomationCreate", "Create an Automation. On fire, spawns a session in repoPath, launches agent, then types prompt. Supports intervalMinutes or scheduleKind presets/cron, optional precheckCommand (skipped by kouenAutomationRunNow), model, and effort (requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1)", [
+            toolDef("kouenAutomationCreate", "Create an Automation. On fire, spawns a session in repoPath, launches agent, then types prompt. Supports intervalMinutes or scheduleKind presets/cron, optional precheckCommand (skipped by kouenAutomationRunNow), model, effort, and sessionMode ('fresh'|'reuse') (requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1)", [
                 param("repoPath", "string", "Working directory to spawn the session in"),
                 param("agent", "string", "Agent to launch: 'claude', 'codex', 'kiro', or 'gemini'"),
                 param("prompt", "string", "Text typed into the agent after launch — e.g. \"ทำต่อ agent-memory/plans/p40.../dev-task-progress.md\" to resume a specific plan via this project's own continuation convention"),
@@ -272,6 +272,7 @@ struct ToolRegistry: Sendable {
                 param("workspaceMode", "string", "Where to run: 'current' (repoPath directly) or 'worktree' (fresh .kouen-worktrees/auto-* on branch auto/<id8>-<stamp> off baseBranch) (optional)"),
                 param("baseBranch", "string", "Local base branch for worktree mode; defaults to repo default branch (optional)"),
                 param("graceSeconds", "number", "\(AutomationGrace.tooltip) Seconds: 0 = unlimited (legacy), otherwise 60-2592000; new jobs default to 43200 (12h) (optional)"),
+                param("sessionMode", "string", "'fresh' (default, new agent session every run) or 'reuse' (resume the previous run's session; Claude Code only; requires workspaceMode 'current'); empty string clears (optional)"),
             ]),
             toolDef("kouenAutomationUpdate", "Update an Automation's fields, schedule, precheck, model, or effort (requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1)", [
                 param("id", "string", "Automation UUID"),
@@ -291,6 +292,7 @@ struct ToolRegistry: Sendable {
                 param("workspaceMode", "string", "Workspace mode: 'current' or 'worktree' (fresh .kouen-worktrees/auto-* with branch auto/<id8>-<stamp>); empty string clears (optional)"),
                 param("baseBranch", "string", "Base branch for worktree mode; empty string clears (optional)"),
                 param("graceSeconds", "number", "\(AutomationGrace.tooltip) Seconds: 0 = unlimited (legacy), otherwise 60-2592000; new jobs default to 43200 (12h) (optional)"),
+                param("sessionMode", "string", "'fresh' (default, new agent session every run) or 'reuse' (resume the previous run's session; Claude Code only; requires workspaceMode 'current'); empty string clears (optional)"),
             ]),
             toolDef("kouenAutomationDelete", "Delete an Automation (requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1)", [
                 param("id", "string", "Automation UUID"),
@@ -671,7 +673,11 @@ struct ToolRegistry: Sendable {
         }
         let baseBranch = optionalStringArg(args["baseBranch"])
         let graceSeconds = args["graceSeconds"].flatMap { if case let .int(v) = $0 { return v }; return nil }
-        if precheck == nil, timeout == nil, model == nil, effort == nil, workspaceMode == nil, baseBranch == nil, graceSeconds == nil {
+        let sessionMode = optionalStringArg(args["sessionMode"])
+        if let sessionMode, !sessionMode.isEmpty, !AutomationOptions.allowedSessionModes.contains(sessionMode) {
+            throw JSONRPCError(code: -32602, message: "Unknown sessionMode '\(sessionMode)'. Valid values: fresh, reuse")
+        }
+        if precheck == nil, timeout == nil, model == nil, effort == nil, workspaceMode == nil, baseBranch == nil, graceSeconds == nil, sessionMode == nil {
             return nil
         }
         return AutomationOptions(
@@ -681,7 +687,8 @@ struct ToolRegistry: Sendable {
             effort: effort,
             workspaceMode: workspaceMode,
             baseBranch: baseBranch,
-            graceSeconds: graceSeconds
+            graceSeconds: graceSeconds,
+            sessionMode: sessionMode
         )
     }
 

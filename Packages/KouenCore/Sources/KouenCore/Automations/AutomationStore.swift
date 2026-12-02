@@ -29,6 +29,8 @@ public struct KouenAutomation: Codable, Sendable, Equatable, Identifiable {
     public var workspaceMode: String?
     public var baseBranch: String?
     public var graceSeconds: Int?
+    public var sessionMode: String?
+    public var lastSessionID: String?
 
     public var effectiveSchedule: AutomationSchedule {
         schedule ?? (intervalMinutes > 0 ? .interval(intervalMinutes) : .manual)
@@ -40,6 +42,10 @@ public struct KouenAutomation: Codable, Sendable, Equatable, Identifiable {
 
     public var effectiveWorkspaceMode: String {
         workspaceMode == "worktree" ? "worktree" : "current"
+    }
+
+    public var effectiveSessionMode: String {
+        sessionMode == "reuse" ? "reuse" : "fresh"
     }
 
     public var effectiveGraceSeconds: Int {
@@ -58,7 +64,9 @@ public struct KouenAutomation: Codable, Sendable, Equatable, Identifiable {
         effort: String? = nil,
         workspaceMode: String? = nil,
         baseBranch: String? = nil,
-        graceSeconds: Int? = nil
+        graceSeconds: Int? = nil,
+        sessionMode: String? = nil,
+        lastSessionID: String? = nil
     ) {
         self.id = id
         self.repoPath = repoPath
@@ -80,6 +88,8 @@ public struct KouenAutomation: Codable, Sendable, Equatable, Identifiable {
         self.workspaceMode = workspaceMode
         self.baseBranch = baseBranch
         self.graceSeconds = graceSeconds
+        self.sessionMode = sessionMode
+        self.lastSessionID = lastSessionID
     }
 }
 
@@ -158,7 +168,8 @@ public final class AutomationStore: @unchecked Sendable {
             effort: Self.nonEmpty(options.effort),
             workspaceMode: Self.nonEmpty(options.workspaceMode),
             baseBranch: Self.nonEmpty(options.baseBranch),
-            graceSeconds: options.graceSeconds ?? AutomationGrace.defaultSeconds
+            graceSeconds: options.graceSeconds ?? AutomationGrace.defaultSeconds,
+            sessionMode: Self.nonEmpty(options.sessionMode)
         )
         automation.nextRunAt = Self.nextRunAt(for: effective, from: now, firstFire: true)
         automations.append(automation)
@@ -179,8 +190,18 @@ public final class AutomationStore: @unchecked Sendable {
             return nil
         }
         let now = Date()
-        if let repoPath { automations[index].repoPath = repoPath }
-        if let agent { automations[index].agent = agent }
+        if let repoPath {
+            if repoPath != automations[index].repoPath {
+                automations[index].lastSessionID = nil
+            }
+            automations[index].repoPath = repoPath
+        }
+        if let agent {
+            if agent != automations[index].agent {
+                automations[index].lastSessionID = nil
+            }
+            automations[index].agent = agent
+        }
         if let prompt { automations[index].prompt = prompt }
         if let schedule {
             automations[index].schedule = schedule
@@ -213,6 +234,9 @@ public final class AutomationStore: @unchecked Sendable {
             }
             if let g = options.graceSeconds {
                 automations[index].graceSeconds = g
+            }
+            if let sessionMode = options.sessionMode {
+                automations[index].sessionMode = Self.nonEmpty(sessionMode)
             }
         }
         automations[index].updatedAt = now
@@ -274,6 +298,23 @@ public final class AutomationStore: @unchecked Sendable {
         automations[index].nextRunAt = Self.nextRunAt(
             for: automations[index].effectiveSchedule, from: now, firstFire: false
         )
+        let updated = automations[index]
+        let toSave = automations
+        lock.unlock()
+        save(toSave)
+        return updated
+    }
+
+    /// Records the daemon-owned `lastSessionID` for an automation without touching run timestamps or schedule.
+    @discardableResult
+    public func recordSessionID(id: UUID, sessionID: String?) -> KouenAutomation? {
+        lock.lock()
+        guard let index = automations.firstIndex(where: { $0.id == id }) else {
+            lock.unlock()
+            return nil
+        }
+        automations[index].lastSessionID = sessionID
+        automations[index].updatedAt = Date()
         let updated = automations[index]
         let toSave = automations
         lock.unlock()

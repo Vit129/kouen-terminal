@@ -440,4 +440,78 @@ final class AutomationStoreTests: XCTestCase {
         let expectedNext = try CronExpression("0 9 * * *").nextRun(after: asOf)
         XCTAssertEqual(after.nextRunAt, expectedNext)
     }
+
+    func testLegacyJSONWithoutSessionFieldsDecodesAsFresh() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kouen-legacy-auto-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("automations.json")
+
+        let legacyJSON = """
+        [
+          {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "repoPath": "/tmp/legacy-repo",
+            "agent": "claude",
+            "prompt": "legacy job",
+            "intervalMinutes": 30,
+            "enabled": true,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z"
+          }
+        ]
+        """
+        try Data(legacyJSON.utf8).write(to: url)
+
+        let store = AutomationStore(url: url)
+        let list = store.list()
+        XCTAssertEqual(list.count, 1)
+        XCTAssertNil(list[0].sessionMode)
+        XCTAssertEqual(list[0].effectiveSessionMode, "fresh")
+        XCTAssertNil(list[0].lastSessionID)
+        let siblings = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertFalse(siblings.contains { $0.contains("corrupt") })
+    }
+
+    func testSessionModeAndLastSessionIDPersistenceAndClearing() throws {
+        let url = tmpURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let store = AutomationStore(url: url)
+        let created = store.create(
+            repoPath: "/repo/a", workspaceID: nil, agent: "claude", prompt: "reuse",
+            intervalMinutes: 60,
+            options: AutomationOptions(sessionMode: "reuse")
+        )
+        XCTAssertEqual(created.sessionMode, "reuse")
+        XCTAssertEqual(created.effectiveSessionMode, "reuse")
+        XCTAssertNil(created.lastSessionID)
+
+        let recorded = try XCTUnwrap(store.recordSessionID(id: created.id, sessionID: "abc-123"))
+        XCTAssertEqual(recorded.lastSessionID, "abc-123")
+
+        // Reopen from disk
+        let reopened = AutomationStore(url: url)
+        let fetched = try XCTUnwrap(reopened.get(id: created.id))
+        XCTAssertEqual(fetched.sessionMode, "reuse")
+        XCTAssertEqual(fetched.lastSessionID, "abc-123")
+
+        // Changing agent clears lastSessionID
+        let agentChanged = try XCTUnwrap(reopened.update(id: created.id, repoPath: nil, agent: "codex", prompt: nil, intervalMinutes: nil))
+        XCTAssertNil(agentChanged.lastSessionID)
+
+        _ = reopened.recordSessionID(id: created.id, sessionID: "def-456")
+        // Changing repoPath clears lastSessionID
+        let repoChanged = try XCTUnwrap(reopened.update(id: created.id, repoPath: "/repo/b", agent: nil, prompt: nil, intervalMinutes: nil))
+        XCTAssertNil(repoChanged.lastSessionID)
+
+        // Empty sessionMode clears to nil (effective fresh)
+        let cleared = try XCTUnwrap(reopened.update(
+            id: created.id, repoPath: nil, agent: nil, prompt: nil, intervalMinutes: nil,
+            options: AutomationOptions(sessionMode: "")
+        ))
+        XCTAssertNil(cleared.sessionMode)
+        XCTAssertEqual(cleared.effectiveSessionMode, "fresh")
+    }
 }
