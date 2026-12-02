@@ -135,7 +135,11 @@ final class KouenSidebarPanelViewController: NSViewController {
 
     @objc private func handleRegisterProjectFromPicker(_ notification: Notification) {
         guard let path = notification.userInfo?["path"] as? String, !path.isEmpty else { return }
-        let categoryID = NewTabAgentPickerLogic.matchingCategoryID(for: path, categories: projectStore.categories)
+        let categoryID = NewTabAgentPickerLogic.matchingCategoryID(
+            for: path,
+            categories: projectStore.categories,
+            projects: projectStore.projects
+        )
         if let result = projectStore.addProject(path, categoryID: categoryID), result.inserted {
             sidebarListModel.scheduleRebuild()
         }

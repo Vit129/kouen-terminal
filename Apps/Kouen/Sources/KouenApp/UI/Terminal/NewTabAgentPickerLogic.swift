@@ -139,21 +139,49 @@ public enum NewTabAgentPickerLogic {
         return list
     }
 
-    /// Returns the category whose `sourceFolder` contains `path` (most specific match wins).
-    static func matchingCategoryID(for path: String, categories: [ProjectCategory]) -> String? {
+    /// Returns the category whose `sourceFolder` (or existing projects' parent folder) contains `path`.
+    static func matchingCategoryID(
+        for path: String,
+        categories: [ProjectCategory],
+        projects: [ProjectEntry] = []
+    ) -> String? {
         guard !path.isEmpty else { return nil }
         let target = ProjectStore.directoryIdentity(path)
-        var bestMatch: (id: String, length: Int)?
+        var bestSource: (id: String, length: Int)?
         for category in categories {
             guard let rawSource = category.sourceFolder, !rawSource.isEmpty else { continue }
             let source = ProjectStore.directoryIdentity(rawSource)
             let prefix = source == "/" ? "/" : source + "/"
             guard target == source || target.hasPrefix(prefix) else { continue }
-            if bestMatch == nil || source.count > bestMatch!.length {
-                bestMatch = (category.id, source.count)
+            if bestSource == nil || source.count > bestSource!.length {
+                bestSource = (category.id, source.count)
             }
         }
-        return bestMatch?.id
+        if let bestSource { return bestSource.id }
+
+        let home = ProjectStore.directoryIdentity(FileManager.default.homeDirectoryForCurrentUser.path)
+        let knownCategoryIDs = Set(categories.map(\.id))
+        var bestInferred: (id: String, length: Int, count: Int)?
+        for category in categories {
+            var countsByParent: [String: Int] = [:]
+            for entry in projects where entry.categoryID == category.id && knownCategoryIDs.contains(category.id) {
+                let entryIdentity = ProjectStore.directoryIdentity(entry.path)
+                let parent = (entryIdentity as NSString).deletingLastPathComponent
+                guard !parent.isEmpty, parent != "/", parent != home else { continue }
+                let prefix = parent + "/"
+                guard target == parent || target.hasPrefix(prefix) else { continue }
+                countsByParent[parent, default: 0] += 1
+            }
+            for (parent, count) in countsByParent {
+                let isBetter = bestInferred.map {
+                    parent.count > $0.length || (parent.count == $0.length && count > $0.count)
+                } ?? true
+                if isBetter {
+                    bestInferred = (category.id, parent.count, count)
+                }
+            }
+        }
+        return bestInferred?.id
     }
 
     /// Folder and repo the launch uses: the picked project, or the current tab's.

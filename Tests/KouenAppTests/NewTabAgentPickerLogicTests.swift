@@ -335,4 +335,32 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
             NewTabAgentPickerLogic.matchingCategoryID(for: "/tmp/elsewhere/testing", categories: categories)
         )
     }
+
+    func testMatchingCategoryIDFallsBackToExistingProjectsParentFolder() {
+        let categories = [
+            ProjectCategory(id: "personal", name: "Personal", sourceFolder: nil),
+            ProjectCategory(id: "work", name: "Work", sourceFolder: nil)
+        ]
+        let projects = [
+            ProjectEntry(path: "/tmp/Git/Personal/kouen-terminal", categoryID: "personal"),
+            ProjectEntry(path: "/tmp/Git/Personal/line-bot", categoryID: "personal"),
+            ProjectEntry(path: "/tmp/Git/Work/service", categoryID: "work")
+        ]
+
+        XCTAssertEqual(
+            NewTabAgentPickerLogic.matchingCategoryID(
+                for: "/tmp/Git/Personal/testing",
+                categories: categories,
+                projects: projects
+            ),
+            "personal"
+        )
+        XCTAssertNil(
+            NewTabAgentPickerLogic.matchingCategoryID(
+                for: "/tmp/Other/testing",
+                categories: categories,
+                projects: projects
+            )
+        )
+    }
 }
