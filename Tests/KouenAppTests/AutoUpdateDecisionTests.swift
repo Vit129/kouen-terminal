@@ -3,9 +3,12 @@ import XCTest
 
 final class AutoUpdateDecisionTests: XCTestCase {
     func testIsNewerVersion() {
-        XCTAssertTrue(AutoUpdateDecision.isNewerVersion(remote: 2, current: 1))
-        XCTAssertFalse(AutoUpdateDecision.isNewerVersion(remote: 1, current: 1))
-        XCTAssertFalse(AutoUpdateDecision.isNewerVersion(remote: 0, current: 1))
+        XCTAssertTrue(AutoUpdateDecision.isNewerVersion(remote: "4.25.1", current: "4.9.0"))
+        XCTAssertTrue(AutoUpdateDecision.isNewerVersion(remote: "v4.25.1", current: "v4.9.0"))
+        XCTAssertFalse(AutoUpdateDecision.isNewerVersion(remote: "4.25.1", current: "4.25.1"))
+        XCTAssertFalse(AutoUpdateDecision.isNewerVersion(remote: "4.9.0", current: "4.25.1"))
+        XCTAssertFalse(AutoUpdateDecision.isNewerVersion(remote: "4.26.0-beta.1", current: "4.25.1"))
+        XCTAssertFalse(AutoUpdateDecision.isNewerVersion(remote: "not-a-version", current: "4.25.1"))
     }
 
     func testShouldCheckForUpdate() {
@@ -25,8 +28,8 @@ final class AutoUpdateDecisionTests: XCTestCase {
     func testDecideAction() {
         XCTAssertEqual(
             AutoUpdateDecision.decideAction(
-                currentVersion: 1,
-                remoteVersion: 1,
+                currentVersion: "4.25.1",
+                remoteVersion: "4.25.1",
                 dismissedVersion: nil,
                 isDirty: false,
                 isOnMain: true,
@@ -38,9 +41,9 @@ final class AutoUpdateDecisionTests: XCTestCase {
 
         XCTAssertEqual(
             AutoUpdateDecision.decideAction(
-                currentVersion: 1,
-                remoteVersion: 2,
-                dismissedVersion: 2,
+                currentVersion: "4.25.1",
+                remoteVersion: "4.26.0",
+                dismissedVersion: "4.26.0",
                 isDirty: false,
                 isOnMain: true,
                 autoInstallEnabled: true,
@@ -51,9 +54,9 @@ final class AutoUpdateDecisionTests: XCTestCase {
 
         XCTAssertEqual(
             AutoUpdateDecision.decideAction(
-                currentVersion: 1,
-                remoteVersion: 2,
-                dismissedVersion: 2,
+                currentVersion: "4.25.1",
+                remoteVersion: "4.26.0",
+                dismissedVersion: "4.26.0",
                 isDirty: false,
                 isOnMain: true,
                 autoInstallEnabled: true,
@@ -64,8 +67,8 @@ final class AutoUpdateDecisionTests: XCTestCase {
 
         XCTAssertEqual(
             AutoUpdateDecision.decideAction(
-                currentVersion: 1,
-                remoteVersion: 2,
+                currentVersion: "4.25.1",
+                remoteVersion: "4.26.0",
                 dismissedVersion: nil,
                 isDirty: true,
                 isOnMain: true,
@@ -77,8 +80,8 @@ final class AutoUpdateDecisionTests: XCTestCase {
 
         XCTAssertEqual(
             AutoUpdateDecision.decideAction(
-                currentVersion: 1,
-                remoteVersion: 2,
+                currentVersion: "4.25.1",
+                remoteVersion: "4.26.0",
                 dismissedVersion: nil,
                 isDirty: false,
                 isOnMain: true,
@@ -90,9 +93,23 @@ final class AutoUpdateDecisionTests: XCTestCase {
 
         XCTAssertEqual(
             AutoUpdateDecision.decideAction(
-                currentVersion: 1,
-                remoteVersion: 2,
+                currentVersion: "4.25.1",
+                remoteVersion: "4.26.0",
                 dismissedVersion: nil,
+                isDirty: false,
+                isOnMain: true,
+                autoInstallEnabled: false,
+                force: false
+            ),
+            .promptUser
+        )
+
+        // Legacy integer dismiss file ("1") from removed version.json format does not suppress a semver release.
+        XCTAssertEqual(
+            AutoUpdateDecision.decideAction(
+                currentVersion: "4.25.1",
+                remoteVersion: "4.26.0",
+                dismissedVersion: "1",
                 isDirty: false,
                 isOnMain: true,
                 autoInstallEnabled: false,
@@ -105,7 +122,7 @@ final class AutoUpdateDecisionTests: XCTestCase {
     func testNeverAutoInstallsOffMain() {
         XCTAssertEqual(
             AutoUpdateDecision.decideAction(
-                currentVersion: 1, remoteVersion: 2, dismissedVersion: nil,
+                currentVersion: "4.25.1", remoteVersion: "4.26.0", dismissedVersion: nil,
                 isDirty: false, isOnMain: false, autoInstallEnabled: true, force: true
             ),
             .notifyNotOnMain
