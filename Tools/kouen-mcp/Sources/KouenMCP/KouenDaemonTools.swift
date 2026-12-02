@@ -1077,6 +1077,8 @@ struct KouenDaemonTools: Sendable {
             "workspaceMode": .string(automation.workspaceMode == "worktree" ? "worktree" : "current"),
             "baseBranch": automation.baseBranch.map(AnyCodable.string) ?? .null,
             "graceSeconds": automation.graceSeconds.map(AnyCodable.int) ?? .null,
+            "sessionMode": .string(automation.sessionMode == "reuse" ? "reuse" : "fresh"),
+            "lastSessionId": automation.lastSessionID.map(AnyCodable.string) ?? .null,
             "enabled": .bool(automation.enabled),
             "lastRunAt": automation.lastRunAt.map { AnyCodable.string(ISO8601DateFormatter().string(from: $0)) } ?? .null,
             "lastRunStatus": automation.lastRunStatus.map(AnyCodable.string) ?? .null,
