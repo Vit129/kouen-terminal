@@ -1,0 +1,25 @@
+version.json
+  s_616326aefd095d::t_12825cef31042e 1-5
+docs/AGENT-HANDBOOK.md
+  s_616326aefd095d::t_12825cef31042e 208-209
+Apps/Kouen/Sources/KouenApp/Services/UpdateCheck/GitCloneUpdateChecker.swift
+  s_616326aefd095d::t_12825cef31042e 8-10
+docs/USAGE.md
+  s_616326aefd095d::t_12825cef31042e 34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cac76d26728a7c423a3c85838a9fd7140556df49",
+  "prompts": {},
+  "sessions": {
+    "s_616326aefd095d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ed56a6a-71c5-4758-ab2d-c00a618edcd8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
