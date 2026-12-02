@@ -258,7 +258,7 @@ struct SidebarTabBarView: View {
             )) {
                 Image(systemName: "terminal").tag(0).help("Sessions")
                 Image(systemName: "folder").tag(1).help("Files")
-                Image(systemName: "bolt.badge.clock").tag(2).help("Jobs")
+                Image(systemName: "bolt.badge.clock").tag(2).help("Automations")
                 Image(systemName: "clock.arrow.circlepath").tag(3).help("Session History")
             }
             .pickerStyle(.segmented)
@@ -296,7 +296,7 @@ struct SidebarSectionLabelView: View {
                     .font(.system(size: 10.5, weight: .bold))
                     .foregroundStyle(Color(nsColor: c.textTertiary))
             } else if model.selectedTab == 2 {
-                Text("JOBS")
+                Text("AUTOMATION")
                     .font(.system(size: 10.5, weight: .bold))
                     .foregroundStyle(Color(nsColor: c.textTertiary))
             } else if model.selectedTab == 3 {
@@ -358,7 +358,7 @@ struct SidebarSectionLabelView: View {
                         .foregroundColor(Color(nsColor: c.textSecondary))
                 }
                 .buttonStyle(.plain)
-                .help("New Scheduled Job")
+                .help("Create automation")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)

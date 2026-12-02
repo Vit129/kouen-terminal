@@ -134,7 +134,7 @@ struct AutomationsFleetView: View {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
                     .font(.system(size: 10))
-                TextField("Search jobs, repos, or AI…", text: $model.filterText)
+                TextField("Search automations, repos, or AI…", text: $model.filterText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 11))
                 if !model.filterText.isEmpty {

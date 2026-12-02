@@ -949,7 +949,7 @@ final class KouenSidebarPanelViewController: NSViewController {
                 if !fileTreeView.isPinned { fileTreeView.revealFileInTree(path: cwd) }
             }
         case 2:
-            sidebarSectionModel.text = "JOBS"
+            sidebarSectionModel.text = "AUTOMATION"
             sidebarSectionModel.isRepoHeader = false
             Task { @MainActor in
                 await self.jobsModel.load()
