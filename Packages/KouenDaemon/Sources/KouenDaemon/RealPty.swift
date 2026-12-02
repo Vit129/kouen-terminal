@@ -785,6 +785,27 @@ public final class RealPty: @unchecked Sendable {
         return (pid, cwd)
     }
 
+    /// CWD of the process currently holding the terminal foreground, when that is NOT the
+    /// shell itself. An agent (claude, codex, …) runs as the foreground process group of the
+    /// pane; when it `cd`s into its own worktree the shell's own cwd stays put, so this is the
+    /// only way to discover the directory the agent actually works in. Used exclusively by
+    /// pane creation (`newSplit`) to inherit the agent's worktree/branch — deliberately NOT by
+    /// the metadata scan, which keeps the tab pinned to the shell's cwd (see
+    /// `probeWorkingDirectory`). Returns nil when the shell owns the foreground, so callers
+    /// fall back to the shell cwd.
+    public func probeForegroundCwd() -> (pid: pid_t, cwd: String)? {
+        lifecycleLock.lock()
+        let fd = master
+        let child = childPID
+        lifecycleLock.unlock()
+        guard fd >= 0, child > 0 else { return nil }
+        // `tcgetpgrp` returns the foreground process group ID, whose leader's PID equals the
+        // group ID — read that leader's cwd directly instead of walking the whole tree.
+        let foreground = tcgetpgrp(fd)
+        guard foreground > 0, foreground != child, let cwd = Self.cwd(for: foreground) else { return nil }
+        return (foreground, cwd)
+    }
+
     /// Name of the process that owns the terminal foreground (`#{pane_current_command}`):
     /// `tcgetpgrp` on the master names the foreground process group, whose leader's PID
     /// equals the group ID. Falls back to the spawned child when the ioctl fails (e.g. no

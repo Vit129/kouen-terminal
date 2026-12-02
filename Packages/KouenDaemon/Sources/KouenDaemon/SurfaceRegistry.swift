@@ -689,16 +689,19 @@ public final class SurfaceRegistry: @unchecked Sendable {
                   )
             else { return .error("Could not split pane") }
             if let surfaceID = editor.surfaceID(forPaneID: newPaneID) {
-                // Prefer the tab's worktree path (the session's intended workspace),
-                // then live cwd of the pane being split. When an agent runs from the
-                // repo root, sourceCwd would resolve there instead of the worktree —
-                // causing the split to land on 'main' instead of the current branch.
+                // Prefer the tab's worktree path (a worktree Kouen created for the tab),
+                // then the foreground process's live cwd (a worktree the *agent* created
+                // itself by cd-ing in — the shell's own cwd stays at the repo root, so
+                // without this the split lands on 'main' instead of the agent's branch),
+                // then the pane's shell cwd, then the tab's stored cwd.
                 let tabRef = editor.snapshot.workspaces
                     .flatMap { workspace in workspace.sessions.flatMap { $0.tabs } }
                     .first(where: { $0.id == tabID })
-                let sourceCwd = editor.surfaceID(forPaneID: paneID)
-                    .flatMap { sessions[$0.uuidString]?.currentWorkingDirectory() }
-                let cwd = tabRef?.worktreePath ?? sourceCwd ?? tabRef?.cwd
+                let sourceSurface = editor.surfaceID(forPaneID: paneID)
+                    .flatMap { sessions[$0.uuidString] }
+                let foregroundCwd = sourceSurface?.probeForegroundCwd()?.cwd
+                let sourceCwd = sourceSurface?.currentWorkingDirectory()
+                let cwd = tabRef?.worktreePath ?? foregroundCwd ?? sourceCwd ?? tabRef?.cwd
                 _ = createOrEnsureSurface(
                     surfaceID: surfaceID.uuidString,
                     cwd: cwd,
@@ -2426,6 +2429,12 @@ public final class SurfaceRegistry: @unchecked Sendable {
 
     func launchedShellForTesting(surfaceID: String) -> String? {
         sessions[surfaceID]?.launchedShellForTesting
+    }
+
+    /// The live shell's cwd for a surface — right after a spawn this is the resolved spawn
+    /// cwd, so tests can assert where a split pane landed without new IPC. Test-only.
+    func spawnedCwdForTesting(surfaceID: String) -> String? {
+        sessions[surfaceID]?.currentWorkingDirectory()
     }
 
     /// Only called for a tab the user just created (`newTab`/`newTabInWorkspace`), so the
