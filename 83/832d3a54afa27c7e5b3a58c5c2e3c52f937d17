@@ -1,0 +1,26 @@
+Tests/KouenDaemonTests/RealPtyLifecycleTests.swift
+  s_58243d92e9b2e1::t_9324c01bfa6809 382-383,385
+  s_58243d92e9b2e1::t_eb73f86264184a 384
+  s_58243d92e9b2e1::t_f445c690acff4e 370-375,380
+  s_58243d92e9b2e1::t_4079457dce2255 337-369,376-379,381,386-387
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  s_58243d92e9b2e1::t_0a715a6853e2c8 692-696,700-704
+Packages/KouenDaemon/Sources/KouenDaemon/RealPty.swift
+  s_58243d92e9b2e1::t_4e7b33f7f4f0de 788-808
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "83832d3a54afa27c7e5b3a58c5c2e3c52f937d17",
+  "prompts": {},
+  "sessions": {
+    "s_58243d92e9b2e1": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "6418f14f-5e74-45db-abfd-06aa3e9d0260",
+        "model": "deepseek"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
