@@ -23,6 +23,8 @@ public struct AutomationSummary: Codable, Sendable, Equatable, Identifiable {
     public let model: String?
     public let effort: String?
     public let graceSeconds: Int?
+    public let sessionMode: String?
+    public let lastSessionID: String?
 
     public init(
         id: UUID, repoPath: String, workspaceID: UUID?, agent: String, prompt: String,
@@ -34,7 +36,9 @@ public struct AutomationSummary: Codable, Sendable, Equatable, Identifiable {
         precheckTimeoutSeconds: Int? = nil,
         model: String? = nil,
         effort: String? = nil,
-        graceSeconds: Int? = nil
+        graceSeconds: Int? = nil,
+        sessionMode: String? = nil,
+        lastSessionID: String? = nil
     ) {
         self.id = id
         self.repoPath = repoPath
@@ -56,5 +60,7 @@ public struct AutomationSummary: Codable, Sendable, Equatable, Identifiable {
         self.model = model
         self.effort = effort
         self.graceSeconds = graceSeconds
+        self.sessionMode = sessionMode
+        self.lastSessionID = lastSessionID
     }
 }
