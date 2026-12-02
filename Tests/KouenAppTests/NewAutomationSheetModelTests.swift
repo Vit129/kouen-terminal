@@ -101,4 +101,31 @@ final class NewAutomationSheetModelTests: XCTestCase {
         XCTAssertEqual(model.cronField(at: 1), "10")
         XCTAssertEqual(model.cronText, "15 10 * * *")
     }
+
+    func testLaunchAgentFilterExcludesUpdatersAndKeepAliveServices() {
+        XCTAssertFalse(AutomationsFleetModel.isIncludedLaunchAgent(
+            label: "com.microsoft.EdgeUpdater.wake",
+            plist: ["StartInterval": 3600]
+        ))
+        XCTAssertFalse(AutomationsFleetModel.isIncludedLaunchAgent(
+            label: "com.claude.ha-mcp-proxy",
+            plist: ["KeepAlive": true]
+        ))
+        XCTAssertFalse(AutomationsFleetModel.isIncludedLaunchAgent(
+            label: "com.line-bot.tunnel",
+            plist: ["KeepAlive": true, "RunAtLoad": true]
+        ))
+        XCTAssertFalse(AutomationsFleetModel.isIncludedLaunchAgent(
+            label: "com.vit129.agent-usage-bar",
+            plist: ["RunAtLoad": true]
+        ))
+        XCTAssertTrue(AutomationsFleetModel.isIncludedLaunchAgent(
+            label: "com.claude.stock-report",
+            plist: ["StartCalendarInterval": ["Hour": 8, "Minute": 0]]
+        ))
+        XCTAssertTrue(AutomationsFleetModel.isIncludedLaunchAgent(
+            label: "dev.kouen.job.manual-audit",
+            plist: [:]
+        ))
+    }
 }

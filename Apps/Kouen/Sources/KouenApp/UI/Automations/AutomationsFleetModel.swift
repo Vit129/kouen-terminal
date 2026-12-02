@@ -294,8 +294,22 @@ final class AutomationsFleetModel {
     /// Vendor/system LaunchAgents that are never something the user set up as "an automation" —
     /// filtered out by Label prefix so this stays a list of the user's own scheduled jobs.
     nonisolated private static let launchAgentExcludedPrefixes = [
-        "com.google.", "com.amazon.", "com.apple.", "homebrew.", "com.vit129.kouen."
+        "com.google.", "com.amazon.", "com.apple.", "com.microsoft.", "homebrew.", "com.vit129.kouen."
     ]
+
+    /// Keeps Kouen-managed launchd jobs (`dev.kouen.job.*`) and scheduled user LaunchAgents
+    /// (has `StartInterval` or `StartCalendarInterval`, and is not a `KeepAlive` daemon/proxy).
+    nonisolated static func isIncludedLaunchAgent(label: String, plist: [String: Any]) -> Bool {
+        if launchAgentExcludedPrefixes.contains(where: { label.hasPrefix($0) }) {
+            return false
+        }
+        if label.hasPrefix(LaunchdJobSpec.labelPrefix) {
+            return true
+        }
+        let hasSchedule = plist["StartInterval"] != nil || plist["StartCalendarInterval"] != nil
+        let isKeepAlive = plist["KeepAlive"] != nil
+        return hasSchedule && !isKeepAlive
+    }
 
     nonisolated private static func fetchLaunchAgents() -> [FleetJobItem] {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -309,7 +323,7 @@ final class AutomationsFleetModel {
             guard let data = FileEditorPersistence.load(from: url),
                   let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
                   let label = plist["Label"] as? String else { continue }
-            if launchAgentExcludedPrefixes.contains(where: { label.hasPrefix($0) }) { continue }
+            guard isIncludedLaunchAgent(label: label, plist: plist) else { continue }
 
             let programArgs = (plist["ProgramArguments"] as? [String]) ?? []
             let commandString = programArgs.joined(separator: " ")
