@@ -139,6 +139,23 @@ public enum NewTabAgentPickerLogic {
         return list
     }
 
+    /// Returns the category whose `sourceFolder` contains `path` (most specific match wins).
+    static func matchingCategoryID(for path: String, categories: [ProjectCategory]) -> String? {
+        guard !path.isEmpty else { return nil }
+        let target = ProjectStore.directoryIdentity(path)
+        var bestMatch: (id: String, length: Int)?
+        for category in categories {
+            guard let rawSource = category.sourceFolder, !rawSource.isEmpty else { continue }
+            let source = ProjectStore.directoryIdentity(rawSource)
+            let prefix = source == "/" ? "/" : source + "/"
+            guard target == source || target.hasPrefix(prefix) else { continue }
+            if bestMatch == nil || source.count > bestMatch!.length {
+                bestMatch = (category.id, source.count)
+            }
+        }
+        return bestMatch?.id
+    }
+
     /// Folder and repo the launch uses: the picked project, or the current tab's.
     public static func target(_ s: Selection, cwd: String, repoRoot: String?) -> (cwd: String, repoRoot: String?) {
         guard let project = s.projectPath else { return (cwd, repoRoot) }

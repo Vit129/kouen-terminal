@@ -315,4 +315,24 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
         )
         XCTAssertEqual(items.last?.workspaceID, ws.id)
     }
+
+    func testMatchingCategoryIDUsesLongestContainingSourceFolder() {
+        let categories = [
+            ProjectCategory(id: "root", name: "Git", sourceFolder: "/tmp/git"),
+            ProjectCategory(id: "personal", name: "Personal", sourceFolder: "/tmp/git/personal"),
+            ProjectCategory(id: "empty", name: "Empty", sourceFolder: nil)
+        ]
+
+        XCTAssertEqual(
+            NewTabAgentPickerLogic.matchingCategoryID(for: "/tmp/git/personal/testing", categories: categories),
+            "personal"
+        )
+        XCTAssertEqual(
+            NewTabAgentPickerLogic.matchingCategoryID(for: "/tmp/git/work/app", categories: categories),
+            "root"
+        )
+        XCTAssertNil(
+            NewTabAgentPickerLogic.matchingCategoryID(for: "/tmp/elsewhere/testing", categories: categories)
+        )
+    }
 }

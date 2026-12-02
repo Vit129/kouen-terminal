@@ -4,6 +4,7 @@ import KouenCore
 
 extension Notification.Name {
     static let openNewTabAgentPicker = Notification.Name("kouen.openNewTabAgentPicker")
+    static let registerProjectFromPicker = Notification.Name("kouen.registerProjectFromPicker")
 }
 
 // SwiftUI 5.1+ also exports `Tab` (TabView content). Disambiguate.
@@ -269,6 +270,13 @@ private struct TerminalTabBarBody: View {
                             repoRoot: model.pickerRepoRoot,
                             onLaunch: { selection in
                                 model.showAgentPicker = false
+                                if let projectPath = selection.projectPath, !projectPath.isEmpty {
+                                    NotificationCenter.default.post(
+                                        name: .registerProjectFromPicker,
+                                        object: nil,
+                                        userInfo: ["path": projectPath]
+                                    )
+                                }
                                 let coord = SessionCoordinator.shared
                                 guard let wsID = coord.snapshot.activeWorkspaceID else { return }
                                 let plan = NewTabAgentPickerLogic.makePlan(
