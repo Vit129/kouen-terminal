@@ -983,6 +983,20 @@ final class KouenSidebarPanelViewController: NSViewController {
             }
             guard let formResult = accessory.result else { return }
 
+            if formResult.isLaunchd {
+                if let message = installLaunchdJob(formResult) {
+                    let errAlert = NSAlert()
+                    errAlert.alertStyle = .warning
+                    errAlert.messageText = "Could not create launchd job"
+                    errAlert.informativeText = message
+                    errAlert.addButton(withTitle: "OK")
+                    errAlert.runModal()
+                    continue
+                }
+                Task { @MainActor in await self.jobsModel.load() }
+                return
+            }
+
             let wsID = formResult.workspaceID ?? coordinator.snapshot.activeWorkspaceID
 
             Task { @MainActor in
@@ -998,6 +1012,32 @@ final class KouenSidebarPanelViewController: NSViewController {
                 await self.jobsModel.load()
             }
             return
+        }
+    }
+
+    /// Installs a launchd job from the form; returns an error message, or nil on success.
+    /// shortcut: runs on the main thread (a few small file writes plus one `launchctl bootstrap`) so a failure
+    /// can re-present the form with the same values; move off-main with a retained draft if launchctl ever stalls.
+    private func installLaunchdJob(_ form: AutomationFormAccessory.FormResult) -> String? {
+        guard let kind = form.agentKind else { return "Pick a specific agent for the launchd runner." }
+        var dirs = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        for dir in ProcessRunner.standardBinSearchPaths where !dirs.contains(dir) { dirs.append(dir) }
+        let spec = LaunchdJobSpec(
+            label: LaunchdJobSpec.label(forPrompt: form.prompt, id: UUID()),
+            repoPath: form.repoPath,
+            agent: kind,
+            prompt: form.prompt,
+            model: form.options.model,
+            effort: form.options.effort,
+            precheckCommand: form.options.precheckCommand,
+            schedule: form.schedule,
+            path: dirs.joined(separator: ":")
+        )
+        do {
+            try LaunchdJobManager().install(spec)
+            return nil
+        } catch {
+            return error.localizedDescription
         }
     }
 

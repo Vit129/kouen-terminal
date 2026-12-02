@@ -95,4 +95,20 @@ final class AutomationsFleetModelTests: XCTestCase {
         )
         XCTAssertEqual(item.statusDisplay, "Missed")
     }
+
+    private func item(source: AutomationSource) -> FleetJobItem {
+        FleetJobItem(
+            id: "x", name: "Job", prompt: "p", repoPath: "/tmp", agentKind: .claudeCode, isEnabled: true,
+            state: "scheduled", intervalMinutes: nil, scheduleLabel: nil, hasPrecheck: false,
+            lastRunStatus: nil, lastRunAt: nil, nextRunAt: nil, createdAt: nil, updatedAt: nil,
+            source: source, outputSummary: nil, detailText: nil, artifacts: []
+        )
+    }
+
+    func testDeleteOfferedOnlyForDaemonAndOwnedLaunchd() {
+        XCTAssertTrue(item(source: .daemon).offersDelete)
+        XCTAssertTrue(item(source: .launchAgent(label: "dev.kouen.job.a-1a2b3c4d", plistPath: "/x")).offersDelete)
+        XCTAssertFalse(item(source: .launchAgent(label: "com.example.user-job", plistPath: "/x")).offersDelete)
+        XCTAssertFalse(item(source: .launchAgent(label: "dev.kouen.joblike", plistPath: "/x")).offersDelete)
+    }
 }

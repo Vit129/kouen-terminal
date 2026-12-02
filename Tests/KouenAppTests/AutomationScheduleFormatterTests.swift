@@ -1,4 +1,5 @@
 import Foundation
+import KouenCore
 import KouenIPC
 import XCTest
 @testable import KouenApp
@@ -39,5 +40,15 @@ final class AutomationScheduleFormatterTests: XCTestCase {
         )
         XCTAssertTrue(dailyPreview.hasPrefix("Cron: 30 9 * * * | Next run: "))
         XCTAssertTrue(dailyPreview.contains("Dec 3, 2026"))
+    }
+
+    func testLaunchdLine() {
+        XCTAssertEqual(AutomationScheduleFormatter.launchdLine(.interval(30)).text, "launchd: every 30 minutes")
+        XCTAssertEqual(AutomationScheduleFormatter.launchdLine(.daily(hour: 9, minute: 0)).text, "launchd: 1 calendar entry")
+        XCTAssertEqual(AutomationScheduleFormatter.launchdLine(.cron("*/15 * * * *")).text, "launchd: 4 calendar entries")
+        let bad = AutomationScheduleFormatter.launchdLine(.cron("0 0 13 * 5"))
+        XCTAssertTrue(bad.isError)
+        XCTAssertTrue(bad.text.hasPrefix("launchd cannot combine"))
+        XCTAssertFalse(AutomationScheduleFormatter.launchdLine(.manual).isError)
     }
 }

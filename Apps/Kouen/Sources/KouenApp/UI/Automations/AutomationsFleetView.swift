@@ -379,7 +379,7 @@ struct AutomationsFleetView: View {
 
                 // Delete button — daemon automations only; a LaunchAgent is the user's own
                 // scheduled job outside Kouen, so Toggle (disable) is the control for it, not delete.
-                if case .daemon = item.source {
+                if item.offersDelete {
                     Button {
                         deleteTarget = item
                         showDeleteConfirmation = true
@@ -485,6 +485,12 @@ struct AutomationsFleetView: View {
                         .font(.system(size: 8.5, weight: .medium))
                 }
                 .foregroundStyle(.secondary)
+            }
+
+            if item.isKouenLaunchd {
+                Text("Kouen launchd")
+                    .font(.system(size: 8.5, weight: .medium))
+                    .foregroundStyle(.secondary)
             }
 
             if let last = item.lastRunAt {
