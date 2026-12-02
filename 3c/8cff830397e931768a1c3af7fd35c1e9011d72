@@ -1,0 +1,20 @@
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/KouenSidebarPanelViewController.swift
+  h_d82339d8725694 128-141
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerLogic.swift
+  h_d82339d8725694 142-158
+Apps/Kouen/Sources/KouenApp/UI/Terminal/TerminalTabBarView.swift
+  h_d82339d8725694 7,273-279
+Tests/KouenAppTests/NewTabAgentPickerLogicTests.swift
+  h_d82339d8725694 318-337
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3c8cff830397e931768a1c3af7fd35c1e9011d72",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}

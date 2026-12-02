@@ -1,0 +1,20 @@
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerLogic.swift
+  h_d82339d8725694 270-274,305-307
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerView.swift
+  h_d82339d8725694 68,101-107,199,236-250
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerWhereSection.swift
+  h_d82339d8725694 12,113,115-120,124
+Tests/KouenAppTests/NewTabAgentPickerLogicTests.swift
+  h_d82339d8725694 366-380
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9eb78aabc2a15b73a6a4b09f4bd18d246394c872",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
