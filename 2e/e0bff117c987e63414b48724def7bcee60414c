@@ -1,0 +1,30 @@
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarListModel.swift
+  h_d82339d8725694 99-100,522,539-541,598-606
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarSessionListView.swift
+  h_d82339d8725694 761-801
+Packages/KouenCore/Sources/KouenCore/Recovery/AgentRecoveryPolicy.swift
+  h_d82339d8725694 1-73
+Packages/KouenCore/Sources/KouenCore/Session/SessionEditor.swift
+  h_d82339d8725694 1314-1329
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  h_d82339d8725694 1534-1535,1685-1706,2472-2485,2488-2489,2491,2498-2519,2522-2558
+Packages/KouenIPC/Sources/KouenIPC/IPCMessage.swift
+  h_d82339d8725694 263
+Packages/KouenIPC/Sources/KouenIPC/PaneNode.swift
+  h_d82339d8725694 75-120,178,185-186,193
+Packages/KouenIPC/Sources/KouenIPC/PaneRecovery.swift
+  h_d82339d8725694 1-41
+Tests/KouenCoreTests/AgentRecoveryPolicyTests.swift
+  h_d82339d8725694 1-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2ee0bff117c987e63414b48724def7bcee60414c",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
