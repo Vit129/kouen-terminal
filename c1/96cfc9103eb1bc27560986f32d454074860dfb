@@ -1,0 +1,21 @@
+Apps/Kouen/Sources/KouenApp/Services/LaunchdJobManager.swift
+  s_616326aefd095d::t_01970c972d4307 1-118
+Tests/KouenAppTests/LaunchdJobManagerTests.swift
+  s_616326aefd095d::t_86019fa6a319e2 1-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c196cfc9103eb1bc27560986f32d454074860dfb",
+  "prompts": {},
+  "sessions": {
+    "s_616326aefd095d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ed56a6a-71c5-4758-ab2d-c00a618edcd8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
