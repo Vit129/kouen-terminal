@@ -5,6 +5,9 @@ import KouenCore
 /// compared to `KouenVersion.short`, and on a clean `main` checkout offers to `git pull`
 /// and rebuild via `make install-graceful`.
 ///
+/// Note: The repo-root `version.json` file is no longer read by this checker; it is kept
+/// only as a one-time bridge so pre-tag-compare installs update once to this code.
+///
 /// Kouen is built locally from the user's clone, so the checkout that produced this binary
 /// is findable via `#filePath`, a compile-time literal captured right here.
 enum GitCloneUpdateChecker {
