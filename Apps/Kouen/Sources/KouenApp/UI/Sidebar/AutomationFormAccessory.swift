@@ -180,7 +180,7 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
             graceSeconds = AutomationGrace.choices[idx].seconds
         }
 
-        let availability = AutomationFormChoices.sessionReuseAvailable(agent: chosenAgent, isWorktree: isWorktreeMode)
+        let availability = AutomationFormChoices.sessionReuseAvailable(agent: chosenAgent, isWorktree: isWorktreeMode, isLaunchd: isLaunchd)
         let sessionMode = (availability.available && sessionSegmented.selectedSegment == 1) ? "reuse" : nil
 
         let options = AutomationOptions(
@@ -545,7 +545,7 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
         let agent = selectedAgent
         let supports = agent.kind.map(AgentLaunchCommands.supportsSessionReuse) ?? false
         sessionRow.isHidden = !supports
-        let availability = AutomationFormChoices.sessionReuseAvailable(agent: agent, isWorktree: isWorktreeMode)
+        let availability = AutomationFormChoices.sessionReuseAvailable(agent: agent, isWorktree: isWorktreeMode, isLaunchd: isLaunchd)
         sessionSegmented.setEnabled(availability.available, forSegment: 1)
         if !availability.available {
             sessionSegmented.selectedSegment = 0

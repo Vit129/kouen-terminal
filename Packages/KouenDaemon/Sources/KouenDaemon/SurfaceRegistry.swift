@@ -2886,11 +2886,12 @@ public final class SurfaceRegistry: @unchecked Sendable {
             if resultingMode == "worktree" {
                 return "reuse needs Current folder workspace"
             }
-            if resultingAgent.lowercased() != "auto" {
-                guard let kind = AgentLaunchCommands.kind(from: resultingAgent),
-                      AgentLaunchCommands.supportsSessionReuse(kind: kind) else {
-                    return "agent does not support session reuse"
-                }
+            if resultingAgent.lowercased() == "auto" {
+                return "reuse needs a specific agent (Claude Code)"
+            }
+            guard let kind = AgentLaunchCommands.kind(from: resultingAgent),
+                  AgentLaunchCommands.supportsSessionReuse(kind: kind) else {
+                return "agent does not support session reuse"
             }
         }
         if resultingMode == "worktree" {

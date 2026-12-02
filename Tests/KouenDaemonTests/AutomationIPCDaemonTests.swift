@@ -359,6 +359,15 @@ final class AutomationIPCDaemonTests: XCTestCase {
             return XCTFail("Expected .error for reuse with codex")
         }
 
+        // 3b. Reuse with auto-routed agent => error
+        guard case let .error(autoErr) = registry.handle(.automationCreate(
+            repoPath: root.path, workspaceID: nil, agent: "auto", prompt: "auto+reuse", intervalMinutes: 0,
+            options: AutomationOptions(sessionMode: "reuse")
+        )) else {
+            return XCTFail("Expected .error for reuse with auto agent")
+        }
+        XCTAssertTrue(autoErr.contains("specific agent"))
+
         // 4. Update an existing worktree job to reuse => error
         guard case let .automationInfo(wtJob?) = registry.handle(.automationCreate(
             repoPath: root.path, workspaceID: nil, agent: "claude", prompt: "wt", intervalMinutes: 0,

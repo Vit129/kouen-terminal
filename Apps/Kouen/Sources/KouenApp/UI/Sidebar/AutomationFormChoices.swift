@@ -158,8 +158,12 @@ public enum AutomationFormChoices {
 
     public static func sessionReuseAvailable(
         agent: AgentChoice,
-        isWorktree: Bool
+        isWorktree: Bool,
+        isLaunchd: Bool = false
     ) -> (available: Bool, reason: String?) {
+        if isLaunchd {
+            return (false, "launchd runs are headless and always start fresh")
+        }
         guard let kind = agent.kind else {
             return (false, "Auto-routed agents always start fresh")
         }
