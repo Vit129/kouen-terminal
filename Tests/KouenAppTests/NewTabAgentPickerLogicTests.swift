@@ -234,4 +234,40 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
         XCTAssertEqual(NewTabAgentPickerLogic.location(of: .init()), .thisWorktree)
         XCTAssertEqual(NewTabAgentPickerLogic.location(of: .init(useWorktree: true)), .newWorktree)
     }
+
+    func testApplyLocationTransitionsAndIsIdempotent() {
+        var s = NewTabAgentPickerLogic.Selection(
+            agent: choice(for: .claudeCode),
+            useWorktree: false,
+            baseBranch: "main"
+        )
+
+        NewTabAgentPickerLogic.applyLocation(.newWorktree, to: &s)
+        XCTAssertEqual(NewTabAgentPickerLogic.location(of: s), .newWorktree)
+        XCTAssertNil(s.projectPath)
+        XCTAssertTrue(s.useWorktree)
+        XCTAssertNil(s.baseBranch)
+
+        s.baseBranch = "develop"
+        NewTabAgentPickerLogic.applyLocation(.otherProject, to: &s)
+        XCTAssertEqual(NewTabAgentPickerLogic.location(of: s), .otherProject)
+        XCTAssertEqual(s.projectPath, "")
+        XCTAssertFalse(s.useWorktree)
+        XCTAssertNil(s.baseBranch)
+
+        // Picking a project and re-selecting .otherProject must not wipe the picked path or branch.
+        s.projectPath = "/other/repo"
+        s.useWorktree = true
+        s.baseBranch = "release"
+        NewTabAgentPickerLogic.applyLocation(.otherProject, to: &s)
+        XCTAssertEqual(s.projectPath, "/other/repo")
+        XCTAssertTrue(s.useWorktree)
+        XCTAssertEqual(s.baseBranch, "release")
+
+        NewTabAgentPickerLogic.applyLocation(.thisWorktree, to: &s)
+        XCTAssertEqual(NewTabAgentPickerLogic.location(of: s), .thisWorktree)
+        XCTAssertNil(s.projectPath)
+        XCTAssertFalse(s.useWorktree)
+        XCTAssertNil(s.baseBranch)
+    }
 }

@@ -14,9 +14,10 @@ struct NewTabAgentPickerWhereSection: View {
     @State private var branchesRepo: String?
     @State private var isLoadingBranches = false
     @State private var currentBranch: String?
-    @State private var location: NewTabAgentPickerLogic.Location = .thisWorktree
 
     private typealias Location = NewTabAgentPickerLogic.Location
+
+    private var location: Location { NewTabAgentPickerLogic.location(of: selection) }
 
     /// Repo the worktree/branch controls act on: the picked project, else the current one.
     private var activeRepo: String? {
@@ -36,20 +37,42 @@ struct NewTabAgentPickerWhereSection: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Where").font(.caption).foregroundStyle(.secondary)
-                // Plain @State selection: a computed get/set binding plus a per-segment
-                // `.disabled` left the segmented control stuck on its first segment.
-                Picker("Where", selection: $location) {
-                    Text("This worktree").tag(Location.thisWorktree)
-                    Text("New worktree").tag(Location.newWorktree)
-                    Text("Other project").tag(Location.otherProject)
+                // Pure SwiftUI button segments instead of `Picker.pickerStyle(.segmented)`:
+                // inside a SwiftUI `.popover` on macOS, AppKit's bridged `SwiftUISegmentedControl`
+                // failed to respond to clicks on the third segment ("Other project") across both
+                // computed-Binding and `@State` + `.onChange` setups.
+                HStack(spacing: 2) {
+                    ForEach(Location.allCases, id: \.self) { choice in
+                        let isSelected = location == choice
+                        Button {
+                            NewTabAgentPickerLogic.applyLocation(choice, to: &selection)
+                        } label: {
+                            Text(locationTitle(choice))
+                                .font(.system(size: 12, weight: isSelected ? .medium : .regular))
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 4)
+                                .padding(.horizontal, 6)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .fill(isSelected ? Color(nsColor: .controlColor) : Color.clear)
+                                        .shadow(color: isSelected ? Color.black.opacity(0.12) : .clear, radius: 1, y: 0.5)
+                                )
+                                .foregroundStyle(isSelected ? .primary : .secondary)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        .accessibilityIdentifier("newTabPicker.workspace.\(locationID(choice))")
+                    }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                .padding(2)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.primary.opacity(0.08))
+                )
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("newTabPicker.workspace")
-                .onAppear { location = NewTabAgentPickerLogic.location(of: selection) }
-                .onChange(of: location) { _, new in
-                    if new != NewTabAgentPickerLogic.location(of: selection) { setLocation(new) }
-                }
 
                 if location == .thisWorktree, let repo = repoRoot {
                     Label(
@@ -120,19 +143,20 @@ struct NewTabAgentPickerWhereSection: View {
 
     private static let browseTag = "\u{0}browse"
 
-    private func setLocation(_ location: Location) {
-        switch location {
-        case .thisWorktree:
-            selection.projectPath = nil
-            selection.useWorktree = false
-        case .newWorktree:
-            selection.projectPath = nil
-            selection.useWorktree = true
-        case .otherProject:
-            selection.projectPath = ""
-            selection.useWorktree = false
+    private func locationTitle(_ loc: Location) -> String {
+        switch loc {
+        case .thisWorktree: return "This worktree"
+        case .newWorktree: return "New worktree"
+        case .otherProject: return "Other project"
         }
-        selection.baseBranch = nil
+    }
+
+    private func locationID(_ loc: Location) -> String {
+        switch loc {
+        case .thisWorktree: return "thisWorktree"
+        case .newWorktree: return "newWorktree"
+        case .otherProject: return "otherProject"
+        }
     }
 
     private func pickProject(_ path: String) {

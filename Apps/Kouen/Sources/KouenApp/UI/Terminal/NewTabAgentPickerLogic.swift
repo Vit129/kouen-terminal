@@ -34,11 +34,31 @@ public enum NewTabAgentPickerLogic {
     }
 
     /// The three "Where" choices; stored as `projectPath` + `useWorktree`.
-    public enum Location: Hashable, Sendable { case thisWorktree, newWorktree, otherProject }
+    public enum Location: Hashable, Sendable, CaseIterable {
+        case thisWorktree, newWorktree, otherProject
+    }
 
     public static func location(of s: Selection) -> Location {
         if s.projectPath != nil { return .otherProject }
         return s.useWorktree ? .newWorktree : .thisWorktree
+    }
+
+    /// Updates `selection` to reflect a new "Where" location. No-op when already at `target`
+    /// so re-clicking the active segment does not clear a chosen `projectPath` or `baseBranch`.
+    public static func applyLocation(_ target: Location, to selection: inout Selection) {
+        guard location(of: selection) != target else { return }
+        switch target {
+        case .thisWorktree:
+            selection.projectPath = nil
+            selection.useWorktree = false
+        case .newWorktree:
+            selection.projectPath = nil
+            selection.useWorktree = true
+        case .otherProject:
+            selection.projectPath = ""
+            selection.useWorktree = false
+        }
+        selection.baseBranch = nil
     }
 
     /// Folder and repo the launch uses: the picked project, or the current tab's.
