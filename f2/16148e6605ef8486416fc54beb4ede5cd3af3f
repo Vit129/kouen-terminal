@@ -1,0 +1,22 @@
+Apps/Kouen/Sources/KouenApp/AppDelegate.swift
+  h_d82339d8725694 192,200,211
+Apps/Kouen/Sources/KouenApp/Services/UpdateCheck/AutoUpdateDecision.swift
+  h_d82339d8725694 3-52,67-99,121-123,129-132,135-139
+Apps/Kouen/Sources/KouenApp/Services/UpdateCheck/GitCloneUpdateChecker.swift
+  h_d82339d8725694 2,4-6,8-9,11,13,25-27,38,55-56,64,71,197-206,209,211-212
+Tests/KouenAppTests/AutoUpdateDecisionTests.swift
+  h_d82339d8725694 6-11,31-32,44-46,57-59,70-71,83-84,96-97,106-119,125
+Tests/KouenAppTests/GitCloneUpdateTests.swift
+  h_d82339d8725694 1-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f216148e6605ef8486416fc54beb4ede5cd3af3f",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
