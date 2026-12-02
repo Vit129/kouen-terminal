@@ -1531,6 +1531,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
                 return .error("Could not respawn surface")
             }
             return .ok
+        case let .retrySurfaceRecovery(surfaceID):
+            return retrySurfaceRecoveryLocked(surfaceID: surfaceID)
         case let .clearHistory(surfaceID):
             if let session = sessions[surfaceID] {
                 session.clearHistory()
@@ -1680,6 +1682,28 @@ public final class SurfaceRegistry: @unchecked Sendable {
             let before = agentActivityString(forSurfaceKey: surfaceKey)
             editor.setAgent(snapshot, forSurfaceKey: surfaceKey)
             editor.setSubagents(detection.subagents, forSurfaceKey: surfaceKey)
+            if let snapshot {
+                let cwd = sessions[surfaceKey]?.currentWorkingDirectory()
+                    ?? editor.tab(forSurfaceKey: surfaceKey).flatMap { m in
+                        editor.snapshot.workspaces.first(where: { $0.id == m.workspaceID })?
+                            .sessions.flatMap { $0.tabs }
+                            .first(where: { $0.id == m.tabID })?.cwd
+                    }
+                    ?? ""
+                var info = editor.surfaceRecovery(forSurfaceKey: surfaceKey) ?? PaneRecoveryInfo(
+                    agentKind: snapshot.kind,
+                    cwd: cwd,
+                    preCrashActivity: snapshot.activity
+                )
+                info.agentKind = snapshot.kind
+                if !cwd.isEmpty { info.cwd = cwd }
+                info.preCrashActivity = snapshot.activity
+                info.lastUpdatedAt = Date()
+                if snapshot.activity == .working || snapshot.activity == .awaiting {
+                    info.state = .recovered
+                }
+                editor.setSurfaceRecovery(info, forSurfaceKey: surfaceKey)
+            }
             if before != snapshot?.activity.rawValue { transitioned.append(surfaceKey) }
             // Phase 5: An agent that transitioned to .awaiting is waiting on the user
             if snapshot?.activity == .awaiting {
@@ -2445,18 +2469,93 @@ public final class SurfaceRegistry: @unchecked Sendable {
     }
 
     private func ensureAllSnapshotSurfaces() {
+        let now = Date()
+        let settings = KouenSettings.load()
+        var liveSessionIDs = Set<String>()
+        for tab in editor.snapshot.workspaces.flatMap({ workspace in workspace.sessions.flatMap { $0.tabs } }) {
+            for (sid, rec) in tab.rootPane.allSurfaceRecoveries() {
+                if sessions[sid.uuidString] != nil,
+                   AgentDetector.snapshot(forSurfaceKey: sid.uuidString) != nil,
+                   let agentSID = rec.agentSessionID, !agentSID.isEmpty {
+                    liveSessionIDs.insert(agentSID)
+                }
+            }
+        }
+
+        var didUpdateRecovery = false
         for tab in editor.snapshot.workspaces.flatMap({ workspace in workspace.sessions.flatMap { $0.tabs } }) {
             for surfaceID in tab.rootPane.allSurfaceIDs() {
+                let key = surfaceID.uuidString
+                let wasMissing = sessions[key] == nil
                 _ = createOrEnsureSurface(
-                    surfaceID: surfaceID.uuidString,
+                    surfaceID: key,
                     cwd: tab.cwd,
                     shell: nil,
                     rows: 24,
                     cols: 80,
                     scrollbackBytes: nil
                 )
+                guard wasMissing, var rec = tab.rootPane.surfaceRecovery(surfaceID) else { continue }
+                let isLive = AgentDetector.snapshot(forSurfaceKey: key) != nil
+                let mode = settings.sessionMode(for: rec.agentKind)
+                let decision = AgentRecoveryPolicy.classifyOnRestore(
+                    info: rec,
+                    isAlreadyLive: isLive,
+                    liveSessionIDs: liveSessionIDs,
+                    mode: mode,
+                    now: now
+                )
+                rec.state = decision.state
+                rec.lastUpdatedAt = now
+                if let cmd = decision.resumeCommand, let pty = sessions[key] {
+                    rec.attemptCount += 1
+                    rec.lastRespawnAttemptAt = now
+                    if let sid = rec.agentSessionID, !sid.isEmpty {
+                        liveSessionIDs.insert(sid)
+                    }
+                    pty.write(cmd + "\r")
+                }
+                editor.setSurfaceRecovery(rec, forSurfaceKey: key)
+                didUpdateRecovery = true
             }
         }
+        if didUpdateRecovery {
+            commit(immediate: false)
+        }
+    }
+
+    private func retrySurfaceRecoveryLocked(surfaceID: String) -> IPCResponse {
+        guard var rec = editor.surfaceRecovery(forSurfaceKey: surfaceID) else {
+            return .error("No recovery info for surface")
+        }
+        let settings = KouenSettings.load()
+        let mode = settings.sessionMode(for: rec.agentKind)
+        guard let cmd = AgentRecoveryPolicy.manualRetryCommand(info: rec, mode: mode) else {
+            rec.state = .unresolved
+            editor.setSurfaceRecovery(rec, forSurfaceKey: surfaceID)
+            commit(immediate: false)
+            return .error("No resumable session ID for \(rec.agentKind.displayName)")
+        }
+        if sessions[surfaceID] == nil {
+            _ = createOrEnsureSurface(
+                surfaceID: surfaceID,
+                cwd: rec.cwd,
+                shell: nil,
+                rows: 24,
+                cols: 80,
+                scrollbackBytes: nil
+            )
+        }
+        guard let session = sessions[surfaceID] else { return .error("Could not open surface") }
+        let now = Date()
+        rec.state = .recovered
+        rec.attemptCount += 1
+        rec.lastRespawnAttemptAt = now
+        rec.lastUpdatedAt = now
+        editor.setSurfaceRecovery(rec, forSurfaceKey: surfaceID)
+        commit(immediate: false)
+        session.write(cmd + "\r")
+        return .ok
     }
 
     /// Close PTYs for the given surfaces — but only those no longer referenced by

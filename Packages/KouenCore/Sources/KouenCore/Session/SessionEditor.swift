@@ -1311,6 +1311,22 @@ public struct SessionEditor: Sendable {
         bumpRevision()
     }
 
+    public func surfaceRecovery(forSurfaceKey key: String) -> PaneRecoveryInfo? {
+        guard let uuid = UUID(uuidString: key),
+              let match = tabIndex(surfaceKey: key) else { return nil }
+        return snapshot.workspaces[match.workspaceIndex].sessions[match.sessionIndex].tabs[match.tabIndex]
+            .rootPane.surfaceRecovery(uuid)
+    }
+
+    public mutating func setSurfaceRecovery(_ recovery: PaneRecoveryInfo?, forSurfaceKey key: String) {
+        guard let uuid = UUID(uuidString: key),
+              let match = tabIndex(surfaceKey: key) else { return }
+        if snapshot.workspaces[match.workspaceIndex].sessions[match.sessionIndex].tabs[match.tabIndex]
+            .rootPane.setSurfaceRecovery(uuid, recovery: recovery) {
+            bumpRevision()
+        }
+    }
+
     public func listSurfaces() -> [SurfaceSummary] {
         var result: [SurfaceSummary] = []
         for workspace in snapshot.workspaces {

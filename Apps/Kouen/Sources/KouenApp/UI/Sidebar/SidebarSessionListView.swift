@@ -782,6 +782,47 @@ private struct SidebarSessionCardRow: View {
                     .help("PR #\(pr.number): \(pr.title) (\(pr.isDraft ? "draft" : pr.checksStatus.rawValue))")
                 }
 
+                // Recovery status badge / 1-click retry
+                if let recState = card.recoveryState {
+                    switch recState {
+                    case .retryable:
+                        if let sid = card.recoverySurfaceID {
+                            Button {
+                                Task {
+                                    await SessionCoordinator.shared.requestDaemon(.retrySurfaceRecovery(surfaceID: sid.uuidString))
+                                }
+                            } label: {
+                                Text("Retry")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(.orange)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 4))
+                            }
+                            .buttonStyle(.plain)
+                            .help("Retry resuming agent session")
+                        }
+                    case .unresolved:
+                        Text("Unresolved")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 4.5)
+                            .padding(.vertical, 1.5)
+                            .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                            .help("Agent was active before restart, but no resumable session ID was recorded")
+                    case .recovered:
+                        Text("Recovered")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.green)
+                            .padding(.horizontal, 4.5)
+                            .padding(.vertical, 1.5)
+                            .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                            .help("Agent session was automatically resumed")
+                    case .exited:
+                        EmptyView()
+                    }
+                }
+
                 // Localhost port badge (like :51683 in prod)
                 if let port = card.localhostPort {
                     Button(action: {

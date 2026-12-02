@@ -98,6 +98,8 @@ struct SidebarSessionCardItem: Identifiable, Sendable {
     var lastActivityAt: Date? = nil
     var prInfo: GitHubCLIClient.PRInfo? = nil
     var prRepoPath: String? = nil
+    var recoveryState: AgentRecoveryState? = nil
+    var recoverySurfaceID: SurfaceID? = nil
 }
 
 struct SidebarWorktreeEntry: Sendable, Equatable, Hashable {
@@ -533,6 +535,7 @@ final class SidebarListModel {
                 prInfo = nil
             }
 
+            let recovery = Self.primaryRecovery(in: sess)
             let cardItem = SidebarSessionCardItem(
                 id: sess.id.uuidString,
                 projectPath: project.path,
@@ -551,7 +554,9 @@ final class SidebarListModel {
                 isPrimaryCheckout: isPrimary,
                 lastActivityAt: lastActivityAt,
                 prInfo: prInfo,
-                prRepoPath: prDir
+                prRepoPath: prDir,
+                recoveryState: recovery?.state,
+                recoverySurfaceID: recovery?.surfaceID
             )
             result.append(.sessionItem(cardItem))
         }
@@ -665,6 +670,15 @@ final class SidebarListModel {
         var snapshots = tab.paneAgents.map { Array($0.values) } ?? []
         if let agent = tab.agent { snapshots.append(agent) }
         return snapshots
+    }
+
+    private static func primaryRecovery(in session: SessionGroup) -> (surfaceID: SurfaceID, state: AgentRecoveryState)? {
+        let priority: [AgentRecoveryState: Int] = [.retryable: 0, .unresolved: 1, .recovered: 2]
+        return session.tabs
+            .flatMap { $0.rootPane.allSurfaceRecoveries() }
+            .filter { $0.recovery.state != .exited }
+            .min { (priority[$0.recovery.state] ?? 9) < (priority[$1.recovery.state] ?? 9) }
+            .map { ($0.surfaceID, $0.recovery.state) }
     }
 
     // MARK: - Helpers
