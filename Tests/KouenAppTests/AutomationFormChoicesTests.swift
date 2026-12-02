@@ -82,4 +82,26 @@ final class AutomationFormChoicesTests: XCTestCase {
         XCTAssertEqual(AutomationFormChoices.defaultBranchSelection(branches: ["dev", "feat"], default: "main"), 0)
         XCTAssertNil(AutomationFormChoices.defaultBranchSelection(branches: [], default: "main"))
     }
+
+    func testSessionReuseAvailable() {
+        let claude = AutomationFormChoices.AgentChoice(id: "claude-code", title: "Claude Code", kind: .claudeCode)
+        let codex = AutomationFormChoices.AgentChoice(id: "codex", title: "Codex", kind: .codex)
+        let auto = AutomationFormChoices.AgentChoice(id: "auto", title: "Auto-routed (auto)", kind: nil)
+
+        let claudeCurrent = AutomationFormChoices.sessionReuseAvailable(agent: claude, isWorktree: false)
+        XCTAssertTrue(claudeCurrent.available)
+        XCTAssertNil(claudeCurrent.reason)
+
+        let claudeWorktree = AutomationFormChoices.sessionReuseAvailable(agent: claude, isWorktree: true)
+        XCTAssertFalse(claudeWorktree.available)
+        XCTAssertNotNil(claudeWorktree.reason)
+
+        let codexCurrent = AutomationFormChoices.sessionReuseAvailable(agent: codex, isWorktree: false)
+        XCTAssertFalse(codexCurrent.available)
+        XCTAssertNotNil(codexCurrent.reason)
+
+        let autoCurrent = AutomationFormChoices.sessionReuseAvailable(agent: auto, isWorktree: false)
+        XCTAssertFalse(autoCurrent.available)
+        XCTAssertNotNil(autoCurrent.reason)
+    }
 }

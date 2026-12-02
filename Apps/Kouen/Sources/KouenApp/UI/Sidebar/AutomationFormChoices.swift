@@ -155,4 +155,20 @@ public enum AutomationFormChoices {
         default: return level.capitalized
         }
     }
+
+    public static func sessionReuseAvailable(
+        agent: AgentChoice,
+        isWorktree: Bool
+    ) -> (available: Bool, reason: String?) {
+        guard let kind = agent.kind else {
+            return (false, "Auto-routed agents always start fresh")
+        }
+        guard AgentLaunchCommands.supportsSessionReuse(kind: kind) else {
+            return (false, "\(agent.title) cannot resume sessions from the command line")
+        }
+        if isWorktree {
+            return (false, "Reuse needs Current folder (worktrees are new each run)")
+        }
+        return (true, nil)
+    }
 }

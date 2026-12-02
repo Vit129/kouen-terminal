@@ -46,6 +46,9 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
     private let protectedWarningLabel = NSTextField(labelWithString: "This branch is protected: automation prompts are refused here. Use Worktree.")
 
     private let agentPopup = NSPopUpButton()
+    private let sessionRow = NSStackView()
+    private let sessionSegmented = NSSegmentedControl(labels: ["Fresh", "Reuse"], trackingMode: .selectOne, target: nil, action: nil)
+    private let sessionReasonLabel = NSTextField(labelWithString: "")
     private let modelRow = NSStackView()
     private let modelCombo = NSComboBox(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
     private let effortRow = NSStackView()
@@ -177,6 +180,9 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
             graceSeconds = AutomationGrace.choices[idx].seconds
         }
 
+        let availability = AutomationFormChoices.sessionReuseAvailable(agent: chosenAgent, isWorktree: isWorktreeMode)
+        let sessionMode = (availability.available && sessionSegmented.selectedSegment == 1) ? "reuse" : nil
+
         let options = AutomationOptions(
             precheckCommand: precheck.isEmpty ? nil : precheck,
             precheckTimeoutSeconds: timeoutVal,
@@ -184,7 +190,8 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
             effort: effortVal,
             workspaceMode: workspaceMode,
             baseBranch: baseBranch,
-            graceSeconds: graceSeconds
+            graceSeconds: graceSeconds,
+            sessionMode: sessionMode
         )
         let project = selectedProject
         return FormResult(
@@ -291,6 +298,18 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
         agentPopup.target = self
         agentPopup.action = #selector(agentChanged)
         addArrangedSubview(labeledRow("AI Agent:", control: agentPopup))
+
+        // Session mode (Fresh vs Reuse)
+        sessionRow.orientation = .vertical
+        sessionRow.alignment = .leading
+        sessionRow.spacing = 2
+        sessionSegmented.selectedSegment = 0
+        sessionRow.addArrangedSubview(labeledRow("Session:", control: sessionSegmented))
+        sessionReasonLabel.font = .systemFont(ofSize: 10.5)
+        sessionReasonLabel.textColor = .secondaryLabelColor
+        sessionReasonLabel.isHidden = true
+        sessionRow.addArrangedSubview(sessionReasonLabel)
+        addArrangedSubview(sessionRow)
 
         // Model combo (editable)
         modelRow.orientation = .horizontal
@@ -519,6 +538,21 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
         effortSegmented.removeFromSuperview()
         effortSegmented = newSeg
         effortRow.addArrangedSubview(effortSegmented)
+        updateSessionReuseState()
+    }
+
+    private func updateSessionReuseState() {
+        let agent = selectedAgent
+        let supports = agent.kind.map(AgentLaunchCommands.supportsSessionReuse) ?? false
+        sessionRow.isHidden = !supports
+        let availability = AutomationFormChoices.sessionReuseAvailable(agent: agent, isWorktree: isWorktreeMode)
+        sessionSegmented.setEnabled(availability.available, forSegment: 1)
+        if !availability.available {
+            sessionSegmented.selectedSegment = 0
+        }
+        sessionSegmented.toolTip = availability.reason
+        sessionReasonLabel.stringValue = availability.reason ?? ""
+        sessionReasonLabel.isHidden = availability.reason == nil
     }
 
     private func reloadProjectGitState() {
@@ -559,6 +593,7 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
     }
 
     private func refreshState() {
+        updateSessionReuseState()
         branchRow.isHidden = !isWorktreeMode
         protectedWarningLabel.isHidden = isWorktreeMode || !isProtectedBranch
         graceRow.isHidden = draft.choice == .manual || isLaunchd
