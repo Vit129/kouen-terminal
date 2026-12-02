@@ -30,6 +30,20 @@ public enum AutomationScheduleFormatter {
         }
     }
 
+    /// Extra preview line for the launchd runner: the mapping summary, or the error that blocks Create.
+    public static func launchdLine(_ schedule: AutomationSchedule) -> (text: String, isError: Bool) {
+        switch LaunchdCalendar.mapping(for: schedule) {
+        case .failure(let error):
+            return (error.message, true)
+        case .success(.none):
+            return ("launchd: runs only when you click Run now", false)
+        case .success(.interval(let seconds)):
+            return ("launchd: every \(seconds / 60) minutes", false)
+        case .success(.calendar(let entries)):
+            return ("launchd: \(entries.count) calendar \(entries.count == 1 ? "entry" : "entries")", false)
+        }
+    }
+
     public static func previewLine(
         choice: AutomationScheduleDraft.Choice,
         cron: String?,

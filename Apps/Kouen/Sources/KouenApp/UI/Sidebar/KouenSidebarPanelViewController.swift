@@ -969,7 +969,13 @@ final class KouenSidebarPanelViewController: NSViewController {
         )
         alert.accessoryView = accessory
         alert.window.initialFirstResponder = accessory.promptInput
+        runAutomationForm(alert: alert, accessory: accessory)
+    }
 
+    /// Presents the form until the user cancels or submits. A launchd install failure re-enters this
+    /// with the same alert and accessory, so every field keeps the user's values.
+    private func runAutomationForm(alert: NSAlert, accessory: AutomationFormAccessory) {
+        let coordinator = SessionCoordinator.shared
         while true {
             guard alert.runModal() == .alertFirstButtonReturn else { return }
             if let errorMessage = accessory.validateForSubmit() {
@@ -982,6 +988,26 @@ final class KouenSidebarPanelViewController: NSViewController {
                 continue
             }
             guard let formResult = accessory.result else { return }
+
+            if formResult.isLaunchd {
+                // Install off the main thread; on failure hop back and re-present the same form.
+                Task { [weak self] in
+                    let message = await Task.detached { Self.installLaunchdJob(formResult) }.value
+                    guard let self else { return }
+                    if let message {
+                        let errAlert = NSAlert()
+                        errAlert.alertStyle = .warning
+                        errAlert.messageText = "Could not create launchd job"
+                        errAlert.informativeText = message
+                        errAlert.addButton(withTitle: "OK")
+                        errAlert.runModal()
+                        self.runAutomationForm(alert: alert, accessory: accessory)
+                    } else {
+                        await self.jobsModel.load()
+                    }
+                }
+                return
+            }
 
             let wsID = formResult.workspaceID ?? coordinator.snapshot.activeWorkspaceID
 
@@ -998,6 +1024,30 @@ final class KouenSidebarPanelViewController: NSViewController {
                 await self.jobsModel.load()
             }
             return
+        }
+    }
+
+    /// Installs a launchd job from the form; returns an error message, or nil on success.
+    nonisolated private static func installLaunchdJob(_ form: AutomationFormAccessory.FormResult) -> String? {
+        guard let kind = form.agentKind else { return "Pick a specific agent for the launchd runner." }
+        var dirs = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        for dir in ProcessRunner.standardBinSearchPaths where !dirs.contains(dir) { dirs.append(dir) }
+        let spec = LaunchdJobSpec(
+            label: LaunchdJobSpec.label(forPrompt: form.prompt, id: UUID()),
+            repoPath: form.repoPath,
+            agent: kind,
+            prompt: form.prompt,
+            model: form.options.model,
+            effort: form.options.effort,
+            precheckCommand: form.options.precheckCommand,
+            schedule: form.schedule,
+            path: dirs.joined(separator: ":")
+        )
+        do {
+            try LaunchdJobManager().install(spec)
+            return nil
+        } catch {
+            return error.localizedDescription
         }
     }
 

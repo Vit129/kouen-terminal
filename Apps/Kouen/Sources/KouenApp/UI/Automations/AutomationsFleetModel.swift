@@ -71,6 +71,18 @@ public struct FleetJobItem: Identifiable, Sendable, Equatable {
         return prompt.split(separator: " ").first(where: { $0.hasSuffix(".sh") }).map(String.init)
     }
 
+    /// A LaunchAgent created by Kouen's launchd runner (label prefix `dev.kouen.job.`).
+    public var isKouenLaunchd: Bool {
+        guard case .launchAgent(let label, _) = source else { return false }
+        return LaunchdJobSpec.isKouenOwnedLabel(label)
+    }
+
+    /// Delete is offered for daemon jobs and Kouen-owned launchd jobs only, never for the user's own LaunchAgents.
+    public var offersDelete: Bool {
+        if case .daemon = source { return true }
+        return isKouenLaunchd
+    }
+
     public var statusDisplay: String {
         switch state.lowercased() {
         case "running": return "Running"
@@ -592,7 +604,16 @@ final class AutomationsFleetModel {
             let priorArtifactPaths = item.artifacts.map(\.path)
             let baselineMtime = Self.newestMtime(of: priorArtifactPaths)
 
-            await Task.detached { Self.runLaunchctl(["kickstart", "-k", "gui/\(getuid())/\(label)"]) }.value
+            let owned = item.isKouenLaunchd
+            let runError: String? = await Task.detached { () -> String? in
+                if owned {
+                    // Writes the run-now sentinel (skips the precheck), then kickstarts.
+                    do { try LaunchdJobManager().runNow(label: label); return nil } catch { return error.localizedDescription }
+                }
+                Self.runLaunchctl(["kickstart", "-k", "gui/\(getuid())/\(label)"])
+                return nil
+            }.value
+            if let runError { self.errorMessage = runError }
 
             // Wait (off-main) for the script to rewrite one of its artifacts, i.e. the
             // newest artifact mtime advances past the baseline. Bounded so a slow/failing
@@ -666,9 +687,16 @@ final class AutomationsFleetModel {
     }
 
     func delete(_ item: FleetJobItem) async {
-        // Only a daemon-owned automation is Kouen's to delete outright. A LaunchAgent is
-        // the user's own scheduled job managed outside Kouen — Toggle (disable) is the
-        // right control for it, not permanent deletion of a plist Kouen didn't create.
+        // Only a daemon-owned automation or a Kouen-owned launchd job (`dev.kouen.job.*`) is
+        // Kouen's to delete. Any other LaunchAgent is the user's own: Toggle is its control.
+        if case .launchAgent(let label, _) = item.source {
+            guard item.isKouenLaunchd else { return }
+            let error: String? = await Task.detached { () -> String? in
+                do { try LaunchdJobManager().remove(label: label); return nil } catch { return error.localizedDescription }
+            }.value
+            if let error { self.errorMessage = error } else { await load() }
+            return
+        }
         guard case .daemon = item.source, let uuid = UUID(uuidString: item.id) else { return }
         let res = await SessionCoordinator.shared.requestDaemon(.automationDelete(id: uuid))
         if case let .error(err) = res {

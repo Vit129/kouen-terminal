@@ -13,6 +13,9 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
         let intervalMinutes: Int
         let schedule: AutomationSchedule
         let options: AutomationOptions
+        /// True when the job runs through macOS launchd instead of the Kouen daemon.
+        let isLaunchd: Bool
+        let agentKind: AgentKind?
     }
 
     private static let repeatTitles = [
@@ -33,6 +36,8 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
     private let agentChoices: [AutomationFormChoices.AgentChoice]
     private let fallbackRepoPath: String
 
+    private let runnerSegmented = NSSegmentedControl(labels: ["Kouen (daemon)", "macOS launchd"], trackingMode: .selectOne, target: nil, action: nil)
+    private let runnerDescription = NSTextField(wrappingLabelWithString: "")
     let promptInput = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 22))
     private let projectPopup = NSPopUpButton()
     private let workspaceSegmented = NSSegmentedControl(labels: ["Worktree", "Current folder"], trackingMode: .selectOne, target: nil, action: nil)
@@ -97,6 +102,7 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
         super.init(frame: NSRect(x: 0, y: 0, width: 380, height: 420))
         setupUI(defaultProjectIndex: resolved.defaultIndex)
         rebuildAgentOptions()
+        applyRunner()
         reloadProjectGitState()
         refreshState()
     }
@@ -116,6 +122,13 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
         return agentChoices[idx]
     }
 
+    var isLaunchd: Bool { runnerSegmented.selectedSegment == 1 }
+
+    private static func supportsHeadless(_ kind: AgentKind?) -> Bool {
+        guard let kind else { return false }
+        return LaunchdJobFiles.headlessCommand(agent: kind, promptFile: "", model: nil, effort: nil) != nil
+    }
+
     private var isWorktreeMode: Bool {
         workspaceSegmented.selectedSegment == 0
     }
@@ -124,7 +137,7 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
         let prompt = promptInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return nil }
         guard case let .valid(schedule, _, _) = draft.resolve() else { return nil }
-        if isWorktreeMode && isLoadingBranches { return nil }
+        if isWorktreeMode && !isLaunchd && isLoadingBranches { return nil }
 
         let chosenAgent = selectedAgent
         let interval = schedule.kind == .interval ? (schedule.intervalMinutes ?? 0) : 0
@@ -147,9 +160,9 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
             effortVal = nil
         }
 
-        let workspaceMode = isWorktreeMode ? "worktree" : "current"
+        let workspaceMode = isWorktreeMode && !isLaunchd ? "worktree" : "current"
         let baseBranch: String?
-        if isWorktreeMode, !loadedBranches.isEmpty {
+        if isWorktreeMode, !isLaunchd, !loadedBranches.isEmpty {
             let idx = max(0, min(branchPopup.indexOfSelectedItem, loadedBranches.count - 1))
             baseBranch = loadedBranches[idx]
         } else {
@@ -157,7 +170,7 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
         }
 
         let graceSeconds: Int?
-        if draft.choice == .manual {
+        if draft.choice == .manual || isLaunchd {
             graceSeconds = nil
         } else {
             let idx = max(0, min(gracePopup.indexOfSelectedItem, AutomationGrace.choices.count - 1))
@@ -181,7 +194,9 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
             agent: chosenAgent.id,
             intervalMinutes: interval,
             schedule: schedule,
-            options: options
+            options: options,
+            isLaunchd: isLaunchd,
+            agentKind: chosenAgent.kind
         )
     }
 
@@ -192,6 +207,13 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
         }
         if case let .invalid(msg) = draft.resolve() {
             return msg
+        }
+        if isLaunchd {
+            if !Self.supportsHeadless(selectedAgent.kind) { return "This agent has no headless mode; pick another agent for the launchd runner." }
+            if case let .valid(schedule, _, _) = draft.resolve(),
+               case let .failure(error) = LaunchdCalendar.mapping(for: schedule) {
+                return error.message
+            }
         }
         if !modelRow.isHidden {
             let modelVal = modelCombo.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -206,6 +228,15 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
         orientation = .vertical
         alignment = .leading
         spacing = 8
+
+        runnerSegmented.selectedSegment = 0
+        runnerSegmented.target = self
+        runnerSegmented.action = #selector(runnerChanged)
+        runnerDescription.font = .systemFont(ofSize: 10)
+        runnerDescription.textColor = .secondaryLabelColor
+        runnerDescription.preferredMaxLayoutWidth = 360
+        addArrangedSubview(labeledRow("Runner:", control: runnerSegmented))
+        addArrangedSubview(runnerDescription)
 
         let promptLabel = NSTextField(labelWithString: "Task / Prompt:")
         promptLabel.font = .systemFont(ofSize: 11, weight: .medium)
@@ -393,6 +424,35 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
         return row
     }
 
+    @objc private func runnerChanged() {
+        applyRunner()
+        refreshState()
+    }
+
+    /// launchd: Current folder only, no Auto-routed agent, agents without a headless command disabled.
+    private func applyRunner() {
+        let launchd = isLaunchd
+        runnerDescription.stringValue = launchd
+            ? "Runs in the background even when Kouen is closed (macOS launchd). Headless, logs to ~/Library/Logs/Kouen/jobs; no live pane, no worktree."
+            : "Runs while Kouen is running. Opens a session you can watch; supports worktrees, precheck and Run now."
+        if launchd { workspaceSegmented.selectedSegment = 1 }
+        workspaceSegmented.setEnabled(!launchd, forSegment: 0)
+
+        agentPopup.autoenablesItems = false
+        for (idx, choice) in agentChoices.enumerated() {
+            guard let item = agentPopup.item(at: idx) else { continue }
+            let unsupported = launchd && choice.kind != nil && !Self.supportsHeadless(choice.kind)
+            item.title = unsupported ? "\(choice.title) (no headless mode)" : choice.title
+            item.isHidden = launchd && choice.kind == nil
+            item.isEnabled = !unsupported
+        }
+        if let current = agentPopup.selectedItem, current.isHidden || !current.isEnabled,
+           let firstOK = agentPopup.itemArray.first(where: { !$0.isHidden && $0.isEnabled }) {
+            agentPopup.select(firstOK)
+        }
+        rebuildAgentOptions()
+    }
+
     @objc private func projectChanged() {
         reloadProjectGitState()
         refreshState()
@@ -501,7 +561,7 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
     private func refreshState() {
         branchRow.isHidden = !isWorktreeMode
         protectedWarningLabel.isHidden = isWorktreeMode || !isProtectedBranch
-        graceRow.isHidden = draft.choice == .manual
+        graceRow.isHidden = draft.choice == .manual || isLaunchd
 
         switch draft.choice {
         case .manual, .interval:
@@ -533,16 +593,23 @@ final class AutomationFormAccessory: NSStackView, NSTextFieldDelegate, NSComboBo
 
         let outcome = draft.resolve()
         switch outcome {
-        case .valid(_, let cron, let nextRun):
+        case .valid(let schedule, let cron, let nextRun):
             previewLabel.textColor = .secondaryLabelColor
-            previewLabel.stringValue = AutomationScheduleFormatter.previewLine(
-                choice: draft.choice, cron: cron, nextRun: nextRun
-            )
+            var line = AutomationScheduleFormatter.previewLine(choice: draft.choice, cron: cron, nextRun: nextRun)
+            var launchdError = false
+            if isLaunchd {
+                let extra = AutomationScheduleFormatter.launchdLine(schedule)
+                launchdError = extra.isError
+                line = extra.isError ? extra.text : line + " | " + extra.text
+                if extra.isError { previewLabel.textColor = .systemRed }
+            }
+            previewLabel.stringValue = line
             let promptOk = !promptInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let modelVal = modelCombo.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             let modelOk = modelRow.isHidden || modelVal.isEmpty || AutomationOptions.isValidModel(modelVal)
-            let branchOk = !isWorktreeMode || !isLoadingBranches
-            createButton?.isEnabled = promptOk && modelOk && branchOk
+            let branchOk = !isWorktreeMode || isLaunchd || !isLoadingBranches
+            let agentOk = !isLaunchd || Self.supportsHeadless(selectedAgent.kind)
+            createButton?.isEnabled = promptOk && modelOk && branchOk && !launchdError && agentOk
         case .invalid(let msg):
             previewLabel.textColor = .systemRed
             previewLabel.stringValue = msg
