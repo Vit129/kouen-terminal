@@ -69,15 +69,19 @@ final class NewAutomationSheetModel {
     var selectedAgentID: String {
         didSet { syncAgentCapabilities() }
     }
+    var agyCatalog: AgyModelCatalog.Catalog?
+    var claudeModels: [String]?
     var model = ""
     var effort: String?
     var reuseSession = false
 
-    var schedulePresetID = 0
+    var schedulePresetID = 0 {
+        didSet { prefillCronIfNeeded(previousPresetID: oldValue) }
+    }
     var timeText = "09:00"
     var minuteText = "0"
     var weekday = 1
-    var cronText = ""
+    var cronText = "0 9 * * 1-5"
     var graceIndex = 0
     var precheckCommand = ""
     var timeoutText = "60"
@@ -93,8 +97,8 @@ final class NewAutomationSheetModel {
         fallbackRepoPath: String
     ) {
         self.fallbackRepoPath = fallbackRepoPath
-        self.agentChoices = AutomationFormChoices.agents()
-        self.selectedAgentID = agentChoices.first?.id ?? "auto"
+        self.agentChoices = NewTabAgentPickerLogic.agentChoices()
+        self.selectedAgentID = agentChoices.first?.id ?? AgentKind.claudeCode.rawValue
         self.selectedProjectPath = fallbackRepoPath
 
         let wt = WorktreeManager()
@@ -123,11 +127,23 @@ final class NewAutomationSheetModel {
     }
 
     var availableModels: [String] {
-        AutomationFormChoices.models(for: selectedAgent.kind)
+        guard let kind = selectedAgent.kind else { return [] }
+        return NewTabAgentPickerLogic.models(for: kind, agyCatalog: agyCatalog, claudeModels: claudeModels)
     }
 
     var availableEfforts: [String] {
-        AutomationFormChoices.efforts(for: selectedAgent.kind)
+        guard let kind = selectedAgent.kind else { return [] }
+        if kind == .antigravity, let agyCatalog {
+            return agyCatalog.efforts.filter(AutomationOptions.allowedEfforts.contains)
+        }
+        return AutomationFormChoices.efforts(for: kind)
+    }
+
+    func loadAgentCatalogs() async {
+        async let agy = Task.detached(priority: .userInitiated) { AgyModelCatalog.current() }.value
+        async let claude = Task.detached(priority: .utility) { ClaudeModelCatalog.current() }.value
+        agyCatalog = await agy
+        claudeModels = await claude
     }
 
     var supportsModel: Bool {
@@ -324,7 +340,8 @@ final class NewAutomationSheetModel {
         if isLaunchd {
             isWorktreeMode = false
             reuseSession = false
-            if !isAgentEnabled(selectedAgent),
+            let inChoices = agentChoices.contains { $0.id == selectedAgentID }
+            if (!inChoices || !isAgentEnabled(selectedAgent)),
                let firstValid = agentChoices.first(where: { isAgentEnabled($0) }) {
                 selectedAgentID = firstValid.id
             }
@@ -338,6 +355,37 @@ final class NewAutomationSheetModel {
         }
         if !sessionReuseAvailability.available {
             reuseSession = false
+        }
+    }
+
+    func cronField(at index: Int) -> String {
+        let parts = cronText.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard index < parts.count else { return "*" }
+        return parts[index]
+    }
+
+    func setCronField(_ value: String, at index: Int) {
+        var parts = cronText.split(whereSeparator: \.isWhitespace).map(String.init)
+        while parts.count < 5 { parts.append("*") }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        parts[index] = trimmed.isEmpty ? "*" : trimmed
+        cronText = parts.prefix(5).joined(separator: " ")
+    }
+
+    private func prefillCronIfNeeded(previousPresetID: Int) {
+        guard schedulePresetID == 10, previousPresetID != 10 else { return }
+        let prevChoice = Self.schedulePresets.first(where: { $0.id == previousPresetID })?.choice ?? .manual
+        let prevDraft = AutomationScheduleDraft(
+            choice: prevChoice,
+            timeText: timeText,
+            minuteText: minuteText,
+            weekday: weekday,
+            cronText: cronText
+        )
+        if case .valid(_, let cron, _) = prevDraft.resolve(), let cron, !cron.isEmpty {
+            cronText = cron
+        } else if cronText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            cronText = "0 9 * * 1-5"
         }
     }
 }

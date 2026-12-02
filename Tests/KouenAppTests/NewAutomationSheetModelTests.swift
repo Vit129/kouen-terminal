@@ -41,7 +41,7 @@ final class NewAutomationSheetModelTests: XCTestCase {
         XCTAssertTrue(model.isLaunchd)
         XCTAssertFalse(model.isWorktreeMode)
         XCTAssertFalse(model.reuseSession)
-        XCTAssertNotEqual(model.selectedAgentID, "auto")
+        XCTAssertEqual(model.selectedAgentID, AgentKind.claudeCode.rawValue)
         XCTAssertFalse(model.showGraceRow)
 
         model.schedulePresetID = 8 // Weekdays
@@ -73,5 +73,32 @@ final class NewAutomationSheetModelTests: XCTestCase {
         XCTAssertEqual(result?.options.precheckCommand, "git status")
         XCTAssertEqual(result?.options.precheckTimeoutSeconds, 45)
         XCTAssertEqual(result?.options.graceSeconds, AutomationGrace.choices[1].seconds)
+    }
+
+    func testAgentsLimitedToClaudeAndAgyAndCustomCronPrefillsFromPreset() {
+        let model = NewAutomationSheetModel(
+            snapshot: SessionSnapshot(),
+            activeCwd: nil,
+            fallbackRepoPath: "/tmp/repo"
+        )
+        XCTAssertEqual(model.agentChoices.compactMap(\.kind), [.claudeCode, .antigravity])
+        XCTAssertEqual(model.cronText, "0 9 * * 1-5")
+
+        model.schedulePresetID = 7 // Daily
+        model.timeText = "08:30"
+        model.schedulePresetID = 10 // Custom cron
+        XCTAssertEqual(model.cronText, "30 8 * * *")
+
+        let catalog = AgyModelCatalog.parse("gemini-4-neon-high\tGemini 4 Neon (High)\n")
+        model.agyCatalog = catalog
+        model.selectedAgentID = AgentKind.antigravity.rawValue
+        XCTAssertEqual(model.availableModels, ["gemini-4-neon"])
+        XCTAssertEqual(model.availableEfforts, ["high"])
+
+        model.setCronField("15", at: 0)
+        model.setCronField("10", at: 1)
+        XCTAssertEqual(model.cronField(at: 0), "15")
+        XCTAssertEqual(model.cronField(at: 1), "10")
+        XCTAssertEqual(model.cronText, "15 10 * * *")
     }
 }

@@ -10,6 +10,23 @@ struct NewAutomationSheetView: View {
     let onCancel: () -> Void
 
     @FocusState private var isPromptFocused: Bool
+    @State private var activeInfoPopover: InfoTopic?
+
+    private enum InfoTopic: String, Identifiable {
+        case workspace, session, grace
+        var id: String { rawValue }
+
+        var message: String {
+            switch self {
+            case .workspace:
+                return "Worktree creates an isolated branch checkout from the selected base branch. Current folder runs directly in the project directory."
+            case .session:
+                return "Fresh opens a new session each run. Reuse sends future runs to the previous live automation session, or starts a fresh one if it's closed."
+            case .grace:
+                return "If Kouen wasn't running at the scheduled time, it runs one missed occurrence when available within this window. Older missed runs are skipped."
+            }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,6 +51,9 @@ struct NewAutomationSheetView: View {
         }
         .task {
             await model.loadSidebarProjects(snapshot: snapshot)
+        }
+        .task {
+            await model.loadAgentCatalogs()
         }
         .task(id: model.selectedProjectPath) {
             await model.reloadProjectGitState()
@@ -128,7 +148,7 @@ struct NewAutomationSheetView: View {
                             Picker("Model", selection: $model.model) {
                                 Text("Default").tag("")
                                 ForEach(model.availableModels, id: \.self) { m in
-                                    Text(m).tag(m)
+                                    Text(NewTabAgentPickerLogic.modelLabel(m, agyCatalog: model.agyCatalog)).tag(m)
                                 }
                             }
                             .labelsHidden()
@@ -182,7 +202,7 @@ struct NewAutomationSheetView: View {
                 }
 
                 // WORKSPACE
-                section(label: "WORKSPACE") {
+                section(label: "WORKSPACE", info: .workspace) {
                     Picker("Workspace", selection: $model.isWorktreeMode) {
                         Text("Worktree").tag(true)
                         Text("Current folder").tag(false)
@@ -218,7 +238,7 @@ struct NewAutomationSheetView: View {
                 }
 
                 // SESSION
-                section(label: "SESSION") {
+                section(label: "SESSION", info: .session) {
                     let avail = model.sessionReuseAvailability
                     Picker("Session", selection: $model.reuseSession) {
                         Text("Fresh").tag(false)
@@ -256,7 +276,7 @@ struct NewAutomationSheetView: View {
 
                 // GRACE
                 if model.showGraceRow {
-                    section(label: "GRACE") {
+                    section(label: "GRACE", info: .grace) {
                         Picker("Grace", selection: $model.graceIndex) {
                             ForEach(Array(AutomationGrace.choices.enumerated()), id: \.offset) { idx, c in
                                 Text(c.label).tag(idx)
@@ -326,9 +346,19 @@ struct NewAutomationSheetView: View {
                     .frame(width: 72)
             }
         case .cron:
-            TextField("e.g. 30 9 * * 1-5", text: $model.cronText)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 11.5, design: .monospaced))
+            VStack(alignment: .leading, spacing: 6) {
+                TextField("0 9 * * 1-5", text: $model.cronText)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11.5, design: .monospaced))
+
+                HStack(spacing: 4) {
+                    cronFieldBox(title: "Min", index: 0)
+                    cronFieldBox(title: "Hour", index: 1)
+                    cronFieldBox(title: "Day", index: 2)
+                    cronFieldBox(title: "Mon", index: 3)
+                    cronFieldBox(title: "Wkday", index: 4)
+                }
+            }
         case .manual, .interval:
             EmptyView()
         }
@@ -390,11 +420,53 @@ struct NewAutomationSheetView: View {
         }
     }
 
-    private func section<Content: View>(label: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .font(.system(size: 10.5, weight: .semibold))
+    private func cronFieldBox(title: String, index: Int) -> some View {
+        VStack(spacing: 2) {
+            Text(title)
+                .font(.system(size: 9.5))
                 .foregroundStyle(.secondary)
+            TextField("*", text: Binding(
+                get: { model.cronField(at: index) },
+                set: { model.setCronField($0, at: index) }
+            ))
+            .textFieldStyle(.roundedBorder)
+            .multilineTextAlignment(.center)
+            .font(.system(size: 11, design: .monospaced))
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func section<Content: View>(
+        label: String,
+        info: InfoTopic? = nil,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                if let info {
+                    Button {
+                        activeInfoPopover = (activeInfoPopover == info) ? nil : info
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: Binding(
+                        get: { activeInfoPopover == info },
+                        set: { if !$0 && activeInfoPopover == info { activeInfoPopover = nil } }
+                    ), arrowEdge: .top) {
+                        Text(info.message)
+                            .font(.system(size: 11.5))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(width: 240)
+                            .padding(10)
+                    }
+                }
+            }
             content()
         }
     }
