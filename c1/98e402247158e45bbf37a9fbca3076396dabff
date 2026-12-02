@@ -1,0 +1,22 @@
+Apps/Kouen/Sources/KouenApp/UI/Automations/AutomationsFleetView.swift
+  h_d82339d8725694 339-347,349-357,359-366,368-376,389-435,517,525,532,537
+Apps/Kouen/Sources/KouenApp/UI/Automations/NewAutomationSheetModel.swift
+  h_d82339d8725694 1-343
+Apps/Kouen/Sources/KouenApp/UI/Automations/NewAutomationSheetView.swift
+  h_d82339d8725694 1-401
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/KouenSidebarPanelViewController.swift
+  h_d82339d8725694 976,981-988,990-995,997,999-1003,1006,1008-1010,1013,1023-1035
+Tests/KouenAppTests/NewAutomationSheetModelTests.swift
+  h_d82339d8725694 1-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c198e402247158e45bbf37a9fbca3076396dabff",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
