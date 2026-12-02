@@ -384,6 +384,7 @@ struct SidebarSessionListView: View {
             SidebarSessionCardRow(
                 card: card,
                 model: model,
+                onPRClick: onPRClick,
                 onSelect: {
                     if let sid = card.sessionID {
                         onSelect(sid)
@@ -679,10 +680,12 @@ private struct SidebarProjectHeaderRow: View {
 private struct SidebarSessionCardRow: View {
     let card: SidebarSessionCardItem
     var model: SidebarListModel
+    var onPRClick: (String) -> Void = { _ in }
     var onSelect: () -> Void
     var onClose: () -> Void
 
     @State private var isHovered = false
+    @State private var isMerging = false
 
     private func activityDot(_ color: Color, label: String) -> some View {
         Circle()
@@ -758,6 +761,27 @@ private struct SidebarSessionCardRow: View {
 
                 Spacer()
 
+                // PR badge (#N + checks dot)
+                if let pr = card.prInfo {
+                    Button {
+                        onPRClick(pr.url)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Circle()
+                                .fill(prChecksColor(pr.checksStatus, isDraft: pr.isDraft))
+                                .frame(width: 5, height: 5)
+                            Text("#\(pr.number)")
+                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                .foregroundStyle(Color(nsColor: c.textSecondary))
+                        }
+                        .padding(.horizontal, 4.5)
+                        .padding(.vertical, 1.5)
+                        .background(Color(nsColor: c.textTertiary).opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    .buttonStyle(.plain)
+                    .help("PR #\(pr.number): \(pr.title) (\(pr.isDraft ? "draft" : pr.checksStatus.rawValue))")
+                }
+
                 // Localhost port badge (like :51683 in prod)
                 if let port = card.localhostPort {
                     Button(action: {
@@ -808,6 +832,76 @@ private struct SidebarSessionCardRow: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onTapGesture { onSelect() }
         .onHover { isHovered = $0 }
+        .contextMenu {
+            if let pr = card.prInfo {
+                let dir = card.prRepoPath ?? card.worktreePath ?? card.projectPath
+                let eligibility = SidebarPRLogic.evaluateMerge(pr)
+
+                Button("Open PR #\(pr.number) in Browser") {
+                    onPRClick(pr.url)
+                }
+                Button("Refresh PR Status") {
+                    model.refreshPRInfo(for: dir)
+                }
+                Divider()
+                if eligibility.canMerge {
+                    Menu(eligibility.requiresChecksWaiver ? "Merge PR #\(pr.number) (Waive Checks)…" : "Merge PR #\(pr.number)…") {
+                        Button("Squash and merge") {
+                            performMerge(pr: pr, method: .squash, in: dir, needsWaiver: eligibility.requiresChecksWaiver)
+                        }
+                        Button("Rebase and merge") {
+                            performMerge(pr: pr, method: .rebase, in: dir, needsWaiver: eligibility.requiresChecksWaiver)
+                        }
+                        Button("Create a merge commit") {
+                            performMerge(pr: pr, method: .merge, in: dir, needsWaiver: eligibility.requiresChecksWaiver)
+                        }
+                    }
+                    .disabled(isMerging)
+                } else if let reason = eligibility.disabledReason {
+                    Text("Merge unavailable: \(reason)")
+                }
+            }
+        }
+    }
+
+    private func prChecksColor(_ status: GitHubCLIClient.ChecksStatus, isDraft: Bool) -> Color {
+        if isDraft { return .secondary }
+        switch status {
+        case .pass: return .green
+        case .fail: return .red
+        case .pending: return .orange
+        case .none: return .secondary
+        }
+    }
+
+    private func performMerge(
+        pr: GitHubCLIClient.PRInfo,
+        method: GitHubCLIClient.MergeMethod,
+        in dir: String,
+        needsWaiver: Bool
+    ) {
+        if needsWaiver {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Merge PR #\(pr.number) with \(pr.checksStatus.rawValue) checks?"
+            alert.informativeText = "This PR is approved, but checks are currently \(pr.checksStatus.rawValue). Proceed with merge?"
+            alert.addButton(withTitle: "Merge")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        isMerging = true
+        Task {
+            let result = await model.mergePR(prNumber: pr.number, method: method, in: dir)
+            isMerging = false
+            if !result.success {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "Could not merge PR #\(pr.number)"
+                alert.informativeText = result.errorMessage ?? "Unknown error"
+                alert.addButton(withTitle: "OK")
+                alert.runModal()
+            }
+        }
     }
 }
 

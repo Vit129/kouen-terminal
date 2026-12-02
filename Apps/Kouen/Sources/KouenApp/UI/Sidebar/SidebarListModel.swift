@@ -96,6 +96,8 @@ struct SidebarSessionCardItem: Identifiable, Sendable {
     let localhostPort: Int?
     var isPrimaryCheckout = false
     var lastActivityAt: Date? = nil
+    var prInfo: GitHubCLIClient.PRInfo? = nil
+    var prRepoPath: String? = nil
 }
 
 struct SidebarWorktreeEntry: Sendable, Equatable, Hashable {
@@ -148,6 +150,11 @@ final class SidebarListModel {
     private var gitStatusFetchedAt: [String: Date] = [:]
     private var gitStatusFetchInProgress: Set<String> = []
     private static let gitStatusTTL: TimeInterval = 60.0
+
+    private var prInfoByDir: [String: GitHubCLIClient.PRInfo] = [:]
+    private var prFetchedAt: [String: Date] = [:]
+    private var prFetchInProgress: Set<String> = []
+    private static let prTTL: TimeInterval = 60.0
 
     // MARK: - Main update
 
@@ -517,6 +524,15 @@ final class SidebarListModel {
                     + sess.tabs.flatMap { Self.agentSnapshots(in: $0).map(\.lastActivityAt) }).max()
                 : nil
 
+            let prDir = tab?.cwd ?? project.path
+            let prInfo: GitHubCLIClient.PRInfo?
+            if SidebarPRLogic.shouldFetchPR(branch: branch) {
+                fetchPRInfoIfNeeded(for: prDir)
+                prInfo = prInfoByDir[prDir].flatMap { $0.state == .open ? $0 : nil }
+            } else {
+                prInfo = nil
+            }
+
             let cardItem = SidebarSessionCardItem(
                 id: sess.id.uuidString,
                 projectPath: project.path,
@@ -533,7 +549,9 @@ final class SidebarListModel {
                 subagentsCount: tab?.subagents?.count ?? 0,
                 localhostPort: port,
                 isPrimaryCheckout: isPrimary,
-                lastActivityAt: lastActivityAt
+                lastActivityAt: lastActivityAt,
+                prInfo: prInfo,
+                prRepoPath: prDir
             )
             result.append(.sessionItem(cardItem))
         }
@@ -544,6 +562,14 @@ final class SidebarListModel {
         guard isExpanded else { return }
 
         for wt in extraWorktrees {
+            let prInfo: GitHubCLIClient.PRInfo?
+            if SidebarPRLogic.shouldFetchPR(branch: wt.branch) {
+                fetchPRInfoIfNeeded(for: wt.path)
+                prInfo = prInfoByDir[wt.path].flatMap { $0.state == .open ? $0 : nil }
+            } else {
+                prInfo = nil
+            }
+
             let cardItem = SidebarSessionCardItem(
                 id: "wt-\(wt.path)",
                 projectPath: project.path,
@@ -557,7 +583,9 @@ final class SidebarListModel {
                 sessionID: nil,
                 worktreePath: wt.path,
                 subagentsCount: 0,
-                localhostPort: nil
+                localhostPort: nil,
+                prInfo: prInfo,
+                prRepoPath: wt.path
             )
             result.append(.sessionItem(cardItem))
         }
@@ -581,6 +609,55 @@ final class SidebarListModel {
                 }
             }
         }
+    }
+
+    private func fetchPRInfoIfNeeded(for dir: String) {
+        let now = Date()
+        if let lastFetch = prFetchedAt[dir], now.timeIntervalSince(lastFetch) < Self.prTTL {
+            return
+        }
+        guard prFetchInProgress.insert(dir).inserted else { return }
+        Task { [weak self] in
+            let info = await Task.detached(priority: .utility) {
+                GitHubCLIClient().prForCurrentBranch(repoPath: dir)
+            }.value
+            await MainActor.run {
+                guard let self else { return }
+                self.prFetchInProgress.remove(dir)
+                self.prFetchedAt[dir] = Date()
+                let previous = self.prInfoByDir[dir]
+                if let info {
+                    self.prInfoByDir[dir] = info
+                } else {
+                    self.prInfoByDir.removeValue(forKey: dir)
+                }
+                if previous != info {
+                    self.scheduleRebuild()
+                }
+            }
+        }
+    }
+
+    func refreshPRInfo(for dir: String) {
+        prFetchedAt.removeValue(forKey: dir)
+        fetchPRInfoIfNeeded(for: dir)
+    }
+
+    func mergePR(
+        prNumber: Int,
+        method: GitHubCLIClient.MergeMethod,
+        in dir: String
+    ) async -> GitHubCLIClient.MergeResult {
+        let result = await Task.detached(priority: .userInitiated) {
+            GitHubCLIClient().merge(repoPath: dir, prNumber: prNumber, method: method)
+        }.value
+        if result.success {
+            prInfoByDir.removeValue(forKey: dir)
+            prFetchedAt.removeValue(forKey: dir)
+            updateWorktrees(force: true)
+            scheduleRebuild()
+        }
+        return result
     }
 
     private static func agentSnapshots(in tab: Tab) -> [AgentSnapshot] {
