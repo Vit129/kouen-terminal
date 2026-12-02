@@ -334,4 +334,55 @@ final class RealPtyLifecycleTests: XCTestCase {
         XCTAssertEqual(snapshot?.activity, .awaiting)
         XCTAssertEqual(snapshot?.kind, .codex)
     }
+
+    /// An agent `cd`s into its own worktree while the pane's shell keeps its cwd at the repo
+    /// root — the shell-only probe can't see that, so `probeForegroundCwd` must report the
+    /// foreground job's cwd (which `newSplit` inherits). Regression guard for ⌘D opening the
+    /// new pane on 'main' instead of the agent's branch.
+    func testProbeForegroundCwdTracksForegroundJobNotShell() throws {
+        let pty = try makePty()
+        defer { pty.close() }
+
+        let worktree = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("kouen-fg-worktree-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: worktree, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: worktree) }
+
+        // Idle shell owns the foreground: nothing downstream to inherit.
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertNil(pty.probeForegroundCwd(), "idle shell must not report a descendant cwd")
+
+        // Run a foreground job that cds into the fake worktree and blocks. Launched via a
+        // child `sh -c` so the *shell's own* cwd stays put — exactly the agent-vs-shell split.
+        let started = expectation(description: "foreground job started")
+        started.assertForOverFulfill = false
+        let acc = OutputAccumulator()
+        _ = pty.subscribe { data, _ in
+            if acc.appendAndContains(String(decoding: data, as: UTF8.self), marker: "FG_JOB_UP") {
+                started.fulfill()
+            }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
+            pty.write("/bin/sh -c 'cd \(worktree.path) && echo FG_JOB_UP && sleep 30'\n")
+        }
+        wait(for: [started], timeout: 8)
+
+        // `proc_pidinfo` returns the symlink-resolved `/private/var/...`; compare canonically.
+        func canonical(_ path: String?) -> String? {
+            guard let path, path.hasPrefix("/private/") else { return path }
+            return String(path.dropFirst("/private".count))
+        }
+
+        let deadline = Date().addingTimeInterval(5)
+        var foregroundCwd: String?
+        while Date() < deadline {
+            foregroundCwd = pty.probeForegroundCwd()?.cwd
+            if canonical(foregroundCwd) == worktree.path { break }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertEqual(canonical(foregroundCwd), worktree.path,
+                       "foreground job cwd must be discoverable")
+        XCTAssertNotEqual(canonical(pty.currentWorkingDirectory()), worktree.path,
+                          "shell's own cwd must stay put while the agent works elsewhere")
+    }
 }

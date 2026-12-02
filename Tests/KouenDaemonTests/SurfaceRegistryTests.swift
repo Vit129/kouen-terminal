@@ -318,6 +318,47 @@ final class SurfaceRegistryTests: XCTestCase {
         XCTAssertEqual(ShellLaunchProfile.make(shell: fish.path).arguments, ["--features=no-query-term", "-l"])
     }
 
+    /// The split pane must open in the tab's Kouen-created worktree, not the shell's repo root.
+    /// End-to-end through `handle(.newSplit)`: resolve cwd → spawn → live shell cwd.
+    func testNewSplitInheritsTabWorktreePath() throws {
+        let registry = SurfaceRegistry()
+        let shell = try makeExecutable(named: "fish", contents: "#!/bin/sh\nsleep 2\n")
+        let worktree = try XCTUnwrap(root).appendingPathComponent("wt-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: worktree, withIntermediateDirectories: true)
+        let canonicalWorktree = worktree.resolvingSymlinksInPath().path
+        let wsID = try XCTUnwrap(registry.snapshot.activeWorkspaceID)
+
+        guard case let .sessionID(sessionID) = registry.handle(.newSession(
+            workspaceID: wsID, cwd: "/tmp", name: "agent", shell: shell.path, worktreePath: worktree.path
+        )) else {
+            return XCTFail("expected sessionID")
+        }
+        let tab = try XCTUnwrap(
+            registry.snapshot.workspaces.flatMap(\.sessions).first { $0.id == sessionID }?.activeTab
+        )
+        let paneID = try XCTUnwrap(tab.rootPane.allPaneIDs().first)
+
+        guard case let .paneID(newPaneID) = registry.handle(
+            .newSplit(tabID: tab.id, paneID: paneID, direction: .vertical, shell: shell.path)
+        ) else {
+            return XCTFail("expected paneID")
+        }
+
+        let surfaceID = try XCTUnwrap(surfaceID(forPaneID: newPaneID, in: registry.snapshot))
+        // The child `chdir`s during fork/spawn; poll briefly rather than assume it has landed.
+        var spawnedCwd: String?
+        for _ in 0 ..< 50 {
+            spawnedCwd = registry.spawnedCwdForTesting(surfaceID: surfaceID.uuidString)
+            if (spawnedCwd as NSString?)?.resolvingSymlinksInPath == canonicalWorktree { break }
+            usleep(100_000)
+        }
+        XCTAssertEqual(
+            (spawnedCwd as NSString?)?.resolvingSymlinksInPath,
+            canonicalWorktree,
+            "split pane must open in the tab's worktree, not the shell's repo root"
+        )
+    }
+
     func testInvalidConfiguredSplitShellFallsBackToExecutableShell() throws {
         let registry = SurfaceRegistry()
         let invalidShell = "/tmp/kouen-missing-split-shell-\(UUID().uuidString)"
