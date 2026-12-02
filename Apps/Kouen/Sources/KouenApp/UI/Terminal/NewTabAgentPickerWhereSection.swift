@@ -170,6 +170,7 @@ struct NewTabAgentPickerWhereSection: View {
                 let panel = NSOpenPanel()
                 panel.canChooseDirectories = true
                 panel.canChooseFiles = false
+                panel.canCreateDirectories = true
                 panel.allowsMultipleSelection = false
                 panel.prompt = "Choose"
                 panel.begin { response in
