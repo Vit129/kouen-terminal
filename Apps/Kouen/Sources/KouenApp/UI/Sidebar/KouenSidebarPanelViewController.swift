@@ -125,6 +125,24 @@ final class KouenSidebarPanelViewController: NSViewController {
             name: .kouenOpenGitPanel,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleRegisterProjectFromPicker(_:)),
+            name: .registerProjectFromPicker,
+            object: nil
+        )
+    }
+
+    @objc private func handleRegisterProjectFromPicker(_ notification: Notification) {
+        guard let path = notification.userInfo?["path"] as? String, !path.isEmpty else { return }
+        let categoryID = NewTabAgentPickerLogic.matchingCategoryID(
+            for: path,
+            categories: projectStore.categories,
+            projects: projectStore.projects
+        )
+        if let result = projectStore.addProject(path, categoryID: categoryID), result.inserted {
+            sidebarListModel.scheduleRebuild()
+        }
     }
 
     func applyChromeColors() {

@@ -234,4 +234,148 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
         XCTAssertEqual(NewTabAgentPickerLogic.location(of: .init()), .thisWorktree)
         XCTAssertEqual(NewTabAgentPickerLogic.location(of: .init(useWorktree: true)), .newWorktree)
     }
+
+    func testApplyLocationTransitionsAndIsIdempotent() {
+        var s = NewTabAgentPickerLogic.Selection(
+            agent: choice(for: .claudeCode),
+            useWorktree: false,
+            baseBranch: "main"
+        )
+
+        NewTabAgentPickerLogic.applyLocation(.newWorktree, to: &s)
+        XCTAssertEqual(NewTabAgentPickerLogic.location(of: s), .newWorktree)
+        XCTAssertNil(s.projectPath)
+        XCTAssertTrue(s.useWorktree)
+        XCTAssertNil(s.baseBranch)
+
+        s.baseBranch = "develop"
+        NewTabAgentPickerLogic.applyLocation(.otherProject, to: &s)
+        XCTAssertEqual(NewTabAgentPickerLogic.location(of: s), .otherProject)
+        XCTAssertEqual(s.projectPath, "")
+        XCTAssertFalse(s.useWorktree)
+        XCTAssertNil(s.baseBranch)
+
+        // Picking a project and re-selecting .otherProject must not wipe the picked path or branch.
+        s.projectPath = "/other/repo"
+        s.useWorktree = true
+        s.baseBranch = "release"
+        NewTabAgentPickerLogic.applyLocation(.otherProject, to: &s)
+        XCTAssertEqual(s.projectPath, "/other/repo")
+        XCTAssertTrue(s.useWorktree)
+        XCTAssertEqual(s.baseBranch, "release")
+
+        NewTabAgentPickerLogic.applyLocation(.thisWorktree, to: &s)
+        XCTAssertEqual(NewTabAgentPickerLogic.location(of: s), .thisWorktree)
+        XCTAssertNil(s.projectPath)
+        XCTAssertFalse(s.useWorktree)
+        XCTAssertNil(s.baseBranch)
+    }
+
+    func testSessionPanelProjectsMatchSidebarOrderAndIncludeNonGitEntries() {
+        let catWork = ProjectCategory(id: "cat-work", name: "Work")
+        let catPersonal = ProjectCategory(id: "cat-personal", name: "Personal")
+        let entries = [
+            ProjectEntry(path: "/repos/zeta", categoryID: nil),
+            ProjectEntry(path: "/repos/beta", categoryID: "cat-work"),
+            ProjectEntry(path: "/repos/alpha", categoryID: "cat-work"),
+            ProjectEntry(path: "/repos/plain-folder", categoryID: "cat-personal"),
+            ProjectEntry(path: "/repos/missing", categoryID: "cat-personal"),
+            ProjectEntry(path: "/repos/pending-move", categoryID: "cat-personal"),
+            ProjectEntry(path: "/repos/alpha", categoryID: nil) // duplicate path
+        ]
+
+        let ws = Workspace(
+            id: UUID(),
+            name: "Main",
+            sessions: [
+                SessionGroup(tabs: [
+                    Tab(cwd: "/repos/alpha/sub", parentRepoPath: "/repos/alpha"),
+                    Tab(cwd: "/repos/active-only/sub", parentRepoPath: nil)
+                ])
+            ]
+        )
+        let snap = SessionSnapshot(workspaces: [ws])
+
+        let items = NewTabAgentPickerLogic.sessionPanelProjects(
+            entries: entries,
+            categories: [catWork, catPersonal],
+            pendingReconciliationPaths: ["/repos/pending-move"],
+            snapshot: snap,
+            repoRoot: { path in
+                if path.hasPrefix("/repos/alpha") { return "/repos/alpha" }
+                if path.hasPrefix("/repos/active-only") { return "/repos/active-only" }
+                return nil
+            },
+            fileExists: { $0 != "/repos/missing" }
+        )
+
+        XCTAssertEqual(
+            items.map(\.rootPath),
+            ["/repos/alpha", "/repos/beta", "/repos/plain-folder", "/repos/zeta", "/repos/active-only"]
+        )
+        XCTAssertEqual(items.last?.workspaceID, ws.id)
+    }
+
+    func testMatchingCategoryIDUsesLongestContainingSourceFolder() {
+        let categories = [
+            ProjectCategory(id: "root", name: "Git", sourceFolder: "/tmp/git"),
+            ProjectCategory(id: "personal", name: "Personal", sourceFolder: "/tmp/git/personal"),
+            ProjectCategory(id: "empty", name: "Empty", sourceFolder: nil)
+        ]
+
+        XCTAssertEqual(
+            NewTabAgentPickerLogic.matchingCategoryID(for: "/tmp/git/personal/testing", categories: categories),
+            "personal"
+        )
+        XCTAssertEqual(
+            NewTabAgentPickerLogic.matchingCategoryID(for: "/tmp/git/work/app", categories: categories),
+            "root"
+        )
+        XCTAssertNil(
+            NewTabAgentPickerLogic.matchingCategoryID(for: "/tmp/elsewhere/testing", categories: categories)
+        )
+    }
+
+    func testMatchingCategoryIDFallsBackToExistingProjectsParentFolder() {
+        let categories = [
+            ProjectCategory(id: "personal", name: "Personal", sourceFolder: nil),
+            ProjectCategory(id: "work", name: "Work", sourceFolder: nil)
+        ]
+        let projects = [
+            ProjectEntry(path: "/tmp/Git/Personal/kouen-terminal", categoryID: "personal"),
+            ProjectEntry(path: "/tmp/Git/Personal/line-bot", categoryID: "personal"),
+            ProjectEntry(path: "/tmp/Git/Work/service", categoryID: "work")
+        ]
+
+        XCTAssertEqual(
+            NewTabAgentPickerLogic.matchingCategoryID(
+                for: "/tmp/Git/Personal/testing",
+                categories: categories,
+                projects: projects
+            ),
+            "personal"
+        )
+        XCTAssertNil(
+            NewTabAgentPickerLogic.matchingCategoryID(
+                for: "/tmp/Other/testing",
+                categories: categories,
+                projects: projects
+            )
+        )
+    }
+
+    func testValidationRejectsWorktreeForNonGitOtherProject() {
+        let s = NewTabAgentPickerLogic.Selection(
+            agent: choice(for: .claudeCode),
+            useWorktree: true,
+            projectPath: "/tmp/plain-folder"
+        )
+        XCTAssertEqual(
+            NewTabAgentPickerLogic.validate(s, repoRoot: "/tmp/current-repo", otherProjectIsGitRepo: false),
+            "Selected folder is not a git repository"
+        )
+        XCTAssertNil(
+            NewTabAgentPickerLogic.validate(s, repoRoot: "/tmp/current-repo", otherProjectIsGitRepo: true)
+        )
+    }
 }

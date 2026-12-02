@@ -56,19 +56,22 @@ public enum NewTabAgentPickerDefaults {
 /// SwiftUI popover content for launching a new tab with an optional agent, model, effort, prompt, and worktree.
 struct NewTabAgentPickerView: View {
     let agents: [AutomationFormChoices.AgentChoice]
+    @SwiftUI.Binding var selection: NewTabAgentPickerLogic.Selection
     let repoRoot: String?
     let branchesLoader: @Sendable (String) async -> (branches: [String], defaultBranch: String?)
     let defaults: UserDefaults
     let onLaunch: (NewTabAgentPickerLogic.Selection) -> Void
     let onCancel: () -> Void
+    let onBrowseComplete: () -> Void
 
-    @State private var selection: NewTabAgentPickerLogic.Selection
     @State private var projects: [AutomationFormChoices.Project] = []
+    @State private var otherProjectIsGitRepo = true
     @State private var agyCatalog: AgyModelCatalog.Catalog?
     @State private var claudeModels: [String]?
 
     init(
         agents: [AutomationFormChoices.AgentChoice] = NewTabAgentPickerLogic.agentChoices(),
+        selection: SwiftUI.Binding<NewTabAgentPickerLogic.Selection>,
         repoRoot: String?,
         branchesLoader: @escaping @Sendable (String) async -> (branches: [String], defaultBranch: String?) = { repo in
             await Task.detached(priority: .userInitiated) {
@@ -79,21 +82,29 @@ struct NewTabAgentPickerView: View {
         },
         defaults: UserDefaults = .standard,
         onLaunch: @escaping (NewTabAgentPickerLogic.Selection) -> Void,
-        onCancel: @escaping () -> Void
+        onCancel: @escaping () -> Void,
+        onBrowseComplete: @escaping () -> Void = {}
     ) {
         self.agents = agents
+        self._selection = selection
         self.repoRoot = repoRoot
         self.branchesLoader = branchesLoader
         self.defaults = defaults
         self.onLaunch = onLaunch
         self.onCancel = onCancel
-        _selection = State(initialValue: NewTabAgentPickerDefaults.load(agents: agents, defaults: defaults))
+        self.onBrowseComplete = onBrowseComplete
     }
 
     private var selectedKind: AgentKind? { selection.agent?.kind }
     private var supportsModel: Bool { selectedKind.map(AgentLaunchCommands.supportsModel(kind:)) ?? false }
     private var supportsEffort: Bool { selectedKind.map(AgentLaunchCommands.supportsEffort(kind:)) ?? false }
-    private var validationError: String? { NewTabAgentPickerLogic.validate(selection, repoRoot: repoRoot) }
+    private var validationError: String? {
+        NewTabAgentPickerLogic.validate(
+            selection,
+            repoRoot: repoRoot,
+            otherProjectIsGitRepo: otherProjectIsGitRepo
+        )
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -184,7 +195,9 @@ struct NewTabAgentPickerView: View {
                 selection: $selection,
                 repoRoot: repoRoot,
                 projects: projects,
-                branchesLoader: branchesLoader
+                branchesLoader: branchesLoader,
+                otherProjectIsGitRepo: otherProjectIsGitRepo,
+                onBrowseComplete: onBrowseComplete
             )
 
             if let error = validationError {
@@ -220,16 +233,33 @@ struct NewTabAgentPickerView: View {
         .task {
             claudeModels = await Task.detached(priority: .utility) { ClaudeModelCatalog.current() }.value
         }
+        .task(id: selection.projectPath) {
+            guard let path = selection.projectPath, !path.isEmpty else {
+                otherProjectIsGitRepo = true
+                return
+            }
+            let isRepo = await Task.detached(priority: .userInitiated) {
+                WorktreeManager().repoRoot(for: path) != nil
+            }.value
+            guard !Task.isCancelled else { return }
+            otherProjectIsGitRepo = isRepo
+            if !isRepo, selection.useWorktree {
+                selection.useWorktree = false
+                selection.baseBranch = nil
+            }
+        }
         .task {
             let snapshot = SessionCoordinator.shared.snapshot
             projects = await Task.detached(priority: .userInitiated) {
+                let catalog = ProjectStore.loadPersistedCatalog()
                 let wt = WorktreeManager()
-                return AutomationFormChoices.projects(
+                return NewTabAgentPickerLogic.sessionPanelProjects(
+                    entries: catalog.projects,
+                    categories: catalog.categories,
+                    pendingReconciliationPaths: catalog.pendingReconciliationPaths,
                     snapshot: snapshot,
-                    recents: RecentProjectsStore.load(),
-                    repoRoot: { wt.repoRoot(for: $0) },
-                    activeCwd: nil
-                ).items
+                    repoRoot: { wt.repoRoot(for: $0) }
+                )
             }.value
         }
     }

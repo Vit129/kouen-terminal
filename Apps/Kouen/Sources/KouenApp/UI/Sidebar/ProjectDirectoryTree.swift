@@ -7,7 +7,7 @@ import SwiftUI
 // MARK: - Persistent data model
 
 /// A user-defined category folder grouping repos in the project tree.
-struct ProjectCategory: Codable, Hashable, Identifiable {
+struct ProjectCategory: Codable, Hashable, Identifiable, Sendable {
     var id: String          // stable UUID string
     var name: String
     var sourceFolder: String?
@@ -34,7 +34,7 @@ struct ProjectCategory: Codable, Hashable, Identifiable {
 }
 
 /// Per-project metadata persisted alongside the path list.
-struct ProjectEntry: Codable, Equatable, Identifiable {
+struct ProjectEntry: Codable, Equatable, Identifiable, Sendable {
     var path: String
     var categoryID: String?     // nil → "Uncategorized"
     var stableID: String
@@ -61,9 +61,9 @@ struct ProjectEntry: Codable, Equatable, Identifiable {
 /// `KouenSidebarPanelViewController.recentProjectsKey`).
 @Observable @MainActor
 final class ProjectStore {
-    private static let categoriesKey = "ProjectCategories"
-    private static let projectsKey = "ProjectEntries"
-    private static let pendingReconciliationsKey = "PendingProjectReconciliations"
+    nonisolated private static let categoriesKey = "ProjectCategories"
+    nonisolated private static let projectsKey = "ProjectEntries"
+    nonisolated private static let pendingReconciliationsKey = "PendingProjectReconciliations"
 
     var categories: [ProjectCategory] = []
     var projects: [ProjectEntry] = []
@@ -105,12 +105,18 @@ final class ProjectStore {
 
     // MARK: - Persistence
 
-    private func load() {
-        if let data = ProjectDirectoryPersistence.data(userDefaults, forKey: Self.categoriesKey),
+    nonisolated static func loadPersistedCatalog(
+        userDefaults: UserDefaults = .standard
+    ) -> (categories: [ProjectCategory], projects: [ProjectEntry], pendingReconciliationPaths: Set<String>, needsStableIDMigration: Bool) {
+        var categories: [ProjectCategory] = []
+        var projects: [ProjectEntry] = []
+        var needsStableIDMigration = false
+
+        if let data = ProjectDirectoryPersistence.data(userDefaults, forKey: categoriesKey),
            let decoded = try? JSONDecoder().decode([ProjectCategory].self, from: data) {
             categories = decoded
         }
-        if let data = ProjectDirectoryPersistence.data(userDefaults, forKey: Self.projectsKey),
+        if let data = ProjectDirectoryPersistence.data(userDefaults, forKey: projectsKey),
            let decoded = try? JSONDecoder().decode([ProjectEntry].self, from: data) {
             let home = FileManager.default.homeDirectoryForCurrentUser.path
             projects = decoded.filter {
@@ -118,12 +124,23 @@ final class ProjectStore {
                     && !$0.path.split(separator: "/").contains("testing-repo") && $0.path != home
             }
             if let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
-               rows.contains(where: { $0["stableID"] == nil }),
-               let migrated = try? JSONEncoder().encode(projects) {
-                ProjectDirectoryPersistence.set(userDefaults, migrated, forKey: Self.projectsKey)
+               rows.contains(where: { $0["stableID"] == nil }) {
+                needsStableIDMigration = true
             }
         }
-        pendingReconciliationPaths = Set(ProjectDirectoryPersistence.stringArray(userDefaults, forKey: Self.pendingReconciliationsKey) ?? [])
+        let pending = Set(ProjectDirectoryPersistence.stringArray(userDefaults, forKey: pendingReconciliationsKey) ?? [])
+        return (categories, projects, pending, needsStableIDMigration)
+    }
+
+    private func load() {
+        let loaded = Self.loadPersistedCatalog(userDefaults: userDefaults)
+        categories = loaded.categories
+        projects = loaded.projects
+        if loaded.needsStableIDMigration,
+           let migrated = try? JSONEncoder().encode(projects) {
+            ProjectDirectoryPersistence.set(userDefaults, migrated, forKey: Self.projectsKey)
+        }
+        pendingReconciliationPaths = loaded.pendingReconciliationPaths
     }
 
     func save() {

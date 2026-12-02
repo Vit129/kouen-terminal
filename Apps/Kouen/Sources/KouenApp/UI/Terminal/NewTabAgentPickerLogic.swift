@@ -34,11 +34,154 @@ public enum NewTabAgentPickerLogic {
     }
 
     /// The three "Where" choices; stored as `projectPath` + `useWorktree`.
-    public enum Location: Hashable, Sendable { case thisWorktree, newWorktree, otherProject }
+    public enum Location: Hashable, Sendable, CaseIterable {
+        case thisWorktree, newWorktree, otherProject
+    }
 
     public static func location(of s: Selection) -> Location {
         if s.projectPath != nil { return .otherProject }
         return s.useWorktree ? .newWorktree : .thisWorktree
+    }
+
+    /// Updates `selection` to reflect a new "Where" location. No-op when already at `target`
+    /// so re-clicking the active segment does not clear a chosen `projectPath` or `baseBranch`.
+    public static func applyLocation(_ target: Location, to selection: inout Selection) {
+        guard location(of: selection) != target else { return }
+        switch target {
+        case .thisWorktree:
+            selection.projectPath = nil
+            selection.useWorktree = false
+        case .newWorktree:
+            selection.projectPath = nil
+            selection.useWorktree = true
+        case .otherProject:
+            selection.projectPath = ""
+            selection.useWorktree = false
+        }
+        selection.baseBranch = nil
+    }
+
+    /// Projects shown in the sidebar Session panel (category-grouped entries first, then
+    /// uncategorized entries, then any live session repos not yet in the store).
+    static func sessionPanelProjects(
+        entries: [ProjectEntry],
+        categories: [ProjectCategory],
+        pendingReconciliationPaths: Set<String> = [],
+        snapshot: SessionSnapshot,
+        repoRoot: (String) -> String?,
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> [AutomationFormChoices.Project] {
+        let available = entries.filter {
+            fileExists($0.path) && !pendingReconciliationPaths.contains($0.path)
+        }
+        var orderedEntries: [ProjectEntry] = []
+        let categoryIDs = Set(categories.map(\.id))
+        for category in categories {
+            orderedEntries.append(contentsOf: available
+                .filter { $0.categoryID == category.id }
+                .sorted { $0.path.lowercased() < $1.path.lowercased() })
+        }
+        orderedEntries.append(contentsOf: available
+            .filter { $0.categoryID == nil || !categoryIDs.contains($0.categoryID ?? "") }
+            .sorted { $0.path.lowercased() < $1.path.lowercased() })
+
+        var items: [AutomationFormChoices.Project] = []
+        var seenIdentities: Set<String> = []
+        for entry in orderedEntries {
+            let identity = ProjectStore.directoryIdentity(entry.path)
+            guard seenIdentities.insert(identity).inserted else { continue }
+            items.append(AutomationFormChoices.Project(
+                rootPath: entry.path,
+                displayName: ProjectGroupResolver.projectGroupDisplayName(forRootPath: entry.path),
+                workspaceID: nil
+            ))
+        }
+
+        for ws in snapshot.workspaces {
+            for session in ws.sessions {
+                for tab in session.tabs {
+                    let candidate = tab.parentRepoPath ?? tab.cwd
+                    guard let root = repoRoot(candidate) else { continue }
+                    let identity = ProjectStore.directoryIdentity(root)
+                    guard seenIdentities.insert(identity).inserted else { continue }
+                    items.append(AutomationFormChoices.Project(
+                        rootPath: root,
+                        displayName: ProjectGroupResolver.projectGroupDisplayName(forRootPath: root),
+                        workspaceID: ws.id
+                    ))
+                }
+            }
+        }
+        return items
+    }
+
+    /// Projects other than the current one, plus a browsed folder not in the list yet.
+    public static func otherProjectChoices(
+        projects: [AutomationFormChoices.Project],
+        repoRoot: String?,
+        selectedPath: String?
+    ) -> [AutomationFormChoices.Project] {
+        let currentIdentity = repoRoot.map(ProjectStore.directoryIdentity)
+        var list = projects.filter {
+            guard let currentIdentity else { return true }
+            return ProjectStore.directoryIdentity($0.rootPath) != currentIdentity
+        }
+        if let path = selectedPath, !path.isEmpty {
+            let pathIdentity = ProjectStore.directoryIdentity(path)
+            if !list.contains(where: { ProjectStore.directoryIdentity($0.rootPath) == pathIdentity }) {
+                list.append(AutomationFormChoices.Project(
+                    rootPath: path,
+                    displayName: ProjectGroupResolver.projectGroupDisplayName(forRootPath: path),
+                    workspaceID: nil
+                ))
+            }
+        }
+        return list
+    }
+
+    /// Returns the category whose `sourceFolder` (or existing projects' parent folder) contains `path`.
+    static func matchingCategoryID(
+        for path: String,
+        categories: [ProjectCategory],
+        projects: [ProjectEntry] = []
+    ) -> String? {
+        guard !path.isEmpty else { return nil }
+        let target = ProjectStore.directoryIdentity(path)
+        var bestSource: (id: String, length: Int)?
+        for category in categories {
+            guard let rawSource = category.sourceFolder, !rawSource.isEmpty else { continue }
+            let source = ProjectStore.directoryIdentity(rawSource)
+            let prefix = source == "/" ? "/" : source + "/"
+            guard target == source || target.hasPrefix(prefix) else { continue }
+            if bestSource == nil || source.count > bestSource!.length {
+                bestSource = (category.id, source.count)
+            }
+        }
+        if let bestSource { return bestSource.id }
+
+        let home = ProjectStore.directoryIdentity(FileManager.default.homeDirectoryForCurrentUser.path)
+        let knownCategoryIDs = Set(categories.map(\.id))
+        var bestInferred: (id: String, length: Int, count: Int)?
+        for category in categories {
+            var countsByParent: [String: Int] = [:]
+            for entry in projects where entry.categoryID == category.id && knownCategoryIDs.contains(category.id) {
+                let entryIdentity = ProjectStore.directoryIdentity(entry.path)
+                let parent = (entryIdentity as NSString).deletingLastPathComponent
+                guard !parent.isEmpty, parent != "/", parent != home else { continue }
+                let prefix = parent + "/"
+                guard target == parent || target.hasPrefix(prefix) else { continue }
+                countsByParent[parent, default: 0] += 1
+            }
+            for (parent, count) in countsByParent {
+                let isBetter = bestInferred.map {
+                    parent.count > $0.length || (parent.count == $0.length && count > $0.count)
+                } ?? true
+                if isBetter {
+                    bestInferred = (category.id, parent.count, count)
+                }
+            }
+        }
+        return bestInferred?.id
     }
 
     /// Folder and repo the launch uses: the picked project, or the current tab's.
@@ -124,7 +267,11 @@ public enum NewTabAgentPickerLogic {
         }
     }
 
-    public static func validate(_ s: Selection, repoRoot: String?) -> String? {
+    public static func validate(
+        _ s: Selection,
+        repoRoot: String?,
+        otherProjectIsGitRepo: Bool = true
+    ) -> String? {
         let trimmedPrompt = s.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let kind = s.agent?.kind else {
             if !trimmedPrompt.isEmpty {
@@ -155,6 +302,9 @@ public enum NewTabAgentPickerLogic {
         }
 
         if s.useWorktree {
+            if s.projectPath != nil, !otherProjectIsGitRepo {
+                return "Selected folder is not a git repository"
+            }
             guard target(s, cwd: "", repoRoot: repoRoot).repoRoot != nil else {
                 return "This folder is not inside a git repository"
             }

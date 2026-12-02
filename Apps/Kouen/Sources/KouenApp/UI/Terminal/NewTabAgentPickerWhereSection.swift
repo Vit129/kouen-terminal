@@ -9,14 +9,17 @@ struct NewTabAgentPickerWhereSection: View {
     let repoRoot: String?
     let projects: [AutomationFormChoices.Project]
     let branchesLoader: @Sendable (String) async -> (branches: [String], defaultBranch: String?)
+    var otherProjectIsGitRepo: Bool = true
+    var onBrowseComplete: () -> Void = {}
 
     @State private var branches: [String] = []
     @State private var branchesRepo: String?
     @State private var isLoadingBranches = false
     @State private var currentBranch: String?
-    @State private var location: NewTabAgentPickerLogic.Location = .thisWorktree
 
     private typealias Location = NewTabAgentPickerLogic.Location
+
+    private var location: Location { NewTabAgentPickerLogic.location(of: selection) }
 
     /// Repo the worktree/branch controls act on: the picked project, else the current one.
     private var activeRepo: String? {
@@ -25,31 +28,53 @@ struct NewTabAgentPickerWhereSection: View {
 
     /// Projects other than the current one, plus a browsed folder not in the list yet.
     private var otherProjects: [AutomationFormChoices.Project] {
-        var list = projects.filter { $0.rootPath != repoRoot }
-        if let path = selection.projectPath, !path.isEmpty, !list.contains(where: { $0.rootPath == path }) {
-            list.append(.init(rootPath: path, displayName: (path as NSString).lastPathComponent, workspaceID: nil))
-        }
-        return list
+        NewTabAgentPickerLogic.otherProjectChoices(
+            projects: projects,
+            repoRoot: repoRoot,
+            selectedPath: selection.projectPath
+        )
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Where").font(.caption).foregroundStyle(.secondary)
-                // Plain @State selection: a computed get/set binding plus a per-segment
-                // `.disabled` left the segmented control stuck on its first segment.
-                Picker("Where", selection: $location) {
-                    Text("This worktree").tag(Location.thisWorktree)
-                    Text("New worktree").tag(Location.newWorktree)
-                    Text("Other project").tag(Location.otherProject)
+                // Pure SwiftUI button segments instead of `Picker.pickerStyle(.segmented)`:
+                // inside a SwiftUI `.popover` on macOS, AppKit's bridged `SwiftUISegmentedControl`
+                // failed to respond to clicks on the third segment ("Other project") across both
+                // computed-Binding and `@State` + `.onChange` setups.
+                HStack(spacing: 2) {
+                    ForEach(Location.allCases, id: \.self) { choice in
+                        let isSelected = location == choice
+                        Button {
+                            NewTabAgentPickerLogic.applyLocation(choice, to: &selection)
+                        } label: {
+                            Text(locationTitle(choice))
+                                .font(.system(size: 12, weight: isSelected ? .medium : .regular))
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 4)
+                                .padding(.horizontal, 6)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .fill(isSelected ? Color(nsColor: .controlColor) : Color.clear)
+                                        .shadow(color: isSelected ? Color.black.opacity(0.12) : .clear, radius: 1, y: 0.5)
+                                )
+                                .foregroundStyle(isSelected ? .primary : .secondary)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        .accessibilityIdentifier("newTabPicker.workspace.\(locationID(choice))")
+                    }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                .padding(2)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.primary.opacity(0.08))
+                )
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("newTabPicker.workspace")
-                .onAppear { location = NewTabAgentPickerLogic.location(of: selection) }
-                .onChange(of: location) { _, new in
-                    if new != NewTabAgentPickerLogic.location(of: selection) { setLocation(new) }
-                }
 
                 if location == .thisWorktree, let repo = repoRoot {
                     Label(
@@ -85,12 +110,18 @@ struct NewTabAgentPickerWhereSection: View {
                     .accessibilityIdentifier("newTabPicker.project")
 
                     Toggle("New worktree in that project", isOn: $selection.useWorktree)
-                        .disabled(activeRepo == nil)
+                        .disabled(activeRepo == nil || !otherProjectIsGitRepo)
                         .accessibilityIdentifier("newTabPicker.projectWorktree")
+
+                    if let path = selection.projectPath, !path.isEmpty, !otherProjectIsGitRepo {
+                        Text("Worktree requires a git repository")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
-            if selection.useWorktree, let repo = activeRepo {
+            if selection.useWorktree, let repo = activeRepo, selection.projectPath == nil || otherProjectIsGitRepo {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text("Base branch").font(.caption).foregroundStyle(.secondary)
@@ -120,29 +151,49 @@ struct NewTabAgentPickerWhereSection: View {
 
     private static let browseTag = "\u{0}browse"
 
-    private func setLocation(_ location: Location) {
-        switch location {
-        case .thisWorktree:
-            selection.projectPath = nil
-            selection.useWorktree = false
-        case .newWorktree:
-            selection.projectPath = nil
-            selection.useWorktree = true
-        case .otherProject:
-            selection.projectPath = ""
-            selection.useWorktree = false
+    private func locationTitle(_ loc: Location) -> String {
+        switch loc {
+        case .thisWorktree: return "This worktree"
+        case .newWorktree: return "New worktree"
+        case .otherProject: return "Other project"
         }
-        selection.baseBranch = nil
+    }
+
+    private func locationID(_ loc: Location) -> String {
+        switch loc {
+        case .thisWorktree: return "thisWorktree"
+        case .newWorktree: return "newWorktree"
+        case .otherProject: return "otherProject"
+        }
     }
 
     private func pickProject(_ path: String) {
         if path == Self.browseTag {
-            let panel = NSOpenPanel()
-            panel.canChooseDirectories = true
-            panel.canChooseFiles = false
-            panel.prompt = "Choose"
-            guard panel.runModal() == .OK, let url = panel.url else { return }
-            selection.projectPath = WorktreeManager().repoRoot(for: url.path) ?? url.path
+            // Defer past the Picker's menu-tracking loop and present asynchronously with `begin`
+            // so NSOpenPanel doesn't nest inside menu tracking. The transient popover closes when
+            // NSOpenPanel takes key; `selection` is held in TerminalTabBarModel and `onBrowseComplete`
+            // re-opens the popover with the resolved folder.
+            DispatchQueue.main.async {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.canCreateDirectories = true
+                panel.allowsMultipleSelection = false
+                panel.prompt = "Choose"
+                panel.begin { response in
+                    Task { @MainActor in
+                        if response == .OK, let url = panel.url {
+                            let resolved = await Task.detached(priority: .utility) {
+                                ProjectStore.repositoryProjectPath(url.path)
+                            }.value
+                            selection.projectPath = resolved
+                            selection.baseBranch = nil
+                        }
+                        onBrowseComplete()
+                    }
+                }
+            }
+            return
         } else {
             selection.projectPath = path
         }
