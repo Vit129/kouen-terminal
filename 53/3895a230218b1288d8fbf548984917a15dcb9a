@@ -1,0 +1,19 @@
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/KouenSidebarPanelViewController.swift
+  s_616326aefd095d::t_3bca750b45f7fa 972-973,975-978,993-1007,1031
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "533895a230218b1288d8fbf548984917a15dcb9a",
+  "prompts": {},
+  "sessions": {
+    "s_616326aefd095d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ed56a6a-71c5-4758-ab2d-c00a618edcd8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
