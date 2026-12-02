@@ -262,6 +262,86 @@ final class AgentLaunchCommandsTests: XCTestCase {
         XCTAssertFalse(AgentLaunchCommands.supportsEffort(kind: .kiro))
     }
 
+    func testSessionPinningAndReuseCapabilities() {
+        XCTAssertTrue(AgentLaunchCommands.supportsSessionReuse(kind: .claudeCode))
+        XCTAssertTrue(AgentLaunchCommands.supportsSessionPinning(kind: .claudeCode))
+
+        for kind: AgentKind in [.codex, .antigravity, .copilot, .gemini, .kiro, .cursor, .aider, .goose] {
+            XCTAssertFalse(AgentLaunchCommands.supportsSessionReuse(kind: kind), "Expected false for \(kind)")
+            XCTAssertFalse(AgentLaunchCommands.supportsSessionPinning(kind: kind), "Expected false for \(kind)")
+        }
+    }
+
+    func testLaunchWithPinnedSessionID() {
+        let uuid = "12345678-1234-4234-8234-1234567890ab"
+        XCTAssertEqual(
+            AgentLaunchCommands.launch(
+                kind: .claudeCode,
+                mode: .remoteControl,
+                model: "m",
+                effort: "high",
+                pinnedSessionID: uuid
+            ),
+            "claude --remote-control --remote-control-session-name-prefix kouen --session-id \(uuid) --model m --effort high"
+        )
+        XCTAssertEqual(
+            AgentLaunchCommands.launch(
+                kind: .claudeCode,
+                mode: .local,
+                model: "opus",
+                pinnedSessionID: uuid.uppercased()
+            ),
+            "claude --session-id \(uuid) --model opus"
+        )
+        // Non-UUID pin is ignored
+        XCTAssertEqual(
+            AgentLaunchCommands.launch(kind: .claudeCode, mode: .local, pinnedSessionID: "not-a-uuid"),
+            "claude"
+        )
+        // Codex does not support session pinning
+        XCTAssertEqual(
+            AgentLaunchCommands.launch(kind: .codex, mode: .local, pinnedSessionID: uuid),
+            "codex"
+        )
+    }
+
+    func testResumeWithModelAndEffort() {
+        let uuid = "12345678-1234-4234-8234-1234567890ab"
+        XCTAssertEqual(
+            AgentLaunchCommands.resume(
+                kind: .claudeCode,
+                sessionID: uuid,
+                mode: .remoteControl,
+                model: "sonnet",
+                effort: "high"
+            ),
+            "claude --resume \(uuid) --remote-control --remote-control-session-name-prefix kouen --model sonnet --effort high"
+        )
+        XCTAssertEqual(
+            AgentLaunchCommands.resume(
+                kind: .codex,
+                sessionID: uuid,
+                mode: .local,
+                model: "gpt-5.1",
+                effort: "medium"
+            ),
+            "codex resume \(uuid) -m gpt-5.1 -c model_reasoning_effort=medium"
+        )
+    }
+
+    func testSettingsResolvedLaunchCommandWithPinAndResume() {
+        let settings = KouenSettings()
+        let uuid = "12345678-1234-4234-8234-1234567890ab"
+        XCTAssertEqual(
+            settings.resolvedLaunchCommand(for: "claude", model: "opus", effort: "high", pinnedSessionID: uuid),
+            "claude --remote-control --remote-control-session-name-prefix kouen --session-id \(uuid) --model opus --effort high\n"
+        )
+        XCTAssertEqual(
+            settings.resolvedLaunchCommand(for: "claude", model: "opus", effort: "high", resumeSessionID: uuid),
+            "claude --resume \(uuid) --remote-control --remote-control-session-name-prefix kouen --model opus --effort high\n"
+        )
+    }
+
     private func withTemporaryKouenHome(_ body: (URL) throws -> Void) throws {
         let previousHome = getenv("KOUEN_HOME").map { String(cString: $0) }
         let root = URL(fileURLWithPath: "/tmp/kouen-agent-mode-\(UUID().uuidString.prefix(8))", isDirectory: true)
