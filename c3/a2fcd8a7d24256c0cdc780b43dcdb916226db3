@@ -1,0 +1,19 @@
+Tests/KouenAppTests/LaunchdJobManagerSafetyTests.swift
+  s_616326aefd095d::t_be4337dccece98 1-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c3a2fcd8a7d24256c0cdc780b43dcdb916226db3",
+  "prompts": {},
+  "sessions": {
+    "s_616326aefd095d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ed56a6a-71c5-4758-ab2d-c00a618edcd8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
