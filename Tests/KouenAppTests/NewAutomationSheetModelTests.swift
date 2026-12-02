@@ -18,7 +18,7 @@ final class NewAutomationSheetModelTests: XCTestCase {
         model.isProtectedBranch = true
         XCTAssertEqual(
             model.validateForSubmit(),
-            "Selected repository is on a protected branch; switch to Worktree."
+            "Current folder is on a protected branch. Switch to Worktree so automation can run safely."
         )
 
         model.isWorktreeMode = true

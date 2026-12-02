@@ -230,7 +230,7 @@ struct NewAutomationSheetView: View {
                     }
 
                     if !model.isWorktreeMode && !model.isLaunchd && model.isProtectedBranch {
-                        Text("This branch is protected: automation prompts are refused here. Use Worktree.")
+                        Text("Current folder is on a protected branch. Switch to Worktree so automation can run safely.")
                             .font(.system(size: 10.5))
                             .foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)

@@ -286,7 +286,7 @@ final class NewAutomationSheetModel {
             }
         }
         if !isWorktreeMode && !isLaunchd && isProtectedBranch {
-            return "Selected repository is on a protected branch; switch to Worktree."
+            return "Current folder is on a protected branch. Switch to Worktree so automation can run safely."
         }
         return nil
     }
