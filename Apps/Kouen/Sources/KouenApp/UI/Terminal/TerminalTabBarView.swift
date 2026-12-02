@@ -51,6 +51,7 @@ private final class TerminalTabBarModel {
     var chromeEpoch: Int = 0
     var draggingTabID: TabID?
     var showAgentPicker = false
+    var pickerSelection = NewTabAgentPickerLogic.Selection()
     var pickerRepoRoot: String?
     var pickerCWD: String = ""
     var dragOffsetX: CGFloat = 0
@@ -190,7 +191,7 @@ private struct TerminalTabBarBody: View {
 
     private let edgeInset: CGFloat = 10
     private let buttonSize: CGFloat = 24
-    private let newTabControlsWidth: CGFloat = 57 // 34 (+) + 1 (divider) + 22 (chevron)
+    private let newTabControlsWidth: CGFloat = 38 // 22 (+) + 16 (chevron)
     private let minPillWidth: CGFloat = 72
     private let maxPillWidth: CGFloat = 200
     private let pillSpacing = KouenDesign.Spacing.xs
@@ -239,20 +240,17 @@ private struct TerminalTabBarBody: View {
                     } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 11, weight: .medium))
-                            .frame(width: 34, height: buttonSize)
+                            .frame(width: 22, height: buttonSize)
                     }
                     .buttonStyle(TabBarIconButtonStyle())
                     .help("New tab (Option-click for agent)")
-
-                    Divider()
-                        .frame(height: 14)
 
                     Button {
                         openAgentPicker()
                     } label: {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 9, weight: .semibold))
-                            .frame(width: 22, height: buttonSize)
+                            .frame(width: 16, height: buttonSize)
                     }
                     .buttonStyle(TabBarIconButtonStyle())
                     .help("New tab with agent...")
@@ -264,6 +262,10 @@ private struct TerminalTabBarBody: View {
                         arrowEdge: .bottom
                     ) {
                         NewTabAgentPickerView(
+                            selection: Binding(
+                                get: { model.pickerSelection },
+                                set: { model.pickerSelection = $0 }
+                            ),
                             repoRoot: model.pickerRepoRoot,
                             onLaunch: { selection in
                                 model.showAgentPicker = false
@@ -279,6 +281,9 @@ private struct TerminalTabBarBody: View {
                             },
                             onCancel: {
                                 model.showAgentPicker = false
+                            },
+                            onBrowseComplete: {
+                                model.showAgentPicker = true
                             }
                         )
                     }
@@ -363,6 +368,7 @@ private struct TerminalTabBarBody: View {
     private func openAgentPicker() {
         let coord = SessionCoordinator.shared
         let cwd = coord.activeTabCWD ?? coord.settings.defaultCWD
+        model.pickerSelection = NewTabAgentPickerDefaults.load(agents: NewTabAgentPickerLogic.agentChoices())
         model.pickerCWD = cwd
         model.pickerRepoRoot = nil
         model.showAgentPicker = true

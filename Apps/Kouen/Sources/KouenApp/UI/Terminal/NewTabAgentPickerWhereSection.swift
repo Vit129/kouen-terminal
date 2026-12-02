@@ -9,6 +9,7 @@ struct NewTabAgentPickerWhereSection: View {
     let repoRoot: String?
     let projects: [AutomationFormChoices.Project]
     let branchesLoader: @Sendable (String) async -> (branches: [String], defaultBranch: String?)
+    var onBrowseComplete: () -> Void = {}
 
     @State private var branches: [String] = []
     @State private var branchesRepo: String?
@@ -26,11 +27,11 @@ struct NewTabAgentPickerWhereSection: View {
 
     /// Projects other than the current one, plus a browsed folder not in the list yet.
     private var otherProjects: [AutomationFormChoices.Project] {
-        var list = projects.filter { $0.rootPath != repoRoot }
-        if let path = selection.projectPath, !path.isEmpty, !list.contains(where: { $0.rootPath == path }) {
-            list.append(.init(rootPath: path, displayName: (path as NSString).lastPathComponent, workspaceID: nil))
-        }
-        return list
+        NewTabAgentPickerLogic.otherProjectChoices(
+            projects: projects,
+            repoRoot: repoRoot,
+            selectedPath: selection.projectPath
+        )
     }
 
     var body: some View {
@@ -161,12 +162,30 @@ struct NewTabAgentPickerWhereSection: View {
 
     private func pickProject(_ path: String) {
         if path == Self.browseTag {
-            let panel = NSOpenPanel()
-            panel.canChooseDirectories = true
-            panel.canChooseFiles = false
-            panel.prompt = "Choose"
-            guard panel.runModal() == .OK, let url = panel.url else { return }
-            selection.projectPath = WorktreeManager().repoRoot(for: url.path) ?? url.path
+            // Defer past the Picker's menu-tracking loop and present asynchronously with `begin`
+            // so NSOpenPanel doesn't nest inside menu tracking. The transient popover closes when
+            // NSOpenPanel takes key; `selection` is held in TerminalTabBarModel and `onBrowseComplete`
+            // re-opens the popover with the resolved folder.
+            DispatchQueue.main.async {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.allowsMultipleSelection = false
+                panel.prompt = "Choose"
+                panel.begin { response in
+                    Task { @MainActor in
+                        if response == .OK, let url = panel.url {
+                            let resolved = await Task.detached(priority: .utility) {
+                                ProjectStore.repositoryProjectPath(url.path)
+                            }.value
+                            selection.projectPath = resolved
+                            selection.baseBranch = nil
+                        }
+                        onBrowseComplete()
+                    }
+                }
+            }
+            return
         } else {
             selection.projectPath = path
         }
