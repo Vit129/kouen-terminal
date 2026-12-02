@@ -1,0 +1,25 @@
+Packages/KouenCore/Sources/KouenCore/Agents/AgentHistoryFTSIndex.swift
+  s_4373d4ce81dccd::t_6b642fbef5eddc 66-68,71-76,88-92,102-108,112-114,205-220,297,299-400,439-442,695,706,756,779,796,812,815-816,822,831-832,834,847-848,850,855,872-875,899-901,909,912,920-922,951,953,1165-1167
+Packages/KouenCore/Sources/KouenCore/Agents/AgentHistoryScanner.swift
+  s_4373d4ce81dccd::t_ff2755b3af16ad 887,1365,1654,1961
+Packages/KouenCore/Sources/KouenCore/Agents/AgentHistoryTranscriptSpool.swift
+  s_4373d4ce81dccd::t_8a3bdb3678913d 35,39,42,45,64,66,68-70,157-219
+Tests/KouenCoreTests/AgentHistoryStorageLimitsTests.swift
+  s_4373d4ce81dccd::t_72018faebeaaa5 4-6,93-271,273-301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3b8c4a26369a9d8528443e73a4f6da9c8f95e4b8",
+  "prompts": {},
+  "sessions": {
+    "s_4373d4ce81dccd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cccaa8ad-7508-4bc4-9c60-f88f7c12d224",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
