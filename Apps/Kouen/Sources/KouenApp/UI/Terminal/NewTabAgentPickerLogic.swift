@@ -267,7 +267,11 @@ public enum NewTabAgentPickerLogic {
         }
     }
 
-    public static func validate(_ s: Selection, repoRoot: String?) -> String? {
+    public static func validate(
+        _ s: Selection,
+        repoRoot: String?,
+        otherProjectIsGitRepo: Bool = true
+    ) -> String? {
         let trimmedPrompt = s.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let kind = s.agent?.kind else {
             if !trimmedPrompt.isEmpty {
@@ -298,6 +302,9 @@ public enum NewTabAgentPickerLogic {
         }
 
         if s.useWorktree {
+            if s.projectPath != nil, !otherProjectIsGitRepo {
+                return "Selected folder is not a git repository"
+            }
             guard target(s, cwd: "", repoRoot: repoRoot).repoRoot != nil else {
                 return "This folder is not inside a git repository"
             }

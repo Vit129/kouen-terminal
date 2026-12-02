@@ -363,4 +363,19 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
             )
         )
     }
+
+    func testValidationRejectsWorktreeForNonGitOtherProject() {
+        let s = NewTabAgentPickerLogic.Selection(
+            agent: choice(for: .claudeCode),
+            useWorktree: true,
+            projectPath: "/tmp/plain-folder"
+        )
+        XCTAssertEqual(
+            NewTabAgentPickerLogic.validate(s, repoRoot: "/tmp/current-repo", otherProjectIsGitRepo: false),
+            "Selected folder is not a git repository"
+        )
+        XCTAssertNil(
+            NewTabAgentPickerLogic.validate(s, repoRoot: "/tmp/current-repo", otherProjectIsGitRepo: true)
+        )
+    }
 }

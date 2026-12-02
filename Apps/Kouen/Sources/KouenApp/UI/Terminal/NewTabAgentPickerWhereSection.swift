@@ -9,6 +9,7 @@ struct NewTabAgentPickerWhereSection: View {
     let repoRoot: String?
     let projects: [AutomationFormChoices.Project]
     let branchesLoader: @Sendable (String) async -> (branches: [String], defaultBranch: String?)
+    var otherProjectIsGitRepo: Bool = true
     var onBrowseComplete: () -> Void = {}
 
     @State private var branches: [String] = []
@@ -109,12 +110,18 @@ struct NewTabAgentPickerWhereSection: View {
                     .accessibilityIdentifier("newTabPicker.project")
 
                     Toggle("New worktree in that project", isOn: $selection.useWorktree)
-                        .disabled(activeRepo == nil)
+                        .disabled(activeRepo == nil || !otherProjectIsGitRepo)
                         .accessibilityIdentifier("newTabPicker.projectWorktree")
+
+                    if let path = selection.projectPath, !path.isEmpty, !otherProjectIsGitRepo {
+                        Text("Worktree requires a git repository")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
-            if selection.useWorktree, let repo = activeRepo {
+            if selection.useWorktree, let repo = activeRepo, selection.projectPath == nil || otherProjectIsGitRepo {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text("Base branch").font(.caption).foregroundStyle(.secondary)

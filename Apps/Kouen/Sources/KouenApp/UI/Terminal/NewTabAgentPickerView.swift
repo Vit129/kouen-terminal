@@ -65,6 +65,7 @@ struct NewTabAgentPickerView: View {
     let onBrowseComplete: () -> Void
 
     @State private var projects: [AutomationFormChoices.Project] = []
+    @State private var otherProjectIsGitRepo = true
     @State private var agyCatalog: AgyModelCatalog.Catalog?
     @State private var claudeModels: [String]?
 
@@ -97,7 +98,13 @@ struct NewTabAgentPickerView: View {
     private var selectedKind: AgentKind? { selection.agent?.kind }
     private var supportsModel: Bool { selectedKind.map(AgentLaunchCommands.supportsModel(kind:)) ?? false }
     private var supportsEffort: Bool { selectedKind.map(AgentLaunchCommands.supportsEffort(kind:)) ?? false }
-    private var validationError: String? { NewTabAgentPickerLogic.validate(selection, repoRoot: repoRoot) }
+    private var validationError: String? {
+        NewTabAgentPickerLogic.validate(
+            selection,
+            repoRoot: repoRoot,
+            otherProjectIsGitRepo: otherProjectIsGitRepo
+        )
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -189,6 +196,7 @@ struct NewTabAgentPickerView: View {
                 repoRoot: repoRoot,
                 projects: projects,
                 branchesLoader: branchesLoader,
+                otherProjectIsGitRepo: otherProjectIsGitRepo,
                 onBrowseComplete: onBrowseComplete
             )
 
@@ -224,6 +232,21 @@ struct NewTabAgentPickerView: View {
         }
         .task {
             claudeModels = await Task.detached(priority: .utility) { ClaudeModelCatalog.current() }.value
+        }
+        .task(id: selection.projectPath) {
+            guard let path = selection.projectPath, !path.isEmpty else {
+                otherProjectIsGitRepo = true
+                return
+            }
+            let isRepo = await Task.detached(priority: .userInitiated) {
+                WorktreeManager().repoRoot(for: path) != nil
+            }.value
+            guard !Task.isCancelled else { return }
+            otherProjectIsGitRepo = isRepo
+            if !isRepo, selection.useWorktree {
+                selection.useWorktree = false
+                selection.baseBranch = nil
+            }
         }
         .task {
             let snapshot = SessionCoordinator.shared.snapshot
