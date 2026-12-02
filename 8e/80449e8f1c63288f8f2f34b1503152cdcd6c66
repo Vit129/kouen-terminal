@@ -1,0 +1,25 @@
+Apps/Kouen/Sources/KouenApp/UI/Automations/AutomationsFleetModel.swift
+  s_d425d461e141a2::t_ef027cbbafa587 78,204-210
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/AutomationFormAccessory.swift
+  s_d425d461e141a2::t_88d8c494aff1c6 44-46,170-172,180-181,271-282,481-495,536
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/AutomationFormChoices.swift
+  s_d425d461e141a2::t_bfe9f4be649f5c 158-173
+Tests/KouenAppTests/AutomationFormChoicesTests.swift
+  s_d425d461e141a2::t_7ac45c66896cc8 85-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8e80449e8f1c63288f8f2f34b1503152cdcd6c66",
+  "prompts": {},
+  "sessions": {
+    "s_d425d461e141a2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ab22d7a58e9b7f9ed",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
