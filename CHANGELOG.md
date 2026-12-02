@@ -27,7 +27,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Disable worktree option for non-git Other project folders ([`9eb78aa`](https://github.com/Vit129/kouen-terminal/commit/9eb78aabc2a15b73a6a4b09f4bd18d246394c872))
 - Filter out vendor updaters and KeepAlive daemons from LaunchAgents ([`ce79630`](https://github.com/Vit129/kouen-terminal/commit/ce7963039b8f2d226c4ed7eea7ec2d77b3111df4))
 
-
 ## [4.25.1] - 2026-12-01
 
 ### Added

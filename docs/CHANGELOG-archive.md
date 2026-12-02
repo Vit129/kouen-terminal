@@ -2,6 +2,94 @@
 
 Older releases. See [CHANGELOG.md](../CHANGELOG.md) for recent versions.
 
+## [4.24.8] - 2026-12-01
+
+### Fixed
+- Plain click opens links even when the program tracks the mouse ([`c4b38c1`](https://github.com/Vit129/kouen-terminal/commit/c4b38c1642251af50d55bb35bee9900007febad9))
+
+## [4.24.7] - 2026-12-01
+
+### Added
+- Dotted link underline, plain-click open, #N PR links ([`9dd5f1f`](https://github.com/Vit129/kouen-terminal/commit/9dd5f1fded38a53eb954d36dd19e658625f07b6e))
+
+## [4.24.6] - 2026-12-01
+
+### Fixed
+- Stop CellGrid slide overrunning storage, crashing snapshot() ([`d06b38e`](https://github.com/Vit129/kouen-terminal/commit/d06b38e085705221ab185171a945057433879cc2))
+- CellGrid slide overrun crash in terminal snapshot (release v4.24.6) ([`1fa6d18`](https://github.com/Vit129/kouen-terminal/commit/1fa6d182a37b9d0026283161b5459c3b0316eb3f))
+
+## [4.24.5] - 2026-11-30
+
+### Changed
+- Speed up VT parser and screen hot paths ([`1d1dd25`](https://github.com/Vit129/kouen-terminal/commit/1d1dd2556ee4c005400aa4261f28782f0e869e97))
+- Second pass on print/scroll/decode hot paths ([`9f65867`](https://github.com/Vit129/kouen-terminal/commit/9f65867e335e9e8dc2ec0ed11614b40860d5b6fa))
+- Speed up VT parser, scroll and UTF-8 print hot paths (5-11x throughput) (release v4.24.5) ([`6f219dc`](https://github.com/Vit129/kouen-terminal/commit/6f219dc89370d40bc57a3f08a5e2afa112530452))
+
+## [4.24.4] - 2026-11-30
+
+### Documentation
+- Allow headless packages in the CLI thin-client rule ([`2d8d199`](https://github.com/Vit129/kouen-terminal/commit/2d8d19921da85e344810671dd9830811cadd66dc))
+- Move older changelog entries to archive ([#165](https://github.com/Vit129/kouen-terminal/pull/165)) ([`3323bda`](https://github.com/Vit129/kouen-terminal/commit/3323bda87b7150cb841c69969cf1cb3314ab6a6f))
+
+### Fixed
+- Regenerate release notes for v4.24.2 ([`3a2141d`](https://github.com/Vit129/kouen-terminal/commit/3a2141df41303ff75ff3b91a55836f655d9211df))
+- Restore Kouen subprocess and daemon checks ([`380acd7`](https://github.com/Vit129/kouen-terminal/commit/380acd7f81bf11b5f5eb10f17d1173daa07bfe72))
+- Guard FileManager.trashItem to Darwin ([`df75a23`](https://github.com/Vit129/kouen-terminal/commit/df75a23059d0dab9ae14cdeb68d29bcf475a23bc))
+
+## [4.24.2] - 2026-11-22
+
+### Changed
+- Remove embedded AI-SDLC from Kouen ([`545c371`](https://github.com/Vit129/kouen-terminal/commit/545c37159e2cc30d5e68df3dbf443a62c7012745))
+- Move recent project persistence to core ([`368c6d5`](https://github.com/Vit129/kouen-terminal/commit/368c6d5534ac8faa26d2dc6244b9dfd5fdf79338))
+- Reuse recent project persistence in UI ([`48f9509`](https://github.com/Vit129/kouen-terminal/commit/48f9509e355b014e02819f51cb68cb5ced03aabd))
+- Move agent catalog persistence to core ([`16638dd`](https://github.com/Vit129/kouen-terminal/commit/16638ddcd3589c7074d807a21be2792d3231de59))
+- Move issue tracker preferences to core ([`d1f17d0`](https://github.com/Vit129/kouen-terminal/commit/d1f17d02442998f4eec2e899710adf6e863ef010))
+- Move git temporary file persistence to core ([`c3d2512`](https://github.com/Vit129/kouen-terminal/commit/c3d25129ab21e4d30214d66faea71e8e423c327d))
+- Move workspace file copying into core ([`22cc0b0`](https://github.com/Vit129/kouen-terminal/commit/22cc0b04dcbae417038a8905269caf051431e5c7))
+- Move file tree persistence into core ([`6f1e859`](https://github.com/Vit129/kouen-terminal/commit/6f1e85939e0fe2ed2b2f680d426ba9876bd162d6))
+- Read issue tracker preferences from core ([`1c92072`](https://github.com/Vit129/kouen-terminal/commit/1c9207242f307ffc29c3fb9fee6f8d4712fe4fa2))
+- Move floating pane preferences into core ([`5801f3c`](https://github.com/Vit129/kouen-terminal/commit/5801f3cf54ec1f1486640b4fb2f2ce14b0b45141))
+- Move model persistence into core ([`c9df338`](https://github.com/Vit129/kouen-terminal/commit/c9df338425eb47f3a439850845b09046100dbba5))
+- Move diff temporary writes into core ([`a2a55fa`](https://github.com/Vit129/kouen-terminal/commit/a2a55fab3641100d6c6d40b10a670c77a68bb6b6))
+- Move project tree persistence into core ([`3c7d5f5`](https://github.com/Vit129/kouen-terminal/commit/3c7d5f5a9abb8767fa42fe9fa4be2fafbbca7f88))
+- Move file editor persistence into core ([`f11f879`](https://github.com/Vit129/kouen-terminal/commit/f11f8791956008e64e53145489175b05c0c72d2e))
+- Move browser pane persistence into core ([`12d1896`](https://github.com/Vit129/kouen-terminal/commit/12d18961eb9e00bce7159ca7f8032c785e0e4e00))
+- Move file preview state persistence to core ([`e6d7a96`](https://github.com/Vit129/kouen-terminal/commit/e6d7a96658339da4a40c0904d4ed92ffac78c3ae))
+- Move handoff note persistence to core ([`148262f`](https://github.com/Vit129/kouen-terminal/commit/148262f9ee81e6d7edadbcd81bde3b130ff9deb3))
+- Move sidebar pin persistence to core ([`fb8b426`](https://github.com/Vit129/kouen-terminal/commit/fb8b426cb90c2d4824c2c91b8c522d18736a9a89))
+- Move palette persistence into core ([`f6c0076`](https://github.com/Vit129/kouen-terminal/commit/f6c0076ed43879acab9dda2911e6cca6370856f9))
+- Load syntax keywords through core ([`1c93ea6`](https://github.com/Vit129/kouen-terminal/commit/1c93ea6acd64484bcbc8ba5750ce711ec9d6d426))
+- Move command history persistence into core ([`150fc91`](https://github.com/Vit129/kouen-terminal/commit/150fc91bafce4f7c90ccb25fcc1df0a2aabe6f4b))
+- Move markdown image reads into core ([`96b85c3`](https://github.com/Vit129/kouen-terminal/commit/96b85c3f07656880376525fdc4b5dbc9aaee8fa6))
+- Route file viewer persistence through core ([`70ffccb`](https://github.com/Vit129/kouen-terminal/commit/70ffccb3440f927ae0f38e8c51af8c338b42abd0))
+- Move launch agent file reads into core ([`7f60c86`](https://github.com/Vit129/kouen-terminal/commit/7f60c86e4cf46cf00477e765834ed33d18233358))
+- Finish daemon core imports and UI colour tokens from audit ([`0b448aa`](https://github.com/Vit129/kouen-terminal/commit/0b448aa33023b49a494b481d04ef7c32d5339198))
+
+### Documentation
+- Align architecture docs with current layers ([`f85b320`](https://github.com/Vit129/kouen-terminal/commit/f85b3209080ad0d55a1b0a48b20926d291e0cbb3))
+
+### Fixed
+- Discover the shared memory vault in file search ([`89ca0f4`](https://github.com/Vit129/kouen-terminal/commit/89ca0f46ff1cde7ba2a3417e22161d02f4133619))
+
+## [4.24.0] - 2026-11-19
+
+### Added
+- Consolidate sidebar projects and add clone and create actions ([`7c6582a`](https://github.com/Vit129/kouen-terminal/commit/7c6582ad865d773db55d91d16963425a4f2df346))
+- Consolidate session history in the sidebar ([`c92eea4`](https://github.com/Vit129/kouen-terminal/commit/c92eea424d64ab968b27931d8a8273883b8b0c57))
+- Add Review Changes and PR feedback with IPC 15 ([`86894bc`](https://github.com/Vit129/kouen-terminal/commit/86894bc5607404e497b52e380f4725dfc00194ac))
+
+### Documentation
+- Archive older changelog entries ([`5b2bd1f`](https://github.com/Vit129/kouen-terminal/commit/5b2bd1f9907eb4ab162a8913dd50499bc3bd80fd))
+- Point agent memory path to unified-memory-vault ([#154](https://github.com/Vit129/kouen-terminal/pull/154)) ([`e675adc`](https://github.com/Vit129/kouen-terminal/commit/e675adc4b4757ff1b5b61a4fe3ecf1593691668a))
+- Update project behavior and shortcut references ([`5543a3f`](https://github.com/Vit129/kouen-terminal/commit/5543a3f3c6b9548065087070e05615ffdb291217))
+
+### Fixed
+- Bound history storage and close subprocess pipes ([`50bfba3`](https://github.com/Vit129/kouen-terminal/commit/50bfba325b4f52c21d95a2d2040038aef187f666))
+- Stabilize browser pane navigation and lifecycle ([`c509d36`](https://github.com/Vit129/kouen-terminal/commit/c509d366be568a08f8bac3c147168224624205fb))
+- Clear synchronized terminal output after SIGINT ([`5c7c1ae`](https://github.com/Vit129/kouen-terminal/commit/5c7c1aef7c1e6f5354b4392b4c6e1d155ccff0bc))
+- Run ProcessRunner pipe readers on dedicated threads ([`eb25258`](https://github.com/Vit129/kouen-terminal/commit/eb25258fdc2b820c6b66a03c7fa05ea0c6efc1af))
+- Reap PTY children on dedicated threads instead of the GCD pool ([`1c69f3c`](https://github.com/Vit129/kouen-terminal/commit/1c69f3cd0489e852d732b6c45fdbf25b562c10fa))
+
 ## [4.23.2] - 2026-11-18
 
 ### Added
