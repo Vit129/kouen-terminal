@@ -1,0 +1,23 @@
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerLogic.swift
+  s_616326aefd095d::t_1e2d0a10da8c03 37-39,46-63
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerWhereSection.swift
+  s_616326aefd095d::t_7602c05a59fcc7 20-21,40-67,69-74,146-158
+Tests/KouenAppTests/NewTabAgentPickerLogicTests.swift
+  s_616326aefd095d::t_87a89beb7c11d2 237-272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "966d4da6ec6ec996c0e6324bebfb39dc8c99f7d4",
+  "prompts": {},
+  "sessions": {
+    "s_616326aefd095d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ed56a6a-71c5-4758-ab2d-c00a618edcd8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
