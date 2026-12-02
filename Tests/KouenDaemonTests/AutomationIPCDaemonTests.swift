@@ -391,4 +391,39 @@ final class AutomationIPCDaemonTests: XCTestCase {
             return XCTFail("Expected .error updating reuse job to worktree")
         }
     }
+
+    func testReuseClaudeFirePinsSessionIDAndFallsBackWhenTranscriptMissing() throws {
+        let registry = SurfaceRegistry()
+        guard case let .automationInfo(job?) = registry.handle(.automationCreate(
+            repoPath: root.path, workspaceID: nil, agent: "claude", prompt: "reuse run", intervalMinutes: 0,
+            schedule: .manual, options: AutomationOptions(sessionMode: "reuse")
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+
+        // First run: no previous session => fresh fallback, pins a valid lowercase UUID
+        guard case .ok = registry.handle(.automationRunNow(id: job.id)) else {
+            return XCTFail("Expected .ok on first run")
+        }
+        guard case let .automationInfo(afterFirst?) = registry.handle(.automationGet(id: job.id)) else {
+            return XCTFail("Expected .automationInfo after first run")
+        }
+        XCTAssertEqual(afterFirst.lastRunStatus, "ok (fresh: no previous session)")
+        let firstID = try XCTUnwrap(afterFirst.lastSessionID)
+        XCTAssertEqual(firstID, firstID.lowercased())
+        XCTAssertNotNil(UUID(uuidString: firstID))
+
+        // Second run: transcript file does not exist on disk => fresh fallback ("previous session not found"), new pin
+        guard case .ok = registry.handle(.automationRunNow(id: job.id)) else {
+            return XCTFail("Expected .ok on second run")
+        }
+        guard case let .automationInfo(afterSecond?) = registry.handle(.automationGet(id: job.id)) else {
+            return XCTFail("Expected .automationInfo after second run")
+        }
+        XCTAssertEqual(afterSecond.lastRunStatus, "ok (fresh: previous session not found)")
+        let secondID = try XCTUnwrap(afterSecond.lastSessionID)
+        XCTAssertEqual(secondID, secondID.lowercased())
+        XCTAssertNotNil(UUID(uuidString: secondID))
+        XCTAssertNotEqual(secondID, firstID)
+    }
 }

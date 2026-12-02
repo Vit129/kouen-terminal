@@ -2933,16 +2933,25 @@ public final class SurfaceRegistry: @unchecked Sendable {
             return false
         }
         let surfaceID = (leaf.activeSurfaceID ?? leaf.surfaceID).uuidString
+        let settings = KouenSettings.load()
         let resolvedAgent: String
         if automation.agent.lowercased() == "auto" {
             resolvedAgent = AgentRoutingResolver.resolve(
                 cwd: automation.repoPath, rules: routingRuleStore.list(),
-                defaultAgent: KouenSettings.load().defaultAgentKind
+                defaultAgent: settings.defaultAgentKind
             ).rawValue
         } else {
             resolvedAgent = automation.agent
         }
-        sessions[surfaceID]?.write(Self.automationLaunchCommand(for: resolvedAgent, automation: automation))
+        let resolvedKind = AgentLaunchCommands.kind(from: resolvedAgent) ?? settings.defaultAgentKind
+        // shortcut: resume can still fail at runtime (expired/pruned session) and the daemon cannot see the CLI error, upgrade when the pane output gets a readiness probe
+        let plan = AutomationSessionPlan.decide(
+            mode: automation.effectiveSessionMode,
+            kind: resolvedKind,
+            lastSessionID: automation.lastSessionID,
+            transcriptExists: { AutomationSessionPlan.claudeTranscriptExists(sessionID: $0) }
+        )
+        sessions[surfaceID]?.write(Self.automationLaunchCommand(for: resolvedAgent, automation: automation, plan: plan, settings: settings))
 
         // ponytail: fixed 3s delay before typing the prompt — heuristic for CLI
         // cold-start, not a readiness check. Ceiling: a slow/cold CLI start could still
@@ -2955,12 +2964,48 @@ public final class SurfaceRegistry: @unchecked Sendable {
             guard let self else { return }
             _ = self.handle(.send(surfaceID: surfaceID, text: prompt + "\n", origin: .automation))
         }
-        automationStore.recordRun(id: automationID, status: "ok")
+        let status: String
+        let newSessionID: String?
+        switch plan {
+        case let .fresh(pinnedID):
+            status = "ok"
+            newSessionID = pinnedID
+        case .resume:
+            status = "ok"
+            newSessionID = nil
+        case let .freshFallback(reason, pinnedID):
+            status = "ok (fresh: \(reason))"
+            newSessionID = pinnedID
+        }
+        automationStore.recordRun(id: automationID, status: status)
+        if let newSessionID {
+            automationStore.recordSessionID(id: automationID, sessionID: newSessionID)
+        }
         return true
     }
 
-    private static func automationLaunchCommand(for agent: String, automation: KouenAutomation) -> String {
-        KouenSettings.load().resolvedLaunchCommand(for: agent, model: automation.model, effort: automation.effort)
+    private static func automationLaunchCommand(
+        for agent: String,
+        automation: KouenAutomation,
+        plan: AutomationSessionPlan,
+        settings: KouenSettings = KouenSettings.load()
+    ) -> String {
+        switch plan {
+        case let .fresh(pinnedID), let .freshFallback(_, pinnedID):
+            return settings.resolvedLaunchCommand(
+                for: agent,
+                model: automation.model,
+                effort: automation.effort,
+                pinnedSessionID: pinnedID
+            )
+        case let .resume(id):
+            return settings.resolvedLaunchCommand(
+                for: agent,
+                model: automation.model,
+                effort: automation.effort,
+                resumeSessionID: id
+            )
+        }
     }
 
     private static func automationSummary(_ automation: KouenAutomation) -> AutomationSummary {
