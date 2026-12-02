@@ -61,6 +61,84 @@ public enum NewTabAgentPickerLogic {
         selection.baseBranch = nil
     }
 
+    /// Projects shown in the sidebar Session panel (category-grouped entries first, then
+    /// uncategorized entries, then any live session repos not yet in the store).
+    static func sessionPanelProjects(
+        entries: [ProjectEntry],
+        categories: [ProjectCategory],
+        pendingReconciliationPaths: Set<String> = [],
+        snapshot: SessionSnapshot,
+        repoRoot: (String) -> String?,
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> [AutomationFormChoices.Project] {
+        let available = entries.filter {
+            fileExists($0.path) && !pendingReconciliationPaths.contains($0.path)
+        }
+        var orderedEntries: [ProjectEntry] = []
+        let categoryIDs = Set(categories.map(\.id))
+        for category in categories {
+            orderedEntries.append(contentsOf: available
+                .filter { $0.categoryID == category.id }
+                .sorted { $0.path.lowercased() < $1.path.lowercased() })
+        }
+        orderedEntries.append(contentsOf: available
+            .filter { $0.categoryID == nil || !categoryIDs.contains($0.categoryID ?? "") }
+            .sorted { $0.path.lowercased() < $1.path.lowercased() })
+
+        var items: [AutomationFormChoices.Project] = []
+        var seenIdentities: Set<String> = []
+        for entry in orderedEntries {
+            let identity = ProjectStore.directoryIdentity(entry.path)
+            guard seenIdentities.insert(identity).inserted else { continue }
+            items.append(AutomationFormChoices.Project(
+                rootPath: entry.path,
+                displayName: ProjectGroupResolver.projectGroupDisplayName(forRootPath: entry.path),
+                workspaceID: nil
+            ))
+        }
+
+        for ws in snapshot.workspaces {
+            for session in ws.sessions {
+                for tab in session.tabs {
+                    let candidate = tab.parentRepoPath ?? tab.cwd
+                    guard let root = repoRoot(candidate) else { continue }
+                    let identity = ProjectStore.directoryIdentity(root)
+                    guard seenIdentities.insert(identity).inserted else { continue }
+                    items.append(AutomationFormChoices.Project(
+                        rootPath: root,
+                        displayName: ProjectGroupResolver.projectGroupDisplayName(forRootPath: root),
+                        workspaceID: ws.id
+                    ))
+                }
+            }
+        }
+        return items
+    }
+
+    /// Projects other than the current one, plus a browsed folder not in the list yet.
+    public static func otherProjectChoices(
+        projects: [AutomationFormChoices.Project],
+        repoRoot: String?,
+        selectedPath: String?
+    ) -> [AutomationFormChoices.Project] {
+        let currentIdentity = repoRoot.map(ProjectStore.directoryIdentity)
+        var list = projects.filter {
+            guard let currentIdentity else { return true }
+            return ProjectStore.directoryIdentity($0.rootPath) != currentIdentity
+        }
+        if let path = selectedPath, !path.isEmpty {
+            let pathIdentity = ProjectStore.directoryIdentity(path)
+            if !list.contains(where: { ProjectStore.directoryIdentity($0.rootPath) == pathIdentity }) {
+                list.append(AutomationFormChoices.Project(
+                    rootPath: path,
+                    displayName: ProjectGroupResolver.projectGroupDisplayName(forRootPath: path),
+                    workspaceID: nil
+                ))
+            }
+        }
+        return list
+    }
+
     /// Folder and repo the launch uses: the picked project, or the current tab's.
     public static func target(_ s: Selection, cwd: String, repoRoot: String?) -> (cwd: String, repoRoot: String?) {
         guard let project = s.projectPath else { return (cwd, repoRoot) }

@@ -270,4 +270,49 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
         XCTAssertFalse(s.useWorktree)
         XCTAssertNil(s.baseBranch)
     }
+
+    func testSessionPanelProjectsMatchSidebarOrderAndIncludeNonGitEntries() {
+        let catWork = ProjectCategory(id: "cat-work", name: "Work")
+        let catPersonal = ProjectCategory(id: "cat-personal", name: "Personal")
+        let entries = [
+            ProjectEntry(path: "/repos/zeta", categoryID: nil),
+            ProjectEntry(path: "/repos/beta", categoryID: "cat-work"),
+            ProjectEntry(path: "/repos/alpha", categoryID: "cat-work"),
+            ProjectEntry(path: "/repos/plain-folder", categoryID: "cat-personal"),
+            ProjectEntry(path: "/repos/missing", categoryID: "cat-personal"),
+            ProjectEntry(path: "/repos/pending-move", categoryID: "cat-personal"),
+            ProjectEntry(path: "/repos/alpha", categoryID: nil) // duplicate path
+        ]
+
+        let ws = Workspace(
+            id: UUID(),
+            name: "Main",
+            sessions: [
+                SessionGroup(tabs: [
+                    Tab(cwd: "/repos/alpha/sub", parentRepoPath: "/repos/alpha"),
+                    Tab(cwd: "/repos/active-only/sub", parentRepoPath: nil)
+                ])
+            ]
+        )
+        let snap = SessionSnapshot(workspaces: [ws])
+
+        let items = NewTabAgentPickerLogic.sessionPanelProjects(
+            entries: entries,
+            categories: [catWork, catPersonal],
+            pendingReconciliationPaths: ["/repos/pending-move"],
+            snapshot: snap,
+            repoRoot: { path in
+                if path.hasPrefix("/repos/alpha") { return "/repos/alpha" }
+                if path.hasPrefix("/repos/active-only") { return "/repos/active-only" }
+                return nil
+            },
+            fileExists: { $0 != "/repos/missing" }
+        )
+
+        XCTAssertEqual(
+            items.map(\.rootPath),
+            ["/repos/alpha", "/repos/beta", "/repos/plain-folder", "/repos/zeta", "/repos/active-only"]
+        )
+        XCTAssertEqual(items.last?.workspaceID, ws.id)
+    }
 }
