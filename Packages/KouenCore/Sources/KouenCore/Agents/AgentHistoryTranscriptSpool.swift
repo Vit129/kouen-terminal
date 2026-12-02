@@ -32,14 +32,17 @@ public final class AgentHistoryTranscriptSpool: @unchecked Sendable {
     private static let directoryName = "kouen-history-spools"
     private static let filePrefix = "kouen-history-"
     private static let fileSuffix = ".spool"
+    public static let defaultMaxDirectoryBytes = 256 * 1024 * 1024
     private static let sharedBudget = Budget(perSpool: 32 * 1024 * 1024, total: 256 * 1024 * 1024)
     private static let startupSweep: Void = {
         let temp = FileManager.default.temporaryDirectory
+        let directory = temp.appendingPathComponent(directoryName)
         sweepStale(
             in: temp,
-            directory: temp.appendingPathComponent(directoryName),
+            directory: directory,
             olderThan: Date().addingTimeInterval(-24 * 60 * 60)
         )
+        enforceDirectoryBudget(in: temp, directory: directory, maxBytes: defaultMaxDirectoryBytes)
     }()
 
     static func sweepAtStartup() {
@@ -58,9 +61,13 @@ public final class AgentHistoryTranscriptSpool: @unchecked Sendable {
         try self.init(budget: Self.sharedBudget)
     }
 
-    init(budget: Budget, directory: URL? = nil) throws {
+    init(budget: Budget, directory: URL? = nil, maxDirectoryBytes: Int? = defaultMaxDirectoryBytes) throws {
         Self.sweepAtStartup()
+        let tempRoot = directory?.deletingLastPathComponent() ?? FileManager.default.temporaryDirectory
         let root = try directory ?? Self.prepareDirectory(in: FileManager.default.temporaryDirectory)
+        if let maxDirectoryBytes {
+            Self.enforceDirectoryBudget(in: tempRoot, directory: root, maxBytes: maxDirectoryBytes)
+        }
         let dirFD = Self.openPrivateDirectory(root)
         guard dirFD >= 0 else { throw CocoaError(.fileWriteUnknown) }
         let filename = Self.filePrefix + UUID().uuidString + Self.fileSuffix
@@ -144,6 +151,69 @@ public final class AgentHistoryTranscriptSpool: @unchecked Sendable {
                   fstatat(dirFD, name, &current, AT_SYMLINK_NOFOLLOW) == 0,
                   current.st_dev == info.st_dev, current.st_ino == info.st_ino else { continue }
             unlinkat(dirFD, name, 0)
+        }
+    }
+
+    /// Evicts oldest unlocked `.spool` files inside `directory` until total directory size
+    /// is at or below `maxBytes`. Live spools locked by this or another process are never evicted.
+    static func enforceDirectoryBudget(in temp: URL, directory: URL, maxBytes: Int) {
+        guard maxBytes >= 0,
+              let root = validatedDirectory(in: temp, directory: directory) else { return }
+        let dirFD = openPrivateDirectory(root)
+        guard dirFD >= 0 else { return }
+        defer { close(dirFD) }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return }
+
+        struct SpoolEntry {
+            let name: String
+            let size: Int
+            let mtime: Double
+            let dev: dev_t
+            let ino: ino_t
+        }
+
+        var entries: [SpoolEntry] = []
+        var totalBytes = 0
+        for name in names {
+            guard name.hasPrefix(filePrefix), name.hasSuffix(fileSuffix),
+                  UUID(uuidString: String(name.dropFirst(filePrefix.count).dropLast(fileSuffix.count))) != nil else { continue }
+            let candidate = root.appendingPathComponent(name).resolvingSymlinksInPath().standardizedFileURL
+            guard candidate.path.hasPrefix(root.path + "/") else { continue }
+
+            var info = stat()
+            guard fstatat(dirFD, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                  info.st_mode & S_IFMT == S_IFREG else { continue }
+            let size = Int(clamping: max(0, info.st_size))
+            totalBytes += size
+            #if canImport(Darwin)
+            let modified = info.st_mtimespec
+            #else
+            let modified = info.st_mtim
+            #endif
+            let timestamp = Double(modified.tv_sec) + Double(modified.tv_nsec) / 1_000_000_000
+            entries.append(SpoolEntry(name: name, size: size, mtime: timestamp, dev: info.st_dev, ino: info.st_ino))
+        }
+
+        guard totalBytes > maxBytes else { return }
+        entries.sort {
+            if $0.mtime != $1.mtime { return $0.mtime < $1.mtime }
+            return $0.name < $1.name
+        }
+
+        for entry in entries {
+            guard totalBytes > maxBytes else { break }
+            let fd = openat(dirFD, entry.name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            guard fd >= 0 else { continue }
+            defer { close(fd) }
+            var info = stat()
+            guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                  flock(fd, LOCK_EX | LOCK_NB) == 0 else { continue }
+            var current = stat()
+            guard fstatat(dirFD, entry.name, &current, AT_SYMLINK_NOFOLLOW) == 0,
+                  current.st_dev == entry.dev, current.st_ino == entry.ino else { continue }
+            if unlinkat(dirFD, entry.name, 0) == 0 {
+                totalBytes -= entry.size
+            }
         }
     }
 

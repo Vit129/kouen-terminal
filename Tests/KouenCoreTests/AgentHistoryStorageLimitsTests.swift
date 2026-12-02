@@ -1,6 +1,9 @@
 import Foundation
 import XCTest
 @testable import KouenCore
+#if canImport(SQLite3)
+import SQLite3
+#endif
 
 final class AgentHistoryStorageLimitsTests: XCTestCase {
     func test_TS_8900_BE_UT_SpoolRefusesOverBudgetAndReleasesCapacity() throws {
@@ -87,5 +90,213 @@ final class AgentHistoryStorageLimitsTests: XCTestCase {
         XCTAssertTrue(bounded.needsReindex(sessionID: "oldest", mtime: Date(timeIntervalSince1970: 10), fileSize: 70_000))
         XCTAssertLessThanOrEqual(try Data(contentsOf: databaseURL).count, limit)
     }
+
+    func test_TS_8903_BE_IT_AutoVacuumIncrementalSwitchesExistingDBAndReclaimsFreePages() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("legacy.sqlite").path
+
+        // Seed a legacy DB with auto_vacuum = NONE and free pages from deleted rows.
+        var rawDB: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path, &rawDB), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(rawDB, "PRAGMA auto_vacuum = NONE; CREATE TABLE pad(x TEXT);", nil, nil, nil), SQLITE_OK)
+        let bigPad = String(repeating: "z", count: 200_000)
+        XCTAssertEqual(sqlite3_exec(rawDB, "INSERT INTO pad VALUES ('\(bigPad)'); DELETE FROM pad;", nil, nil, nil), SQLITE_OK)
+        sqlite3_close(rawDB)
+
+        func pragmaInt(_ sql: String) -> Int32 {
+            var db: OpaquePointer?
+            XCTAssertEqual(sqlite3_open(path, &db), SQLITE_OK)
+            defer { sqlite3_close(db) }
+            var stmt: OpaquePointer?
+            XCTAssertEqual(sqlite3_prepare_v2(db, sql, -1, &stmt, nil), SQLITE_OK)
+            defer { sqlite3_finalize(stmt) }
+            XCTAssertEqual(sqlite3_step(stmt), SQLITE_ROW)
+            return sqlite3_column_int(stmt, 0)
+        }
+
+        XCTAssertEqual(pragmaInt("PRAGMA auto_vacuum;"), 0)
+        XCTAssertGreaterThan(pragmaInt("PRAGMA freelist_count;"), 0)
+
+        // Opening with AgentHistoryFTSIndex switches to INCREMENTAL (2) via one-time VACUUM.
+        let index = AgentHistoryFTSIndex(dbPath: path)
+        XCTAssertEqual(pragmaInt("PRAGMA auto_vacuum;"), 2)
+        XCTAssertEqual(pragmaInt("PRAGMA freelist_count;"), 0)
+
+        let payload = String(repeating: "vacuumneedle ", count: 15_000)
+        index.indexSession(
+            sessionID: "s1", title: "s1", firstPrompt: "hi", fullTranscript: payload,
+            gitBranch: nil, repoName: "repo", agentName: "Claude Code",
+            filesEdited: "", toolsCalled: "", transcriptPath: "/fixture/s1",
+            mtime: Date(), fileSize: payload.utf8.count
+        )
+        let pageCountBeforeDelete = pragmaInt("PRAGMA page_count;")
+        index.deleteSession(sessionID: "s1")
+        index.incrementalVacuum()
+        let pageCountAfterVacuum = pragmaInt("PRAGMA page_count;")
+        XCTAssertEqual(pragmaInt("PRAGMA freelist_count;"), 0)
+        XCTAssertLessThan(pageCountAfterVacuum, pageCountBeforeDelete)
+    }
+
+    func test_TS_8904_BE_IT_OlderSessionsIndexOnlyFirstPromptAndLatestTurns() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("capped.sqlite").path
+        let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
+
+        let index = AgentHistoryFTSIndex(
+            dbPath: path,
+            maximumIndexBytes: 64 * 1024 * 1024,
+            fullTranscriptMaxAge: 14 * 86_400,
+            retentionMaxAge: 90 * 86_400,
+            now: { fixedNow }
+        )
+
+        let recentDate = fixedNow.addingTimeInterval(-3 * 86_400)
+        let olderDate = fixedNow.addingTimeInterval(-30 * 86_400)
+
+        index.indexSessionsBatch([
+            AgentHistoryFTSIndex.SessionIndexItem(
+                sessionID: "recent",
+                transcriptPath: "/fixture/recent.jsonl",
+                mtime: recentDate,
+                fileSize: 100,
+                title: "Recent Session",
+                firstPrompt: "recentFirstToken",
+                latestTurnsText: "recentLatestToken",
+                fullTranscript: "recentFirstToken recentMiddleToken recentLatestToken",
+                repoName: "repo",
+                agentName: "Claude Code"
+            ),
+            AgentHistoryFTSIndex.SessionIndexItem(
+                sessionID: "older",
+                transcriptPath: "/fixture/older.jsonl",
+                mtime: olderDate,
+                fileSize: 100,
+                title: "Older Session",
+                firstPrompt: "olderFirstToken",
+                latestTurnsText: "olderLatestToken",
+                fullTranscript: "olderFirstToken olderMiddleOnlyToken olderLatestToken",
+                repoName: "repo",
+                agentName: "Claude Code"
+            )
+        ])
+
+        XCTAssertEqual(Set(index.search(query: "recentFirstToken").keys), ["recent"])
+        XCTAssertEqual(Set(index.search(query: "recentMiddleToken").keys), ["recent"])
+        XCTAssertEqual(Set(index.search(query: "recentLatestToken").keys), ["recent"])
+
+        XCTAssertEqual(Set(index.search(query: "olderFirstToken").keys), ["older"])
+        XCTAssertEqual(Set(index.search(query: "olderLatestToken").keys), ["older"])
+        XCTAssertTrue(index.search(query: "olderMiddleOnlyToken").isEmpty)
+    }
+
+    func test_TS_8905_BE_IT_RetentionDeletesOldFTSRowsWhileKeepingSessionRecords() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("retention.sqlite").path
+        let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
+
+        let index = AgentHistoryFTSIndex(
+            dbPath: path,
+            maximumIndexBytes: 64 * 1024 * 1024,
+            fullTranscriptMaxAge: 14 * 86_400,
+            retentionMaxAge: 90 * 86_400,
+            now: { fixedNow }
+        )
+
+        let recentDate = fixedNow.addingTimeInterval(-5 * 86_400)
+        let expiredDate = fixedNow.addingTimeInterval(-95 * 86_400)
+
+        func makeRecord(id: String, date: Date) -> AgentSessionRecord {
+            AgentSessionRecord(
+                id: id,
+                agentKind: .claudeCode,
+                title: "Title \(id)",
+                projectPath: "/tmp/repo",
+                projectName: "repo",
+                messageCount: 2,
+                updatedAt: date,
+                firstPrompt: "prompt \(id)",
+                latestTurns: [AgentHistoryTurn(role: "YOU", content: "hello")],
+                transcriptPath: "/fixture/\(id).jsonl",
+                worktreeAvailable: false
+            )
+        }
+
+        index.saveRecordsBatch([
+            (record: makeRecord(id: "recent", date: recentDate), mtime: recentDate, fileSize: 100),
+            (record: makeRecord(id: "expired", date: expiredDate), mtime: expiredDate, fileSize: 100)
+        ])
+
+        index.indexSessionsBatch([
+            AgentHistoryFTSIndex.SessionIndexItem(
+                sessionID: "recent",
+                transcriptPath: "/fixture/recent.jsonl",
+                mtime: recentDate,
+                fileSize: 100,
+                title: "Recent",
+                firstPrompt: "recentRetentionNeedle",
+                fullTranscript: "recentRetentionNeedle",
+                repoName: "repo",
+                agentName: "Claude Code"
+            ),
+            AgentHistoryFTSIndex.SessionIndexItem(
+                sessionID: "expired",
+                transcriptPath: "/fixture/expired.jsonl",
+                mtime: expiredDate,
+                fileSize: 100,
+                title: "Expired",
+                firstPrompt: "expiredRetentionNeedle",
+                fullTranscript: "expiredRetentionNeedle",
+                repoName: "repo",
+                agentName: "Claude Code"
+            )
+        ])
+
+        // Metadata in session_records is preserved for both, while FTS only retains recent.
+        let cachedIDs = Set(index.loadCachedEntries().map(\.record.id))
+        XCTAssertEqual(cachedIDs, ["recent", "expired"])
+        XCTAssertEqual(Set(index.search(query: "recentRetentionNeedle").keys), ["recent"])
+        XCTAssertTrue(index.search(query: "expiredRetentionNeedle").isEmpty)
+
+        // Advancing time past 90 days for "recent" prunes its FTS rows while keeping session_records.
+        let pruned = index.pruneExpiredFTSRows(olderThanDays: 90, now: fixedNow.addingTimeInterval(90 * 86_400))
+        XCTAssertEqual(pruned, 1)
+        XCTAssertTrue(index.search(query: "recentRetentionNeedle").isEmpty)
+        XCTAssertEqual(Set(index.loadCachedEntries().map(\.record.id)), ["recent", "expired"])
+    }
     #endif
+
+    func test_TS_8906_BE_IT_SpoolEnforcesDirectoryBudgetOldestFirst() throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let directory = try AgentHistoryTranscriptSpool.prepareDirectory(in: temp)
+
+        let oldest = directory.appendingPathComponent("kouen-history-\(UUID().uuidString).spool")
+        let middle = directory.appendingPathComponent("kouen-history-\(UUID().uuidString).spool")
+        let newest = directory.appendingPathComponent("kouen-history-\(UUID().uuidString).spool")
+
+        for url in [oldest, middle, newest] {
+            try Data(repeating: 0x41, count: 60).write(to: url)
+        }
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 100)], ofItemAtPath: oldest.path)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 200)], ofItemAtPath: middle.path)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 300)], ofItemAtPath: newest.path)
+
+        let live = try AgentHistoryTranscriptSpool(
+            budget: .init(perSpool: 32, total: 64),
+            directory: directory,
+            maxDirectoryBytes: 120
+        )
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: oldest.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: middle.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: newest.path))
+        withExtendedLifetime(live) {}
+    }
 }
