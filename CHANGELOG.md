@@ -10,7 +10,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 ### Fixed
 - New pane inherits the agent's worktree, not the shell's repo root ([`ddccf33`](https://github.com/Vit129/kouen-terminal/commit/ddccf33ad6fcce03d182d40ed3e2d3ebf10761ee))
 
-
 ## [4.26.0] - 2026-12-02
 
 ### Added
