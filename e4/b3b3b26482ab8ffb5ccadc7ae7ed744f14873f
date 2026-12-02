@@ -1,0 +1,20 @@
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarListModel.swift
+  h_d82339d8725694 99-100,154-158,527-535,552-554,565-572,586-588,614-662
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarPRLogic.swift
+  h_d82339d8725694 1-39
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarSessionListView.swift
+  h_d82339d8725694 387,683,688,764-784,835-904
+Tests/KouenAppTests/SidebarPRLogicTests.swift
+  h_d82339d8725694 1-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e4b3b3b26482ab8ffb5ccadc7ae7ed744f14873f",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
