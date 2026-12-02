@@ -1,0 +1,21 @@
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  s_616326aefd095d::t_21a5aef683c984 1289,1292-1293,1307,1314-1319,1322-1323,2857-2859,2876-2878,2885-2895,2978-2980
+Tests/KouenDaemonTests/AutomationIPCDaemonTests.swift
+  s_616326aefd095d::t_0eb99191ec90c6 330-393
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f177e305f7764101ce26da04cdc38bea3b51e840",
+  "prompts": {},
+  "sessions": {
+    "s_616326aefd095d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ed56a6a-71c5-4758-ab2d-c00a618edcd8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
