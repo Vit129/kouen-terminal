@@ -949,7 +949,7 @@ final class KouenSidebarPanelViewController: NSViewController {
                 if !fileTreeView.isPinned { fileTreeView.revealFileInTree(path: cwd) }
             }
         case 2:
-            sidebarSectionModel.text = "JOBS"
+            sidebarSectionModel.text = "AUTOMATION"
             sidebarSectionModel.isRepoHeader = false
             Task { @MainActor in
                 await self.jobsModel.load()
@@ -968,68 +968,49 @@ final class KouenSidebarPanelViewController: NSViewController {
     }
 
     func promptNewAutomation() {
-        let alert = NSAlert()
-        alert.messageText = "New Scheduled Job"
-        alert.informativeText = "Run background agent tasks periodically or on demand."
-        let createButton = alert.addButton(withTitle: "Create Job")
-        alert.addButton(withTitle: "Cancel")
-
         let coordinator = SessionCoordinator.shared
         let activeCwd = coordinator.snapshot.activeWorkspace?.activeTab?.cwd
         let fallbackCwd = activeCwd ?? FileManager.default.currentDirectoryPath
         let fallbackRepo = WorktreeManager().repoRoot(for: fallbackCwd) ?? fallbackCwd
 
-        let accessory = AutomationFormAccessory(
-            createButton: createButton,
+        let sheetModel = NewAutomationSheetModel(
             snapshot: coordinator.snapshot,
             activeCwd: activeCwd,
             fallbackRepoPath: fallbackRepo
         )
-        alert.accessoryView = accessory
-        alert.window.initialFirstResponder = accessory.promptInput
-        runAutomationForm(alert: alert, accessory: accessory)
-    }
+        let sheetWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 560),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        sheetWindow.titleVisibility = .hidden
+        sheetWindow.titlebarAppearsTransparent = true
 
-    /// Presents the form until the user cancels or submits. A launchd install failure re-enters this
-    /// with the same alert and accessory, so every field keeps the user's values.
-    private func runAutomationForm(alert: NSAlert, accessory: AutomationFormAccessory) {
-        let coordinator = SessionCoordinator.shared
-        while true {
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-            if let errorMessage = accessory.validateForSubmit() {
-                let errAlert = NSAlert()
-                errAlert.alertStyle = .warning
-                errAlert.messageText = "Invalid Job Configuration"
-                errAlert.informativeText = errorMessage
-                errAlert.addButton(withTitle: "OK")
-                errAlert.runModal()
-                continue
+        let closeSheet: () -> Void = { [weak self, weak sheetWindow] in
+            guard let sheetWindow else { return }
+            if let hostWindow = self?.view.window, hostWindow.sheets.contains(sheetWindow) {
+                hostWindow.endSheet(sheetWindow)
+            } else {
+                sheetWindow.close()
             }
-            guard let formResult = accessory.result else { return }
+        }
 
-            if formResult.isLaunchd {
-                // Install off the main thread; on failure hop back and re-present the same form.
-                Task { [weak self] in
+        let contentView = NewAutomationSheetView(
+            model: sheetModel,
+            snapshot: coordinator.snapshot,
+            onSubmit: { [weak self] formResult in
+                if formResult.isLaunchd {
                     let message = await Task.detached { Self.installLaunchdJob(formResult) }.value
-                    guard let self else { return }
                     if let message {
-                        let errAlert = NSAlert()
-                        errAlert.alertStyle = .warning
-                        errAlert.messageText = "Could not create launchd job"
-                        errAlert.informativeText = message
-                        errAlert.addButton(withTitle: "OK")
-                        errAlert.runModal()
-                        self.runAutomationForm(alert: alert, accessory: accessory)
-                    } else {
-                        await self.jobsModel.load()
+                        return message
                     }
+                    closeSheet()
+                    await self?.jobsModel.load()
+                    return nil
                 }
-                return
-            }
 
-            let wsID = formResult.workspaceID ?? coordinator.snapshot.activeWorkspaceID
-
-            Task { @MainActor in
+                let wsID = formResult.workspaceID ?? coordinator.snapshot.activeWorkspaceID
                 await coordinator.requestDaemon(.automationCreate(
                     repoPath: formResult.repoPath,
                     workspaceID: wsID,
@@ -1039,9 +1020,19 @@ final class KouenSidebarPanelViewController: NSViewController {
                     schedule: formResult.schedule,
                     options: formResult.options
                 ))
-                await self.jobsModel.load()
-            }
-            return
+                closeSheet()
+                await self?.jobsModel.load()
+                return nil
+            },
+            onCancel: closeSheet
+        )
+        sheetWindow.contentViewController = NSHostingController(rootView: contentView)
+
+        if let hostWindow = view.window {
+            hostWindow.beginSheet(sheetWindow)
+        } else {
+            sheetWindow.center()
+            sheetWindow.makeKeyAndOrderFront(nil)
         }
     }
 

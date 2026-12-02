@@ -14,6 +14,7 @@ extension KouenSidebarPanelViewController {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
+        panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = scope.groupName.map { "Add to \($0)" } ?? "Open"
         panel.message = scope.groupName.map { "Choose a project folder to add to \($0)" }
@@ -60,9 +61,20 @@ extension KouenSidebarPanelViewController {
         scope: ProjectAddScope,
         selectedCategoryID: String? = nil
     ) {
+        let explicitCategoryID = scope.categoryForConfirmation(selectedCategoryID)
+        let resolvedCategoryID: String?
+        if explicitCategoryID == nil, paths.count == 1, let onlyPath = paths.first {
+            resolvedCategoryID = NewTabAgentPickerLogic.matchingCategoryID(
+                for: onlyPath,
+                categories: projectStore.categories,
+                projects: projectStore.projects
+            )
+        } else {
+            resolvedCategoryID = explicitCategoryID
+        }
         finalizeAddProject(
             paths: paths,
-            categoryID: scope.categoryForConfirmation(selectedCategoryID),
+            categoryID: resolvedCategoryID,
             openFirstSession: scope.opensFirstSession
         )
     }

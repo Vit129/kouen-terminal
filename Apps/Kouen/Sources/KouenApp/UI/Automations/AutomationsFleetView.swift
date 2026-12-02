@@ -134,7 +134,7 @@ struct AutomationsFleetView: View {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
                     .font(.system(size: 10))
-                TextField("Search jobs, repos, or AI…", text: $model.filterText)
+                TextField("Search automations, repos, or AI…", text: $model.filterText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 11))
                 if !model.filterText.isEmpty {
@@ -336,60 +336,44 @@ struct AutomationsFleetView: View {
                 .help(item.repoPath)
             }
 
-            // Line 2: [Status Dot + Label] [รันเมื่อไร ตอนไหน] --- Spacer --- [Result Button] [Open]
-            HStack(alignment: .center, spacing: 6) {
-                // Status Indicator
-                statusIndicator(item)
-
-                // รันเมื่อไร ตอนไหน (Schedule & Timing)
-                timingLabel(item)
-
-                Spacer(minLength: 4)
-
-                // ผลรัน (run log/output) — แยกจากไฟล์ผลลัพธ์เสมอ ไม่ปนกัน
-                logControl(item)
-
-                // Result artifacts รูปธรรม (HTML/รูป/markdown/ไฟล์อื่นๆ)
-                artifactsControl(item)
-
-                // Run Now
-                Button {
-                    Task {
-                        if let artifact = await model.runNow(item) {
-                            openArtifact(artifact)
-                        }
-                    }
-                } label: {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 8))
+            if isSidebar {
+                HStack(alignment: .center, spacing: 5) {
+                    statusIndicator(item)
+                        .fixedSize(horizontal: true, vertical: false)
+                    timingLabel(item)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                .help(item.hasPrecheck ? "Run now - skips the precheck, auto-opens the result when it's ready" : "Run now — auto-opens the result when it's ready")
 
-                // Toggle enable/disable
-                Toggle("", isOn: Binding(
-                    get: { item.isEnabled },
-                    set: { _ in Task { await model.toggleEnabled(item) } }
-                ))
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .labelsHidden()
-                .help(item.isEnabled ? "Disable automation" : "Enable automation")
+                HStack(alignment: .center, spacing: 6) {
+                    logControl(item)
+                        .fixedSize(horizontal: true, vertical: false)
+                    artifactsControl(item)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 4)
+                    runNowButton(item)
+                    enableToggle(item)
+                    deleteButton(item)
+                }
+            } else {
+                // Line 2: [Status Dot + Label] [รันเมื่อไร ตอนไหน] --- Spacer --- [Result Button] [Open]
+                HStack(alignment: .center, spacing: 6) {
+                    statusIndicator(item)
+                        .fixedSize(horizontal: true, vertical: false)
+                    timingLabel(item)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
 
-                // Delete button — daemon automations only; a LaunchAgent is the user's own
-                // scheduled job outside Kouen, so Toggle (disable) is the control for it, not delete.
-                if item.offersDelete {
-                    Button {
-                        deleteTarget = item
-                        showDeleteConfirmation = true
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 8.5))
-                            .foregroundStyle(.secondary.opacity(0.7))
-                    }
-                    .buttonStyle(.plain)
-                    .help("Delete automation")
+                    Spacer(minLength: 4)
+
+                    logControl(item)
+                        .fixedSize(horizontal: true, vertical: false)
+                    artifactsControl(item)
+                        .fixedSize(horizontal: true, vertical: false)
+                    runNowButton(item)
+                    enableToggle(item)
+                    deleteButton(item)
                 }
             }
         }
@@ -400,6 +384,53 @@ struct AutomationsFleetView: View {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .stroke(item.isActive ? Color.secondary.opacity(0.2) : Color.secondary.opacity(0.08), lineWidth: 1)
         )
+    }
+
+    @ViewBuilder
+    private func runNowButton(_ item: FleetJobItem) -> some View {
+        Button {
+            Task {
+                if let artifact = await model.runNow(item) {
+                    openArtifact(artifact)
+                }
+            }
+        } label: {
+            Image(systemName: "play.fill")
+                .font(.system(size: 8))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.mini)
+        .help(item.hasPrecheck ? "Run now - skips the precheck, auto-opens the result when it's ready" : "Run now — auto-opens the result when it's ready")
+    }
+
+    @ViewBuilder
+    private func enableToggle(_ item: FleetJobItem) -> some View {
+        Toggle("", isOn: Binding(
+            get: { item.isEnabled },
+            set: { _ in Task { await model.toggleEnabled(item) } }
+        ))
+        .toggleStyle(.switch)
+        .controlSize(.mini)
+        .labelsHidden()
+        .help(item.isEnabled ? "Disable automation" : "Enable automation")
+    }
+
+    @ViewBuilder
+    private func deleteButton(_ item: FleetJobItem) -> some View {
+        // Delete button — daemon automations only; a LaunchAgent is the user's own
+        // scheduled job outside Kouen, so Toggle (disable) is the control for it, not delete.
+        if item.offersDelete {
+            Button {
+                deleteTarget = item
+                showDeleteConfirmation = true
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(.secondary.opacity(0.7))
+            }
+            .buttonStyle(.plain)
+            .help("Delete automation")
+        }
     }
 
     // MARK: - Status & Timing Components
@@ -483,6 +514,7 @@ struct AutomationsFleetView: View {
                         .font(.system(size: 7.5))
                     Text(label)
                         .font(.system(size: 8.5, weight: .medium))
+                        .lineLimit(1)
                 }
                 .foregroundStyle(.secondary)
             }
@@ -490,16 +522,19 @@ struct AutomationsFleetView: View {
             if item.isKouenLaunchd {
                 Text("Kouen launchd")
                     .font(.system(size: 8.5, weight: .medium))
+                    .lineLimit(1)
                     .foregroundStyle(.secondary)
             }
 
             if let last = item.lastRunAt {
                 Text(last, style: .relative)
                     .font(.system(size: 8.5))
+                    .lineLimit(1)
                     .foregroundStyle(.secondary)
             } else if let created = item.createdAt {
                 Text(created, style: .date)
                     .font(.system(size: 8.5))
+                    .lineLimit(1)
                     .foregroundStyle(.secondary)
             }
         }
