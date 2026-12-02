@@ -1286,9 +1286,11 @@ public final class SurfaceRegistry: @unchecked Sendable {
             return .automationInfo(automationStore.get(id: id).map(Self.automationSummary))
         case let .automationCreate(repoPath, workspaceID, agent, prompt, intervalMinutes, schedule, options):
             let resultingMode = (options?.workspaceMode == "worktree") ? "worktree" : "current"
+            let resultingSessionMode = (options?.sessionMode == "reuse") ? "reuse" : "fresh"
             if let err = Self.validateAutomationInputs(
                 schedule: schedule, options: options,
-                resultingRepoPath: repoPath, resultingMode: resultingMode
+                resultingRepoPath: repoPath, resultingMode: resultingMode,
+                resultingAgent: agent, resultingSessionMode: resultingSessionMode
             ) {
                 return .error(err)
             }
@@ -1302,15 +1304,23 @@ public final class SurfaceRegistry: @unchecked Sendable {
         case let .automationUpdate(id, repoPath, agent, prompt, intervalMinutes, schedule, options):
             let existing = automationStore.get(id: id)
             let resultingRepo = repoPath ?? existing?.repoPath ?? ""
+            let resultingAgent = agent ?? existing?.agent ?? ""
             let resultingMode: String
             if let wm = options?.workspaceMode {
                 resultingMode = wm == "worktree" ? "worktree" : "current"
             } else {
                 resultingMode = existing?.effectiveWorkspaceMode ?? "current"
             }
+            let resultingSessionMode: String
+            if let sm = options?.sessionMode {
+                resultingSessionMode = sm == "reuse" ? "reuse" : "fresh"
+            } else {
+                resultingSessionMode = existing?.effectiveSessionMode ?? "fresh"
+            }
             if let err = Self.validateAutomationInputs(
                 schedule: schedule, options: options,
-                resultingRepoPath: resultingRepo, resultingMode: resultingMode
+                resultingRepoPath: resultingRepo, resultingMode: resultingMode,
+                resultingAgent: resultingAgent, resultingSessionMode: resultingSessionMode
             ) {
                 return .error(err)
             }
@@ -2844,7 +2854,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
         schedule: AutomationSchedule?,
         options: AutomationOptions?,
         resultingRepoPath: String,
-        resultingMode: String
+        resultingMode: String,
+        resultingAgent: String,
+        resultingSessionMode: String
     ) -> String? {
         if let err = schedule?.syntaxError() {
             return err
@@ -2861,11 +2873,25 @@ public final class SurfaceRegistry: @unchecked Sendable {
         if let wm = options?.workspaceMode, !wm.isEmpty, !AutomationOptions.allowedWorkspaceModes.contains(wm) {
             return "invalid workspaceMode"
         }
+        if let sm = options?.sessionMode, !sm.isEmpty, !AutomationOptions.allowedSessionModes.contains(sm) {
+            return "invalid sessionMode"
+        }
         if let branch = options?.baseBranch, !branch.isEmpty, !AutomationOptions.isValidBranchName(branch) {
             return "invalid baseBranch"
         }
         if let g = options?.graceSeconds, !AutomationGrace.isValid(g) {
             return "invalid graceSeconds"
+        }
+        if resultingSessionMode == "reuse" {
+            if resultingMode == "worktree" {
+                return "reuse needs Current folder workspace"
+            }
+            if resultingAgent.lowercased() != "auto" {
+                guard let kind = AgentLaunchCommands.kind(from: resultingAgent),
+                      AgentLaunchCommands.supportsSessionReuse(kind: kind) else {
+                    return "agent does not support session reuse"
+                }
+            }
         }
         if resultingMode == "worktree" {
             // shortcut: .git existence check, not a git call, because handle() runs under the registry lock; the real git failure surfaces as "error: worktree create failed" at run time
@@ -2949,7 +2975,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
             precheckTimeoutSeconds: automation.precheckTimeoutSeconds,
             model: automation.model,
             effort: automation.effort,
-            graceSeconds: automation.graceSeconds
+            graceSeconds: automation.graceSeconds,
+            sessionMode: automation.sessionMode,
+            lastSessionID: automation.lastSessionID
         )
     }
 

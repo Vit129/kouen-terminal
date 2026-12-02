@@ -327,4 +327,68 @@ final class AutomationIPCDaemonTests: XCTestCase {
             return XCTFail("Expected automationGet after fresh tick")
         }
     }
+
+    func testSessionReuseValidationAndSummary() throws {
+        let registry = SurfaceRegistry()
+        try FileManager.default.createDirectory(
+            at: root.appendingPathComponent(".git"),
+            withIntermediateDirectories: true
+        )
+
+        // 1. Invalid sessionMode
+        guard case .error = registry.handle(.automationCreate(
+            repoPath: root.path, workspaceID: nil, agent: "claude", prompt: "bad mode", intervalMinutes: 0,
+            options: AutomationOptions(sessionMode: "forever")
+        )) else {
+            return XCTFail("Expected .error for invalid sessionMode")
+        }
+
+        // 2. Reuse + worktree create => error
+        guard case .error = registry.handle(.automationCreate(
+            repoPath: root.path, workspaceID: nil, agent: "claude", prompt: "wt+reuse", intervalMinutes: 0,
+            options: AutomationOptions(workspaceMode: "worktree", sessionMode: "reuse")
+        )) else {
+            return XCTFail("Expected .error for reuse + worktree create")
+        }
+
+        // 3. Reuse with codex => error
+        guard case .error = registry.handle(.automationCreate(
+            repoPath: root.path, workspaceID: nil, agent: "codex", prompt: "codex+reuse", intervalMinutes: 0,
+            options: AutomationOptions(sessionMode: "reuse")
+        )) else {
+            return XCTFail("Expected .error for reuse with codex")
+        }
+
+        // 4. Update an existing worktree job to reuse => error
+        guard case let .automationInfo(wtJob?) = registry.handle(.automationCreate(
+            repoPath: root.path, workspaceID: nil, agent: "claude", prompt: "wt", intervalMinutes: 0,
+            options: AutomationOptions(workspaceMode: "worktree")
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+        guard case .error = registry.handle(.automationUpdate(
+            id: wtJob.id, repoPath: nil, agent: nil, prompt: nil, intervalMinutes: nil,
+            options: AutomationOptions(sessionMode: "reuse")
+        )) else {
+            return XCTFail("Expected .error updating worktree job to reuse")
+        }
+
+        // 5. Reuse with claude => ok and summary shows sessionMode == "reuse"
+        guard case let .automationInfo(reuseJob?) = registry.handle(.automationCreate(
+            repoPath: root.path, workspaceID: nil, agent: "claude", prompt: "reuse ok", intervalMinutes: 0,
+            options: AutomationOptions(sessionMode: "reuse")
+        )) else {
+            return XCTFail("Expected .automationInfo for claude reuse")
+        }
+        XCTAssertEqual(reuseJob.sessionMode, "reuse")
+        XCTAssertNil(reuseJob.lastSessionID)
+
+        // 6. Update an existing reuse job to worktree => error
+        guard case .error = registry.handle(.automationUpdate(
+            id: reuseJob.id, repoPath: nil, agent: nil, prompt: nil, intervalMinutes: nil,
+            options: AutomationOptions(workspaceMode: "worktree")
+        )) else {
+            return XCTFail("Expected .error updating reuse job to worktree")
+        }
+    }
 }
