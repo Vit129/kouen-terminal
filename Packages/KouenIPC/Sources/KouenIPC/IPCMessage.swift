@@ -260,6 +260,7 @@ public enum IPCRequest: Codable, Sendable {
     case breakPane(paneID: UUID)
     case joinPane(sourcePaneID: UUID, destPaneID: UUID, direction: SplitDirection, before: Bool = false)
     case respawnPane(surfaceID: String, keepHistory: Bool)
+    case retrySurfaceRecovery(surfaceID: String)
     case clearHistory(surfaceID: String)
     case resizeWindow(tabID: UUID, rows: UInt16, cols: UInt16)
     // Phase 6: options + hooks + display

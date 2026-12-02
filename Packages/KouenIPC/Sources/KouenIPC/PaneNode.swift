@@ -72,6 +72,52 @@ public enum PaneNode: Codable, Sendable, Equatable {
         }
     }
 
+    /// Sets `recovery` on the `PaneSurface` matching `surfaceID`, wherever it is in the tree.
+    @discardableResult
+    public mutating func setSurfaceRecovery(_ surfaceID: SurfaceID, recovery: PaneRecoveryInfo?) -> Bool {
+        switch self {
+        case var .leaf(leaf):
+            guard let index = leaf.surfaces.firstIndex(where: { $0.id == surfaceID }) else { return false }
+            leaf.surfaces[index].recovery = recovery
+            self = .leaf(leaf)
+            return true
+        case .branch(let direction, let ratio, var first, var second):
+            if first.setSurfaceRecovery(surfaceID, recovery: recovery) {
+                self = .branch(direction: direction, ratio: ratio, first: first, second: second)
+                return true
+            }
+            if second.setSurfaceRecovery(surfaceID, recovery: recovery) {
+                self = .branch(direction: direction, ratio: ratio, first: first, second: second)
+                return true
+            }
+            return false
+        case .browser:
+            return false
+        }
+    }
+
+    public func surfaceRecovery(_ surfaceID: SurfaceID) -> PaneRecoveryInfo? {
+        switch self {
+        case let .leaf(leaf):
+            return leaf.surfaces.first(where: { $0.id == surfaceID })?.recovery
+        case let .branch(_, _, first, second):
+            return first.surfaceRecovery(surfaceID) ?? second.surfaceRecovery(surfaceID)
+        case .browser:
+            return nil
+        }
+    }
+
+    public func allSurfaceRecoveries() -> [(surfaceID: SurfaceID, recovery: PaneRecoveryInfo)] {
+        switch self {
+        case let .leaf(leaf):
+            return leaf.surfaces.compactMap { s in s.recovery.map { (s.id, $0) } }
+        case let .branch(_, _, first, second):
+            return first.allSurfaceRecoveries() + second.allSurfaceRecoveries()
+        case .browser:
+            return []
+        }
+    }
+
     public func allSurfaceIDs() -> [SurfaceID] {
         switch self {
         case let .leaf(leaf):
@@ -129,19 +175,22 @@ public struct PaneSurface: Codable, Sendable, Identifiable, Equatable {
     /// Never touched by OSC/shell title updates — only `setPaneLabel` writes it, so it survives
     /// whatever the shell prints next. Nil = unset.
     public var label: String?
+    public var recovery: PaneRecoveryInfo?
 
     public init(
         id: SurfaceID = UUID(),
         daemonSurfaceID: DaemonSurfaceID? = nil,
         title: String = "Shell",
         cwd: String? = nil,
-        label: String? = nil
+        label: String? = nil,
+        recovery: PaneRecoveryInfo? = nil
     ) {
         self.id = id
         self.daemonSurfaceID = daemonSurfaceID
         self.title = title
         self.cwd = cwd
         self.label = label
+        self.recovery = recovery
     }
 }
 
