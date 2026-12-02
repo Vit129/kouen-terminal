@@ -1,20 +1,19 @@
 import Foundation
+import KouenCore
 
-/// Checks this build's git checkout for a newer `version.json` on this repo's GitHub `main`
-/// and, on a clean working tree, offers to `git pull`.
+/// Checks this build's git checkout for a newer semver `v*` release tag on `origin`
+/// compared to `KouenVersion.short`, and on a clean `main` checkout offers to `git pull`
+/// and rebuild via `make install-graceful`.
 ///
-/// Kouen is only ever built locally (`make prod`/`make install` from the developer's own
-/// clone) — never distributed as a prebuilt binary — so the checkout that produced this
-/// binary is findable via `#filePath`, a compile-time literal captured right here. This is a
-/// separate, lighter counter from `KouenVersion` (short/build): that pair is atomically synced
-/// across 4 files by `prepare-release.sh` on every release, whereas this just answers "is
-/// `main` ahead of the checkout that built this binary".
+/// Note: The repo-root `version.json` file is no longer read by this checker; it is kept
+/// only as a one-time bridge so pre-tag-compare installs update once to this code.
+///
+/// Kouen is built locally from the user's clone, so the checkout that produced this binary
+/// is findable via `#filePath`, a compile-time literal captured right here.
 enum GitCloneUpdateChecker {
-    static let currentVersion = 1
+    static var currentVersion: String { KouenVersion.short }
 
-    private static let repo = "Vit129/kouen-terminal"
-    private static let versionURL = URL(string: "https://raw.githubusercontent.com/\(repo)/main/version.json")!
-    private static let fetchTimeout: TimeInterval = 2.5
+    private static let fetchTimeout: TimeInterval = 10.0
     private static let sourceFileDirectory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
     private static let gitExecutableURL = URL(fileURLWithPath: "/usr/bin/git")
     private static let makeExecutableURL = URL(fileURLWithPath: "/usr/bin/make")
@@ -24,19 +23,11 @@ enum GitCloneUpdateChecker {
             .appendingPathComponent(".config/kouen-terminal/update-dismissed")
     }
 
-    struct RemoteVersion: Decodable, Sendable {
-        let version: Int
-        let updated: String
-        let summary: String
-    }
-
     struct CheckResult: Sendable {
         let gitRoot: String
-        let currentVersion: Int
-        let remoteVersion: Int
-        let dismissedVersion: Int?
-        let updated: String
-        let summary: String
+        let currentVersion: String
+        let remoteVersion: String
+        let dismissedVersion: String?
         let dirty: Bool
         /// Auto-install only fast-forwards `main`; a checkout on another branch is someone's dev work.
         let onMain: Bool
@@ -47,7 +38,7 @@ enum GitCloneUpdateChecker {
 
     /// Best-effort, non-blocking: never throws to the caller, never touches the UI itself — the
     /// caller (`AppDelegate`) decides what to show. Returns `nil` whenever there's nothing to do:
-    /// not a git checkout, fetch failed, already current, or the remote version was dismissed.
+    /// not a git checkout, fetch failed, or already current.
     static func check(force: Bool = false) async -> CheckResult? {
         let lastCheck = UserDefaults.standard.object(forKey: lastCheckKey) as? Date
         guard AutoUpdateDecision.shouldCheckForUpdate(
@@ -64,8 +55,8 @@ enum GitCloneUpdateChecker {
         guard let gitRoot = await Task.detached(priority: .utility, operation: { findGitRoot() }).value else {
             return nil
         }
-        guard let remote = await fetchRemoteVersion() else { return nil }
-        guard AutoUpdateDecision.isNewerVersion(remote: remote.version, current: currentVersion) else { return nil }
+        guard let remoteVersion = await fetchLatestRemoteVersion(gitRoot: gitRoot) else { return nil }
+        guard AutoUpdateDecision.isNewerVersion(remote: remoteVersion, current: currentVersion) else { return nil }
 
         let dismissed = readDismissedVersion()
         let dirty = await Task.detached(priority: .utility, operation: { isWorkingTreeDirty(gitRoot: gitRoot) }).value
@@ -73,16 +64,14 @@ enum GitCloneUpdateChecker {
         return CheckResult(
             gitRoot: gitRoot,
             currentVersion: currentVersion,
-            remoteVersion: remote.version,
+            remoteVersion: remoteVersion,
             dismissedVersion: dismissed,
-            updated: remote.updated,
-            summary: remote.summary,
             dirty: dirty,
             onMain: branch == "main"
         )
     }
 
-    static func dismiss(version: Int) {
+    static func dismiss(version: String) {
         let url = dismissFileURL
         try? FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -208,20 +197,21 @@ enum GitCloneUpdateChecker {
         return !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private static func fetchRemoteVersion() async -> RemoteVersion? {
-        var request = URLRequest(url: versionURL)
-        request.timeoutInterval = fetchTimeout
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
-            return try JSONDecoder().decode(RemoteVersion.self, from: data)
-        } catch {
-            return nil
-        }
+    private static func fetchLatestRemoteVersion(gitRoot: String) async -> String? {
+        let result = await Task.detached(priority: .utility) {
+            await ProcessRunner.runAsync(
+                executable: gitExecutableURL.path,
+                arguments: ["-C", gitRoot, "ls-remote", "--tags", "origin"],
+                timeout: fetchTimeout
+            )
+        }.value
+        guard result.isSuccess, !result.isTimedOut else { return nil }
+        return AutoUpdateDecision.newestReleaseTag(fromLsRemoteOutput: result.stdout)?.description
     }
 
-    private static func readDismissedVersion() -> Int? {
+    private static func readDismissedVersion() -> String? {
         guard let text = try? String(contentsOf: dismissFileURL, encoding: .utf8) else { return nil }
-        return Int(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }

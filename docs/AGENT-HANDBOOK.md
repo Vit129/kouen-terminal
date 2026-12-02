@@ -205,7 +205,8 @@ users moving in keep their colors/font — kept by product decision.
 
 ```
 kouen/
-├── Package.swift, project.yml, Makefile, Kouen.entitlements, version.json
+├── Package.swift, project.yml, Makefile, Kouen.entitlements
+├── version.json                 # one-time auto-update bridge for pre-tag-compare installs (current builds compare origin v* tags with KouenVersion.short)
 ├── Kouen.xcodeproj/             # generated via xcodegen
 ├── .github/workflows/ci.yml       # swift build/test + non-blocking benchmarks
 ├── CLAUDE.md / AGENTS.md          # slim agent entry (CLAUDE.md just imports AGENTS.md)

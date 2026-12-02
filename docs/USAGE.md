@@ -31,7 +31,7 @@ make start
 
 Opens a menu to preview, bump version, or run a full release cycle (`Scripts/full-cycle.sh`; see [RELEASE.md](RELEASE.md)).
 
-On launch Kouen checks `version.json` on `main` and, on a clean working tree, asks whether to `git pull` when a newer version exists — never automatically.
+On launch Kouen compares the newest `v*` release tag on `origin` against the running version (`KouenVersion.short`) and, on a clean `main` checkout, asks whether to `git pull` and rebuild when a newer release exists — never automatically. The root `version.json` is kept only as a one-time bridge so pre-tag-compare installs pick up this update.
 
 ## 2. Install The CLI On PATH
 
