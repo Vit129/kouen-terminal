@@ -1,0 +1,33 @@
+Packages/KouenCore/Sources/KouenCore/Automations/AutomationStore.swift
+  s_616326aefd095d::t_1db36d5d9fa8bb 32-33,47-50,67-69,91-92,171-172,193-204,238-240,308-324
+Packages/KouenIPC/Sources/KouenIPC/AutomationSchedule.swift
+  s_616326aefd095d::t_0bf3c0f5ffd6a6 138,147-148,157,162
+Packages/KouenIPC/Sources/KouenIPC/AutomationSummary.swift
+  s_616326aefd095d::t_0ab767f77dceb8 26-27,39-41,63-64
+Tests/KouenCoreTests/AutomationStoreTests.swift
+  s_d425d461e141a2::t_8984bbd3fdf401 443-516
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a326867c27fae6fa7057b34709b9d471cdf5c815",
+  "prompts": {},
+  "sessions": {
+    "s_616326aefd095d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ed56a6a-71c5-4758-ab2d-c00a618edcd8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    },
+    "s_d425d461e141a2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ab22d7a58e9b7f9ed",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
