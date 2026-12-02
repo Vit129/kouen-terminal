@@ -1,0 +1,36 @@
+Apps/Kouen/Sources/KouenApp/UI/Automations/AutomationsFleetModel.swift
+  s_616326aefd095d::t_9a8ff6031d3ad2 74-85
+  s_616326aefd095d::t_8bc5083b90fcb1 607-616
+  s_616326aefd095d::t_a51f047bd87075 690-699
+Apps/Kouen/Sources/KouenApp/UI/Automations/AutomationScheduleFormatter.swift
+  s_616326aefd095d::t_449b4b14432b11 33-46
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/AutomationFormAccessory.swift
+  s_616326aefd095d::t_a47de4e1f2d8f4 16-18,39-40,105,125-131,140,163,165,173,197-199,211-217,232-240,427-455,564,596,598-606,610-612
+Tests/KouenAppTests/AutomationsFleetModelTests.swift
+  s_616326aefd095d::t_c16bde34cf94a7 98-113
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/KouenSidebarPanelViewController.swift
+  s_616326aefd095d::t_2c6a58a1ec0e71 986-999,1018-1040
+  s_616326aefd095d::t_98877972694c0b 1041-1043
+Apps/Kouen/Sources/KouenApp/UI/Automations/AutomationsFleetView.swift
+  s_616326aefd095d::t_fa659eb62530f4 382
+  s_616326aefd095d::t_c51fe5d41726ad 490-495
+Tests/KouenAppTests/AutomationScheduleFormatterTests.swift
+  s_616326aefd095d::t_c16bde34cf94a7 2,44-52
+  s_616326aefd095d::t_e66167c91a0b7c 53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dfc264d2b849ab40e746dcf198e9abb59a38a8bb",
+  "prompts": {},
+  "sessions": {
+    "s_616326aefd095d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ed56a6a-71c5-4758-ab2d-c00a618edcd8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
