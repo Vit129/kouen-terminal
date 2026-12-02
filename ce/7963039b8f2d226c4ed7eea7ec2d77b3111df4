@@ -1,0 +1,16 @@
+Apps/Kouen/Sources/KouenApp/UI/Automations/AutomationsFleetModel.swift
+  h_d82339d8725694 297,300-313,326
+Tests/KouenAppTests/NewAutomationSheetModelTests.swift
+  h_d82339d8725694 104-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ce7963039b8f2d226c4ed7eea7ec2d77b3111df4",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
