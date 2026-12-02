@@ -1,0 +1,25 @@
+Packages/KouenCore/Sources/KouenCore/Automations/AutomationSessionPlan.swift
+  s_616326aefd095d::t_63a82aaa0b1fe5 1-58
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  s_616326aefd095d::t_b2000de9a3d2fd 2936,2941,2946-2954,2967-2983,2987-3008
+Tests/KouenCoreTests/AutomationSessionPlanTests.swift
+  s_616326aefd095d::t_f56244fa7a18e8 1-103
+Tests/KouenDaemonTests/AutomationIPCDaemonTests.swift
+  s_616326aefd095d::t_f388ad7a6780db 394-428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a2498cdd67b01594ac279f662153b8eafaa18e95",
+  "prompts": {},
+  "sessions": {
+    "s_616326aefd095d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ed56a6a-71c5-4758-ab2d-c00a618edcd8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
