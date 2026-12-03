@@ -1,0 +1,20 @@
+Packages/KouenCore/Sources/KouenCore/Worktree/WorktreeManager.swift
+  h_d82339d8725694 169-201,274-295
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  h_d82339d8725694 192-200,422-423,430,433,440,445,448-540,549,556-559,595-604,607,609,611,919-923,927-928
+Tests/KouenCoreTests/StrayAgentWorktreeTests.swift
+  h_d82339d8725694 1-110
+Tests/KouenDaemonTests/SurfaceRegistryTests.swift
+  h_d82339d8725694 1040-1192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3de9bbb3d8c6cb603abfb9ad5a46553aeda9d596",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
