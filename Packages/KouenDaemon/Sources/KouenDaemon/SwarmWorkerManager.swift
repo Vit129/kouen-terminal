@@ -44,6 +44,7 @@ public actor SwarmWorkerManager {
     public typealias CreatePTYSurface = @Sendable (_ cwd: String?) -> String?
     public typealias SendToSurface = @Sendable (_ surfaceID: String, _ text: String) -> Void
     public typealias CloseSurface = @Sendable (_ surfaceID: String) -> Void
+    public typealias WaitForSurfaceReady = @Sendable (_ surfaceID: String, _ agentKind: AgentKind, _ timeout: Duration) async -> Bool
     public typealias StartHarnessRun = @Sendable (
         _ id: UUID,
         _ agentKind: AgentKind,
@@ -65,9 +66,11 @@ public actor SwarmWorkerManager {
     private let createPTYSurface: CreatePTYSurface
     private let sendToSurface: SendToSurface
     private let closeSurface: CloseSurface
+    private let waitForSurfaceReady: WaitForSurfaceReady
     private let startHarnessRun: StartHarnessRun
     private let cancelHarnessRun: CancelHarnessRun
     private let getHarnessRun: GetHarnessRun
+    private let laneBReadinessTimeout: Duration
     /// Hard ceiling on a Lane A run's wall-clock time before it's treated as dead. Found
     /// necessary live (2026-09-14): a real headless `copilot` invocation hung indefinitely
     /// mid-run — reproduced 3× outside Kouen entirely (with/without `--session-id`,
@@ -97,19 +100,23 @@ public actor SwarmWorkerManager {
         createPTYSurface: @escaping CreatePTYSurface,
         sendToSurface: @escaping SendToSurface,
         closeSurface: @escaping CloseSurface,
+        waitForSurfaceReady: @escaping WaitForSurfaceReady = { _, _, _ in true },
         startHarnessRun: @escaping StartHarnessRun,
         cancelHarnessRun: @escaping CancelHarnessRun,
         getHarnessRun: @escaping GetHarnessRun,
-        harnessRunTimeout: Duration = .seconds(180)
+        harnessRunTimeout: Duration = .seconds(180),
+        laneBReadinessTimeout: Duration = .seconds(15)
     ) {
         self.dagStore = dagStore
         self.createPTYSurface = createPTYSurface
         self.sendToSurface = sendToSurface
         self.closeSurface = closeSurface
+        self.waitForSurfaceReady = waitForSurfaceReady
         self.startHarnessRun = startHarnessRun
         self.cancelHarnessRun = cancelHarnessRun
         self.getHarnessRun = getHarnessRun
         self.harnessRunTimeout = harnessRunTimeout
+        self.laneBReadinessTimeout = laneBReadinessTimeout
     }
 
     /// Spawns a new fleet worker and records it in the DAG store. `id` is a fresh UUID
@@ -137,13 +144,44 @@ public actor SwarmWorkerManager {
                 return failedNode
             }
             surfaceByTask[id] = surfaceID
-            sendToSurface(surfaceID, spec.initialCommand)
-            let node = SwarmTaskNode(
-                id: id, lane: .pty, agentKind: spec.agentKind, role: spec.role,
-                status: .spawning, surfaceID: surfaceID
-            )
-            await dagStore.recordSpawn(node)
-            return node
+            if let launchCommand = AgentLaunchCommands.launch(for: spec.agentKind) {
+                let spawningNode = SwarmTaskNode(
+                    id: id, lane: .pty, agentKind: spec.agentKind, role: spec.role,
+                    status: .spawning, surfaceID: surfaceID
+                )
+                await dagStore.recordSpawn(spawningNode)
+                let launchLine = launchCommand.hasSuffix("\n") ? launchCommand : launchCommand + "\n"
+                sendToSurface(surfaceID, launchLine)
+
+                let ready = await waitForSurfaceReady(surfaceID, spec.agentKind, laneBReadinessTimeout)
+                if ready {
+                    if !spec.initialCommand.isEmpty {
+                        let promptLine = spec.initialCommand.hasSuffix("\n") ? spec.initialCommand : spec.initialCommand + "\n"
+                        sendToSurface(surfaceID, promptLine)
+                    }
+                    await dagStore.updateStatus(id, status: .working)
+                    var workingNode = spawningNode
+                    workingNode.status = .working
+                    return workingNode
+                } else {
+                    closeSurface(surfaceID)
+                    surfaceByTask.removeValue(forKey: id)
+                    let reason = "timed out waiting for agent readiness"
+                    await dagStore.updateStatus(id, status: .failed, summary: reason)
+                    var failedNode = spawningNode
+                    failedNode.status = .failed
+                    failedNode.summary = reason
+                    return failedNode
+                }
+            } else {
+                sendToSurface(surfaceID, spec.initialCommand)
+                let node = SwarmTaskNode(
+                    id: id, lane: .pty, agentKind: spec.agentKind, role: spec.role,
+                    status: .spawning, surfaceID: surfaceID
+                )
+                await dagStore.recordSpawn(node)
+                return node
+            }
         }
     }
 

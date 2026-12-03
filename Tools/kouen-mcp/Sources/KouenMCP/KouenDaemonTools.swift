@@ -22,29 +22,34 @@ struct KouenDaemonTools: Sendable {
     private let subscriptionClient: DaemonClient
     private let isToolAllowed: @Sendable (String) -> Bool
     private let disabledError: @Sendable (String) -> JSONRPCError
+    private let sendRequest: (@Sendable (IPCRequest) async -> IPCResponse?)?
 
     init(
         client: DaemonClientActor = DaemonClientActor(),
         subscriptionClient: DaemonClient = DaemonClient(),
         isToolAllowed: @escaping @Sendable (String) -> Bool = { ToolPolicy.load().isToolAllowed($0) },
-        disabledError: @escaping @Sendable (String) -> JSONRPCError = { ToolPolicy.load().disabledError(for: $0) }
+        disabledError: @escaping @Sendable (String) -> JSONRPCError = { ToolPolicy.load().disabledError(for: $0) },
+        sendRequest: (@Sendable (IPCRequest) async -> IPCResponse?)? = nil
     ) {
         self.client = client
         self.subscriptionClient = subscriptionClient
         self.isToolAllowed = isToolAllowed
         self.disabledError = disabledError
+        self.sendRequest = sendRequest
     }
 
     init(
         client: DaemonClientActor = DaemonClientActor(),
         subscriptionClient: DaemonClient = DaemonClient(),
-        controlEnabled: @escaping @Sendable () -> Bool
+        controlEnabled: @escaping @Sendable () -> Bool,
+        sendRequest: (@Sendable (IPCRequest) async -> IPCResponse?)? = nil
     ) {
         self.init(
             client: client,
             subscriptionClient: subscriptionClient,
             isToolAllowed: { _ in controlEnabled() },
-            disabledError: { _ in Self.controlDisabledError }
+            disabledError: { _ in Self.controlDisabledError },
+            sendRequest: sendRequest
         )
     }
 
@@ -518,21 +523,38 @@ struct KouenDaemonTools: Sendable {
                 ))
             }
             let resolvedKind = AgentProviderRegistry.resolveKind(from: agent)
+            let kind = resolvedKind ?? .generic
+            let descriptor = AgentProviderRegistry.descriptor(for: kind)
+            let lane: String
+            if descriptor.headlessCapability.hasStructuredAdapter {
+                lane = "structured"
+            } else if descriptor.supportsInteractivePrompt {
+                lane = "pty"
+            } else {
+                return (nil, JSONRPCError(
+                    code: -32602,
+                    message: "kouenSpawnWorker(headless: true) doesn't support '\(agent)' — it's a GUI launcher with no structured adapter or interactive CLI prompt"
+                ))
+            }
             let agentKindRaw = resolvedKind?.rawValue ?? agent
             guard let response = await send(.swarmSpawn(
-                lane: "structured", agentKindRaw: agentKindRaw, cwd: cwd, initialCommand: prompt, role: nil, profile: profile
+                lane: lane, agentKindRaw: agentKindRaw, cwd: cwd, initialCommand: prompt, role: nil, profile: profile
             )) else {
                 return (nil, JSONRPCError(code: -32000, message: "daemon unavailable"))
             }
             switch response {
             case let .swarmTaskNode(node):
-                return (toolResult(json: .object([
+                var payload: [String: AnyCodable] = [
                     "taskId": .string(node.id.uuidString),
                     "lane": .string(node.lane),
                     "agent": .string(node.agentKind.rawValue),
                     "status": .string(node.status),
                     "promptSent": .string(prompt),
-                ])), nil)
+                ]
+                if let surfaceID = node.surfaceID {
+                    payload["surfaceId"] = .string(surfaceID)
+                }
+                return (toolResult(json: .object(payload)), nil)
             case let .error(message):
                 return (nil, JSONRPCError(code: -32602, message: message))
             default:
@@ -564,12 +586,15 @@ struct KouenDaemonTools: Sendable {
             ))
         }
 
+        let interactiveKind = AgentProviderRegistry.resolveKind(from: spawned.resolvedAgent) ?? .generic
+
         // Poll pane output until the CLI is ready (prompt signature detected, up to ~5s)
         for _ in 0..<25 {
             try? await Task.sleep(nanoseconds: 200_000_000)
             if let resp = await send(.capturePane(surfaceID: spawned.surfaceID, includeScrollback: false)),
                case let .text(output) = resp,
-               AgentAttentionDetector.detectPrompt(in: output) != nil {
+               AgentReadinessDetector.isReady(activity: nil, output: output, agentKind: interactiveKind)
+                || AgentAttentionDetector.detectPrompt(in: output) != nil {
                 break
             }
         }
@@ -1256,7 +1281,10 @@ struct KouenDaemonTools: Sendable {
     // MARK: - Helpers
 
     private func send(_ request: IPCRequest) async -> IPCResponse? {
-        try? await client.request(request)
+        if let sendRequest {
+            return await sendRequest(request)
+        }
+        return try? await client.request(request)
     }
 
     private func okResponse(for request: IPCRequest, expected: String) async -> (AnyCodable?, JSONRPCError?) {
