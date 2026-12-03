@@ -1,0 +1,38 @@
+Apps/Kouen/Sources/KouenApp/Services/PaneResourcePoller.swift
+  h_d82339d8725694 365,367,370-408
+Apps/Kouen/Sources/KouenApp/UI/Chrome/ContentAreaViewController.swift
+  h_d82339d8725694 224,246
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarListModel.swift
+  h_d82339d8725694 103,560-561,677-694,696-697,699-703
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarSessionListView.swift
+  h_d82339d8725694 718-755,758,838
+Apps/Kouen/Sources/KouenApp/UI/Terminal/TerminalTabBarView.swift
+  h_d82339d8725694 50,120,123,127,131,135-138,144,198,210-215,371-381,424,432-433,444,884-887,890-896
+Packages/KouenCore/Sources/KouenCore/Recovery/AgentRecoveryPolicy.swift
+  h_d82339d8725694 25-27,54-56
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  h_d82339d8725694 1142,1801,2631-2646
+Packages/KouenIPC/Sources/KouenIPC/IPCMessage.swift
+  h_d82339d8725694 81-82
+Packages/KouenIPC/Sources/KouenIPC/PaneNode.swift
+  h_d82339d8725694 164-185,201-202,210-211,219
+Tests/KouenAppTests/PaneResourcePollerTests.swift
+  h_d82339d8725694 250-296
+Tests/KouenCoreTests/AgentRecoveryPolicyTests.swift
+  h_d82339d8725694 22-24,30-56,60-75,174
+Tests/KouenCoreTests/IPCCodecTests.swift
+  h_d82339d8725694 46
+Tests/KouenDaemonTests/DaemonAgentRecoveryTests.swift
+  h_d82339d8725694 1-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5fb65aef34dce583bd0293add21c5f6bfd708367",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
