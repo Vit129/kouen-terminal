@@ -375,9 +375,11 @@ final class SidebarFooterModel {
 
 struct SidebarFooterView: View {
     let model: SidebarFooterModel
+    var quotaPoller: AgentQuotaPoller = .shared
     let onAddAPIKey: () -> Void
     let onNewSession: () -> Void
     let onPalette: () -> Void
+    var onOpenQuotaDashboard: () -> Void = {}
 
     var body: some View {
         let _ = model.chromeEpoch
@@ -388,7 +390,13 @@ struct SidebarFooterView: View {
             // buttons removed 2026-09-17 (P45 chrome cleanup) — Settings stays reachable via
             // ⌘, from the menu bar.
             FooterIconButton(symbol: "key", tooltip: "Add API Key", chromeEpoch: epoch, action: onAddAPIKey)
-            Spacer()
+            Spacer(minLength: 4)
+            SidebarQuotaView(
+                poller: quotaPoller,
+                chromeEpoch: epoch,
+                onOpenDashboard: onOpenQuotaDashboard
+            )
+            Spacer(minLength: 4)
             FooterIconButton(symbol: "command", tooltip: "Command palette (⌘K)", chromeEpoch: epoch, action: onPalette)
         }
         // Suppress unused warning — c is read via chromeEpoch-triggered body re-run in subviews

@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         FloatingPaneController.shared.install()
         AppIdleThrottle.shared.install()
         AIProviderAwakeService.shared.start()
+        AgentQuotaPoller.shared.start()
 
         // Fix #8 (RL-040): Swallow key/mouse events targeting views that lost their window.
         // On macOS 26.5 + Swift 6.3, the @objc thunk crashes with EXC_BAD_ACCESS
