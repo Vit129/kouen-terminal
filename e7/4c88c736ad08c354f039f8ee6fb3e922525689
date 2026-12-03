@@ -1,0 +1,50 @@
+Apps/Kouen/Sources/KouenApp/Settings/SwiftUI/SettingsAgentsView.swift
+  h_d82339d8725694 17-19
+Apps/Kouen/Sources/KouenApp/UI/History/AgentSessionHistoryView.swift
+  h_d82339d8725694 872
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/AutomationFormChoices.swift
+  h_d82339d8725694 89,99-100
+Packages/KouenCore/Sources/KouenCore/Agents/AgentAvailabilityChecker.swift
+  h_d82339d8725694 60-61,64
+Packages/KouenCore/Sources/KouenCore/Agents/AgentDetector.swift
+  h_d82339d8725694 668-672
+Packages/KouenCore/Sources/KouenCore/Agents/AgentHandoffBuilder.swift
+  h_d82339d8725694 64,66
+Packages/KouenCore/Sources/KouenCore/Agents/AgentHistoryScanner.swift
+  h_d82339d8725694 354-357
+Packages/KouenCore/Sources/KouenCore/Agents/AgentHookInstaller.swift
+  h_d82339d8725694 684
+Packages/KouenCore/Sources/KouenCore/Agents/MCPConfigWriter.swift
+  h_d82339d8725694 83-84
+Packages/KouenDaemon/Sources/KouenDaemon/ClaudeCodeHarness.swift
+  h_d82339d8725694 3,21
+Packages/KouenDaemon/Sources/KouenDaemon/CopilotAdapter.swift
+  h_d82339d8725694 44-46,51-71,86,96-100
+Packages/KouenIPC/Sources/KouenIPC/AgentExecutionProfile.swift
+  h_d82339d8725694 1-9
+Packages/KouenIPC/Sources/KouenIPC/AgentLaunchCommands.swift
+  h_d82339d8725694 4,58-60,208
+Packages/KouenIPC/Sources/KouenIPC/AgentProviderDescriptor.swift
+  h_d82339d8725694 1-609
+Packages/KouenIPC/Sources/KouenIPC/AgentSnapshot.swift
+  h_d82339d8725694 24,29,34
+Tests/KouenCoreTests/AgentProviderRegistryTests.swift
+  h_d82339d8725694 1-95
+Tests/KouenDaemonTests/HeadlessCLIAdapterTests.swift
+  h_d82339d8725694 3,166-172,177-183,190,204-241
+Tools/kouen-mcp/Sources/KouenMCP/KouenDaemonTools.swift
+  h_d82339d8725694 514,551-552,555,557,630-631
+Tools/kouen/Sources/KouenCLI/KouenCLI+MCP.swift
+  h_d82339d8725694 3,167-168,180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e74c88c736ad08c354f039f8ee6fb3e922525689",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
