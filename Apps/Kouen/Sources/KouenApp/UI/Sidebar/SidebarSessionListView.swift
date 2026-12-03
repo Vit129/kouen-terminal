@@ -92,7 +92,7 @@ struct SidebarSessionListView: View {
                                             }
                                         } header: {
                                             rowContent(rows[start])
-                                                .background(Color(nsColor: KouenDesign.chrome.sidebarBackground))
+                                                .background(.ultraThinMaterial)
                                         }
                                         .id(rows[start].id)
                                     } else {
