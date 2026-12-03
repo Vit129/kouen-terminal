@@ -122,6 +122,29 @@ public final class DaemonServer: @unchecked Sendable {
             closeSurface: { surfaceID in
                 _ = registryRef.handle(.closeSurface(surfaceID: surfaceID))
             },
+            waitForSurfaceReady: { surfaceID, agentKind, timeout in
+                let clock = ContinuousClock()
+                let deadline = clock.now + timeout
+                while clock.now < deadline {
+                    let activity: AgentActivity?
+                    if case let .agentInfo(snapshot) = registryRef.handle(.detectAgent(surfaceID: surfaceID)) {
+                        activity = snapshot?.activity
+                    } else {
+                        activity = nil
+                    }
+                    let output: String
+                    if case let .text(text) = registryRef.handle(.capturePane(surfaceID: surfaceID, includeScrollback: false)) {
+                        output = text
+                    } else {
+                        output = ""
+                    }
+                    if AgentReadinessDetector.isReady(activity: activity, output: output, agentKind: agentKind) {
+                        return true
+                    }
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+                return false
+            },
             startHarnessRun: { id, agentKind, prompt, cwd, profile, resumeSessionID in
                 await harness.start(id: id, agentKind: agentKind, prompt: prompt, cwd: cwd, profile: profile, model: nil, effort: nil, resumeSessionID: resumeSessionID)
             },
@@ -568,6 +591,11 @@ public final class DaemonServer: @unchecked Sendable {
                     if resolvedLane == .structured && !ClaudeCodeHarness.hasAdapter(for: agentKind) {
                         let supported = ClaudeCodeHarness.registeredAgentKinds.map(\.rawValue).joined(separator: ", ")
                         let msg = "headless: true has no adapter for '\(agentKindRaw)' — supported: \(supported). Pass headless: false (or omit it) to use the interactive pty path."
+                        self.replyAsync(.error(msg), to: fd, connection: connectionID)
+                        return
+                    }
+                    if resolvedLane == .pty && !AgentProviderRegistry.descriptor(for: agentKind).supportsInteractivePrompt {
+                        let msg = "agent '\(agentKindRaw)' does not support interactive prompts and cannot run in pty mode"
                         self.replyAsync(.error(msg), to: fd, connection: connectionID)
                         return
                     }

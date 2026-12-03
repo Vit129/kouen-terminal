@@ -102,6 +102,15 @@ public enum AgentLaunchCommands {
         configs[kind]?.sessionIDFlag != nil
     }
 
+    /// Full shell command string to start a fresh interactive CLI session for an agent,
+    /// or `nil` if the agent kind has no standalone interactive CLI launch command.
+    public static func launch(for kind: AgentKind) -> String? {
+        guard kind != .generic,
+              AgentProviderRegistry.descriptor(for: kind).supportsInteractivePrompt
+        else { return nil }
+        return launch(kind: kind, mode: .local, cwd: nil)
+    }
+
     /// Full shell command string to start a fresh agent session.
     public static func launch(kind: AgentKind, mode: AgentSessionMode, cwd: String? = nil) -> String {
         launch(kind: kind, mode: mode, cwd: cwd, model: nil, effort: nil, pinnedSessionID: nil)

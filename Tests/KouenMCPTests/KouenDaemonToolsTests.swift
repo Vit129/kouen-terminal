@@ -1,6 +1,7 @@
 import XCTest
 @testable import KouenMCP
 import KouenCore
+import KouenIPC
 
 final class KouenDaemonToolsTests: XCTestCase {
     private var temporaryDirectories: [URL] = []
@@ -162,6 +163,76 @@ final class KouenDaemonToolsTests: XCTestCase {
         XCTAssertNil(result)
         XCTAssertEqual(error?.code, -32602)
         XCTAssertTrue(error?.message.contains("invalid profile 'yolo'") == true)
+    }
+
+    func testKouenSpawnWorkerHeadlessRoutesInteractiveNonAdapterAgentsToPtyAndRefusesCursor() async {
+        actor RequestBox {
+            var lastLane: String?
+            var lastAgentRaw: String?
+            func record(lane: String, agentRaw: String) {
+                lastLane = lane
+                lastAgentRaw = agentRaw
+            }
+        }
+        let box = RequestBox()
+        let tools = KouenDaemonTools(
+            controlEnabled: { true },
+            sendRequest: { req in
+                guard case let .swarmSpawn(lane, agentKindRaw, _, _, _, _) = req else {
+                    return .error("unexpected")
+                }
+                await box.record(lane: lane, agentRaw: agentKindRaw)
+                let kind = AgentProviderRegistry.resolveKind(from: agentKindRaw) ?? .generic
+                return .swarmTaskNode(SwarmTaskNodeWire(
+                    id: UUID(), parentID: nil, lane: lane, agentKind: kind, role: nil,
+                    status: "working", summary: nil, tokens: nil, totalCostUSD: nil,
+                    worktreePath: nil, surfaceID: lane == "pty" ? "surf-1" : nil,
+                    startedAt: Date(), lastActivityAt: Date()
+                ))
+            }
+        )
+
+        // Kiro has no structured adapter, supports interactive prompt -> Lane B ("pty")
+        let (kiroResult, kiroError) = await tools.kouenSpawnWorker(
+            agent: "kiro", workspaceId: nil, cwd: nil,
+            worktreePath: nil, parentRepoPath: nil, taskName: nil,
+            prompt: "audit repo", headless: true
+        )
+        XCTAssertNil(kiroError)
+        XCTAssertNotNil(kiroResult)
+        let kiroLane = await box.lastLane
+        XCTAssertEqual(kiroLane, "pty")
+
+        // Gemini has no structured adapter, supports interactive prompt -> Lane B ("pty")
+        let (geminiResult, geminiError) = await tools.kouenSpawnWorker(
+            agent: "gemini", workspaceId: nil, cwd: nil,
+            worktreePath: nil, parentRepoPath: nil, taskName: nil,
+            prompt: "audit repo", headless: true
+        )
+        XCTAssertNil(geminiError)
+        XCTAssertNotNil(geminiResult)
+        let geminiLane = await box.lastLane
+        XCTAssertEqual(geminiLane, "pty")
+
+        // Claude has structured adapter -> Lane A ("structured")
+        let (claudeResult, claudeError) = await tools.kouenSpawnWorker(
+            agent: "claude", workspaceId: nil, cwd: nil,
+            worktreePath: nil, parentRepoPath: nil, taskName: nil,
+            prompt: "audit repo", headless: true
+        )
+        XCTAssertNil(claudeError)
+        XCTAssertNotNil(claudeResult)
+        let claudeLane = await box.lastLane
+        XCTAssertEqual(claudeLane, "structured")
+
+        // Cursor is GUI-only (no structured adapter, no interactive prompt) -> -32602 error
+        let (cursorResult, cursorError) = await tools.kouenSpawnWorker(
+            agent: "cursor", workspaceId: nil, cwd: nil,
+            worktreePath: nil, parentRepoPath: nil, taskName: nil,
+            prompt: "audit repo", headless: true
+        )
+        XCTAssertNil(cursorResult)
+        XCTAssertEqual(cursorError?.code, -32602)
     }
 
     func testKouenTaskGetRejectsInvalidUUID() async {

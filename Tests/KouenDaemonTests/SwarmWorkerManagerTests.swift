@@ -49,13 +49,16 @@ final class SwarmWorkerManagerTests: XCTestCase {
         recorder: CallRecorder,
         surfaceID: String? = "fakeSurfaceID",
         cancelResult: Bool = true,
-        harnessRunTimeout: Duration = .seconds(180)
+        harnessRunTimeout: Duration = .seconds(180),
+        waitForSurfaceReady: @escaping SwarmWorkerManager.WaitForSurfaceReady = { _, _, _ in true },
+        laneBReadinessTimeout: Duration = .seconds(15)
     ) -> SwarmWorkerManager {
         SwarmWorkerManager(
             dagStore: SwarmDAGStore(),
             createPTYSurface: { _ in surfaceID },
             sendToSurface: { sid, text in recorder.recordSurface(sid, text) },
             closeSurface: { sid in recorder.recordClose(sid) },
+            waitForSurfaceReady: waitForSurfaceReady,
             startHarnessRun: { id, kind, prompt, cwd, profile, resume in
                 recorder.recordHarness(id: id, prompt: prompt, cwd: cwd, resume: resume, kind: kind, profile: profile)
                 return ClaudeCodeHarness.RunSummary(id: id, state: .running, cwd: cwd, startedAt: Date())
@@ -67,7 +70,8 @@ final class SwarmWorkerManagerTests: XCTestCase {
             getHarnessRun: { id in
                 recorder.harnessSummary(id)
             },
-            harnessRunTimeout: harnessRunTimeout
+            harnessRunTimeout: harnessRunTimeout,
+            laneBReadinessTimeout: laneBReadinessTimeout
         )
     }
 
@@ -86,17 +90,56 @@ final class SwarmWorkerManagerTests: XCTestCase {
         XCTAssertEqual(snapshot.nodes.count, 1)
     }
 
-    func testSpawnPTYCreatesSurfaceSendsInitialCommandAndRecordsSpawningNode() async {
+    func testSpawnPTYLaunchesCLISendsPromptWhenReadyAndMarksWorking() async {
         let recorder = CallRecorder()
         let manager = makeManager(recorder: recorder)
-        let node = await manager.spawn(SwarmSpawnSpec(lane: .pty, agentKind: .codex, cwd: nil, initialCommand: "codex\n"))
+        let node = await manager.spawn(SwarmSpawnSpec(lane: .pty, agentKind: .codex, cwd: nil, initialCommand: "audit repo"))
+
+        XCTAssertEqual(node.lane, .pty)
+        XCTAssertEqual(node.status, .working)
+        XCTAssertEqual(node.surfaceID, "fakeSurfaceID")
+        XCTAssertEqual(recorder.surfaceCalls.count, 2)
+        XCTAssertEqual(recorder.surfaceCalls[0].surfaceID, "fakeSurfaceID")
+        XCTAssertEqual(recorder.surfaceCalls[0].text, "codex\n")
+        XCTAssertEqual(recorder.surfaceCalls[1].surfaceID, "fakeSurfaceID")
+        XCTAssertEqual(recorder.surfaceCalls[1].text, "audit repo\n")
+    }
+
+    func testSpawnPTYTimeoutClosesSurfaceAndMarksFailed() async {
+        let recorder = CallRecorder()
+        let manager = makeManager(
+            recorder: recorder,
+            waitForSurfaceReady: { _, _, _ in false },
+            laneBReadinessTimeout: .milliseconds(50)
+        )
+        let node = await manager.spawn(SwarmSpawnSpec(lane: .pty, agentKind: .gemini, cwd: nil, initialCommand: "audit repo"))
+
+        XCTAssertEqual(node.lane, .pty)
+        XCTAssertEqual(node.status, .failed)
+        XCTAssertEqual(node.summary, "timed out waiting for agent readiness")
+        XCTAssertEqual(recorder.closeCalls, ["fakeSurfaceID"])
+        XCTAssertEqual(recorder.surfaceCalls.count, 1, "must not send prompt after readiness timeout")
+        XCTAssertEqual(recorder.surfaceCalls[0].text, "gemini\n")
+
+        // surfaceByTask must be cleaned up on timeout so follow-up send returns false.
+        let sendAfterTimeout = await manager.send(taskID: node.id, text: "hello")
+        XCTAssertFalse(sendAfterTimeout)
+
+        let snapshot = await manager.snapshot()
+        XCTAssertEqual(snapshot.nodes.first?.status, .failed)
+        XCTAssertEqual(snapshot.nodes.first?.summary, "timed out waiting for agent readiness")
+    }
+
+    func testSpawnPTYGenericAgentSendsInitialCommandDirectly() async {
+        let recorder = CallRecorder()
+        let manager = makeManager(recorder: recorder)
+        let node = await manager.spawn(SwarmSpawnSpec(lane: .pty, agentKind: .generic, cwd: nil, initialCommand: "custom-cmd\n"))
 
         XCTAssertEqual(node.lane, .pty)
         XCTAssertEqual(node.status, .spawning)
         XCTAssertEqual(node.surfaceID, "fakeSurfaceID")
         XCTAssertEqual(recorder.surfaceCalls.count, 1)
-        XCTAssertEqual(recorder.surfaceCalls[0].surfaceID, "fakeSurfaceID")
-        XCTAssertEqual(recorder.surfaceCalls[0].text, "codex\n")
+        XCTAssertEqual(recorder.surfaceCalls[0].text, "custom-cmd\n")
     }
 
     func testSpawnPTYWhenSurfaceCreationFailsRecordsFailedNode() async {
@@ -114,13 +157,13 @@ final class SwarmWorkerManagerTests: XCTestCase {
     func test_TS0011_sendToPTYWorkerTypesTextAndSetsWorking() async {
         let recorder = CallRecorder()
         let manager = makeManager(recorder: recorder)
-        let node = await manager.spawn(SwarmSpawnSpec(lane: .pty, agentKind: .codex, cwd: nil, initialCommand: "codex\n"))
+        let node = await manager.spawn(SwarmSpawnSpec(lane: .pty, agentKind: .codex, cwd: nil, initialCommand: "initial task"))
 
         let result = await manager.send(taskID: node.id, text: "do the thing")
         XCTAssertTrue(result)
-        XCTAssertEqual(recorder.surfaceCalls.count, 2)
-        XCTAssertEqual(recorder.surfaceCalls[1].surfaceID, "fakeSurfaceID")
-        XCTAssertEqual(recorder.surfaceCalls[1].text, "do the thing")
+        XCTAssertEqual(recorder.surfaceCalls.count, 3)
+        XCTAssertEqual(recorder.surfaceCalls[2].surfaceID, "fakeSurfaceID")
+        XCTAssertEqual(recorder.surfaceCalls[2].text, "do the thing")
 
         let snapshot = await manager.snapshot()
         XCTAssertEqual(snapshot.nodes.count, 1)
