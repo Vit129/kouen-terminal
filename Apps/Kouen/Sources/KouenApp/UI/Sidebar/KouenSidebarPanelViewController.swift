@@ -1063,12 +1063,19 @@ final class KouenSidebarPanelViewController: NSViewController {
     private func setupFooterView() {
         let hosting = NSHostingView(rootView: SidebarFooterView(
             model: sidebarFooterModel,
+            quotaPoller: .shared,
             onAddAPIKey: {
                 SettingsModelsFocus.request(.anthropic)
                 SettingsWindowController.show(page: SettingsRootView.Page.models.rawValue)
             },
             onNewSession: { [weak self] in self?.addSession() },
-            onPalette: { [weak self] in self?.openPalette() }
+            onPalette: { [weak self] in self?.openPalette() },
+            onOpenQuotaDashboard: {
+                let url = AgentQuotaPoller.dashboardURL
+                if SessionCoordinator.shared.splitPaneCoordinator.openBrowserPane(url: url, direction: .horizontal) == nil {
+                    NSWorkspace.shared.open(url)
+                }
+            }
         ))
         hosting.translatesAutoresizingMaskIntoConstraints = false
         footerHostingView = hosting
