@@ -1,0 +1,18 @@
+Packages/KouenTerminalEngine/Sources/KouenTerminalEngine/URLDetection.swift
+  h_d82339d8725694 26-27,31,56-57,60,103-106,203-211,215,227-243,249-303,321-353
+Packages/KouenTerminalKit/Sources/KouenTerminalKit/KouenTerminalSurfaceView+SelectionAndLinks.swift
+  h_d82339d8725694 236,265-295,317-320,596-602,612,622,625,628
+Tests/KouenTerminalEngineTests/EngineConformanceTests.swift
+  h_d82339d8725694 290-329
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9d4a8c9df9a8c43173ffeb6901ac443c3e834bc3",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
