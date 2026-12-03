@@ -57,22 +57,11 @@ public enum AgentAvailabilityChecker {
     /// login. Absence doesn't prove "never authenticated" (some agents only use env vars), so
     /// this is a heuristic hint for the UI, not a hard guarantee.
     private static func hasNativeConfig(for kind: AgentKind) -> Bool {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let candidates: [String]
-        switch kind {
-        case .claudeCode:
-            candidates = [".claude/.credentials.json", ".claude.json"]
-        case .codex:
-            candidates = [".codex/auth.json"]
-        case .gemini, .antigravity:
-            candidates = [".gemini/antigravity-cli/brain", ".config/gcloud/application_default_credentials.json"]
-        case .cursor:
-            candidates = [".cursor/config.json"]
-        case .copilot:
-            candidates = [".copilot/config.json", ".copilot/session-store.db"]
-        default:
+        let candidates = AgentProviderRegistry.descriptor(for: kind).nativeAuthPaths
+        if candidates.isEmpty {
             return true // No known config-file convention: don't flag a false "needs key".
         }
+        let home = FileManager.default.homeDirectoryForCurrentUser
         return candidates.contains { FileManager.default.fileExists(atPath: home.appendingPathComponent($0).path) }
     }
 }

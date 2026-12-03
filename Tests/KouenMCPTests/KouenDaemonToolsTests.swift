@@ -152,6 +152,18 @@ final class KouenDaemonToolsTests: XCTestCase {
         XCTAssertEqual(error, KouenDaemonTools.controlDisabledError)
     }
 
+    func testKouenSpawnWorkerHeadlessRejectsInvalidProfileFailClosed() async {
+        let tools = KouenDaemonTools(controlEnabled: { true })
+        let (result, error) = await tools.kouenSpawnWorker(
+            agent: "copilot", workspaceId: nil, cwd: nil,
+            worktreePath: nil, parentRepoPath: nil, taskName: nil,
+            prompt: "audit repo", headless: true, profile: "yolo"
+        )
+        XCTAssertNil(result)
+        XCTAssertEqual(error?.code, -32602)
+        XCTAssertTrue(error?.message.contains("invalid profile 'yolo'") == true)
+    }
+
     func testKouenTaskGetRejectsInvalidUUID() async {
         let tools = KouenDaemonTools(controlEnabled: { true })
         let (result, error) = await tools.taskGet(id: "not-a-uuid")

@@ -665,22 +665,11 @@ public struct AgentTable: Codable, Sendable {
         self.entries = entries
     }
 
-    public static let `default` = AgentTable(entries: [
-        AgentTableEntry(kind: .codex, executables: ["codex", "codex-cli"]),
-        AgentTableEntry(kind: .claudeCode, executables: ["claude", "claude-code", "claude-cli"]),
-        AgentTableEntry(kind: .cursor, executables: ["cursor-agent", "cursor", "cursor-cli"]),
-        AgentTableEntry(kind: .grok, executables: ["grok", "grok-build", "grok-cli"]),
-        AgentTableEntry(kind: .pi, executables: ["pi", "pi-cli"]),
-        AgentTableEntry(kind: .hermes, executables: ["hermes"]),
-        AgentTableEntry(kind: .openClaw, executables: ["openclaw", "openclaude"]),
-        AgentTableEntry(kind: .openCode, executables: ["opencode"]),
-        AgentTableEntry(kind: .aider, executables: ["aider"]),
-        AgentTableEntry(kind: .gemini, executables: ["gemini", "gemini-cli"]),
-        AgentTableEntry(kind: .goose, executables: ["goose"]),
-        AgentTableEntry(kind: .antigravity, executables: ["antigravity", "antigravity-cli", "agy"]),
-        AgentTableEntry(kind: .kiro, executables: ["kiro", "kiro-cli"]),
-        AgentTableEntry(kind: .copilot, executables: ["copilot", "copilot-cli", "github-copilot"]),
-    ])
+    public static let `default` = AgentTable(
+        entries: AgentProviderRegistry.all
+            .filter { !$0.executables.isEmpty }
+            .map { AgentTableEntry(kind: $0.kind, executables: $0.executables) }
+    )
 
     public static func loadFromDisk() -> AgentTable {
         let path = KouenPaths.applicationSupport.appendingPathComponent("agents.json")

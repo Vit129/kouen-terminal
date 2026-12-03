@@ -1,5 +1,6 @@
 import Foundation
 import KouenCore
+import KouenIPC
 
 /// One request to spawn a fleet worker. `initialCommand` means different things per lane:
 /// Lane A (`.structured`): the actual prompt sent to `ClaudeCodeHarness.start`.
@@ -14,13 +15,22 @@ public struct SwarmSpawnSpec: Sendable {
     public var cwd: String?
     public var initialCommand: String
     public var role: String?
+    public var profile: AgentExecutionProfile
 
-    public init(lane: SwarmLane, agentKind: AgentKind, cwd: String? = nil, initialCommand: String, role: String? = nil) {
+    public init(
+        lane: SwarmLane,
+        agentKind: AgentKind,
+        cwd: String? = nil,
+        initialCommand: String,
+        role: String? = nil,
+        profile: AgentExecutionProfile = .edit
+    ) {
         self.lane = lane
         self.agentKind = agentKind
         self.cwd = cwd
         self.initialCommand = initialCommand
         self.role = role
+        self.profile = profile
     }
 }
 
@@ -39,6 +49,7 @@ public actor SwarmWorkerManager {
         _ agentKind: AgentKind,
         _ prompt: String,
         _ cwd: String,
+        _ profile: AgentExecutionProfile,
         _ resumeSessionID: UUID?
     ) async -> ClaudeCodeHarness.RunSummary
     public typealias CancelHarnessRun = @Sendable (_ id: UUID) async -> Bool
@@ -71,6 +82,7 @@ public actor SwarmWorkerManager {
         var runID: UUID
         let agentKind: AgentKind
         let cwd: String
+        let profile: AgentExecutionProfile
     }
 
     /// Lane B (interactive/PTY): maps task ID -> terminal surface ID where the agent process runs.
@@ -109,10 +121,10 @@ public actor SwarmWorkerManager {
         switch spec.lane {
         case .structured:
             let cwd = spec.cwd ?? FileManager.default.currentDirectoryPath
-            laneAByTask[id] = LaneATask(runID: id, agentKind: spec.agentKind, cwd: cwd)
+            laneAByTask[id] = LaneATask(runID: id, agentKind: spec.agentKind, cwd: cwd, profile: spec.profile)
             let node = SwarmTaskNode(id: id, lane: .structured, agentKind: spec.agentKind, role: spec.role, status: .working)
             await dagStore.recordSpawn(node)
-            _ = await startHarnessRun(id, spec.agentKind, spec.initialCommand, cwd, nil)
+            _ = await startHarnessRun(id, spec.agentKind, spec.initialCommand, cwd, spec.profile, nil)
             pollForCompletion(taskID: id, runID: id)
             return node
         case .pty:
@@ -161,7 +173,7 @@ public actor SwarmWorkerManager {
         let newRunID = UUID()
         laneAByTask[taskID]?.runID = newRunID
         await dagStore.updateStatus(taskID, status: .working)
-        _ = await startHarnessRun(newRunID, task.agentKind, text, task.cwd, resumeUUID)
+        _ = await startHarnessRun(newRunID, task.agentKind, text, task.cwd, task.profile, resumeUUID)
         guard laneAByTask[taskID]?.runID == newRunID else {
             // Terminated while the run was launching — don't leave an orphaned run behind.
             _ = await cancelHarnessRun(newRunID)

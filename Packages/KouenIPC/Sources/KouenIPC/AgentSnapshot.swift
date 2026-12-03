@@ -21,65 +21,17 @@ public enum AgentKind: String, Codable, Sendable, CaseIterable, CodingKeyReprese
     case generic
 
     public var displayName: String {
-        switch self {
-        case .codex: return "Codex"
-        case .claudeCode: return "Claude Code"
-        case .cursor: return "Cursor Agent"
-        case .grok: return "Grok"
-        case .pi: return "Pi"
-        case .hermes: return "Hermes"
-        case .openClaw: return "OpenClaw"
-        case .openCode: return "OpenCode"
-        case .aider: return "Aider"
-        case .gemini: return "Gemini"
-        case .goose: return "Goose"
-        case .antigravity: return "Antigravity"
-        case .kiro: return "Kiro"
-        case .copilot: return "GitHub Copilot"
-        case .generic: return "Agent"
-        }
+        AgentProviderRegistry.descriptor(for: self).displayName
     }
 
     /// Two-letter chip shown in the sidebar (uppercase, fixed-width).
     public var chip: String {
-        switch self {
-        case .codex: return "CX"
-        case .claudeCode: return "CC"
-        case .cursor: return "CU"
-        case .grok: return "GK"
-        case .pi: return "PI"
-        case .hermes: return "HM"
-        case .openClaw: return "CL"
-        case .openCode: return "OC"
-        case .aider: return "AI"
-        case .gemini: return "GM"
-        case .goose: return "GS"
-        case .antigravity: return "AV"
-        case .kiro: return "KR"
-        case .copilot: return "GH"
-        case .generic: return "AG"
-        }
+        AgentProviderRegistry.descriptor(for: self).chip
     }
 
     /// Hex color (without #) used for the status dot when this agent is running.
     public var dotHex: String {
-        switch self {
-        case .codex: return "10a37f"
-        case .claudeCode: return "c47b58"
-        case .cursor: return "5cc8ff"
-        case .grok: return "1d9bf0"
-        case .pi: return "b48cff"
-        case .hermes: return "ff7e6b"
-        case .openClaw: return "f5a623"
-        case .openCode: return "56b6c2"
-        case .aider: return "6ee7b7"
-        case .gemini: return "8ab4f8"
-        case .goose: return "f4b400"
-        case .antigravity: return "3186ff"
-        case .kiro: return "8b5cf6"
-        case .copilot: return "6e7781"
-        case .generic: return "9aa0a6"
-        }
+        AgentProviderRegistry.descriptor(for: self).dotHex
     }
 
     /// Shell command to resume a session given its session ID and session mode.

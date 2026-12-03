@@ -499,7 +499,7 @@ struct KouenDaemonTools: Sendable {
     func kouenSpawnWorker(
         agent: String, workspaceId: String?, cwd: String?,
         worktreePath: String?, parentRepoPath: String?, taskName: String?,
-        prompt: String, headless: Bool = false
+        prompt: String, headless: Bool = false, profile: String? = nil
     ) async -> (AnyCodable?, JSONRPCError?) {
         guard isToolAllowed("kouenSpawnWorker") else { return (nil, disabledError("kouenSpawnWorker")) }
 
@@ -511,10 +511,16 @@ struct KouenDaemonTools: Sendable {
         // antigravity, copilot) fails with a clear daemon-side error rather than silently doing
         // nothing; kiro/gemini/cursor have no headless adapter at all and stay pty-only.
         if headless {
-            let resolvedKind = AgentHookInstaller.resolveAgentName(agent)
+            if let profile, AgentExecutionProfile(rawValue: profile) == nil {
+                return (nil, JSONRPCError(
+                    code: -32602,
+                    message: "invalid profile '\(profile)' — expected 'readonly' or 'edit'"
+                ))
+            }
+            let resolvedKind = AgentProviderRegistry.resolveKind(from: agent)
             let agentKindRaw = resolvedKind?.rawValue ?? agent
             guard let response = await send(.swarmSpawn(
-                lane: "structured", agentKindRaw: agentKindRaw, cwd: cwd, initialCommand: prompt, role: nil
+                lane: "structured", agentKindRaw: agentKindRaw, cwd: cwd, initialCommand: prompt, role: nil, profile: profile
             )) else {
                 return (nil, JSONRPCError(code: -32000, message: "daemon unavailable"))
             }
@@ -548,12 +554,13 @@ struct KouenDaemonTools: Sendable {
         // it as an arbitrary shell command instead of handing it to an agent, unlike every
         // other AgentKind where the prompt safely goes to that agent's own conversational
         // input. The session is already spawned; just refuse to auto-type into it.
-        guard spawned.resolvedAgent.lowercased() != "cursor" else {
+        if let kind = AgentProviderRegistry.resolveKind(from: spawned.resolvedAgent),
+           !AgentProviderRegistry.descriptor(for: kind).supportsInteractivePrompt {
             return (nil, JSONRPCError(
                 code: -32602,
-                message: "kouenSpawnWorker doesn't support 'cursor' — it's a GUI launcher, not an interactive "
+                message: "kouenSpawnWorker doesn't support '\(spawned.resolvedAgent)' — it's a GUI launcher, not an interactive "
                     + "agent, so a follow-up prompt would run as a shell command instead of reaching an agent. "
-                    + "Session \(spawned.sessionID.uuidString) was spawned; use kouenSpawnAgent for cursor instead."
+                    + "Session \(spawned.sessionID.uuidString) was spawned; use kouenSpawnAgent for \(spawned.resolvedAgent) instead."
             ))
         }
 
@@ -626,8 +633,8 @@ struct KouenDaemonTools: Sendable {
         guard ok else {
             return (nil, JSONRPCError(
                 code: -32000,
-                message: "no PTY worker bound to task \(taskId) — either it's unknown, or it's a Lane A "
-                    + "(structured) worker, which has no follow-up-turn support yet"
+                message: "no worker bound to task \(taskId) — either it's unknown, or for a Lane A (structured) "
+                    + "worker it has no captured session ID yet (wait for the initial run to finish)"
             ))
         }
         return (toolResult(json: .object(["taskId": .string(taskId), "sent": .bool(true)])), nil)
@@ -1058,7 +1065,8 @@ struct KouenDaemonTools: Sendable {
     }
 
     private static func automationJSON(_ automation: AutomationSummary) -> AnyCodable {
-        .object([
+        let iso = ISO8601DateFormatter()
+        var dict: [String: AnyCodable] = [
             "id": .string(automation.id.uuidString),
             "repoPath": .string(automation.repoPath),
             "workspaceId": automation.workspaceID.map { AnyCodable.string($0.uuidString) } ?? .null,
@@ -1072,20 +1080,21 @@ struct KouenDaemonTools: Sendable {
             "cron": automation.schedule?.cron.map(AnyCodable.string) ?? .null,
             "precheckCommand": automation.precheckCommand.map(AnyCodable.string) ?? .null,
             "precheckTimeoutSeconds": automation.precheckTimeoutSeconds.map(AnyCodable.int) ?? .null,
-            "model": automation.model.map(AnyCodable.string) ?? .null,
-            "effort": automation.effort.map(AnyCodable.string) ?? .null,
-            "workspaceMode": .string(automation.workspaceMode == "worktree" ? "worktree" : "current"),
-            "baseBranch": automation.baseBranch.map(AnyCodable.string) ?? .null,
-            "graceSeconds": automation.graceSeconds.map(AnyCodable.int) ?? .null,
-            "sessionMode": .string(automation.sessionMode == "reuse" ? "reuse" : "fresh"),
-            "lastSessionId": automation.lastSessionID.map(AnyCodable.string) ?? .null,
-            "enabled": .bool(automation.enabled),
-            "lastRunAt": automation.lastRunAt.map { AnyCodable.string(ISO8601DateFormatter().string(from: $0)) } ?? .null,
-            "lastRunStatus": automation.lastRunStatus.map(AnyCodable.string) ?? .null,
-            "nextRunAt": automation.nextRunAt.map { AnyCodable.string(ISO8601DateFormatter().string(from: $0)) } ?? .null,
-            "createdAt": .string(ISO8601DateFormatter().string(from: automation.createdAt)),
-            "updatedAt": .string(ISO8601DateFormatter().string(from: automation.updatedAt)),
-        ])
+        ]
+        dict["model"] = automation.model.map(AnyCodable.string) ?? .null
+        dict["effort"] = automation.effort.map(AnyCodable.string) ?? .null
+        dict["workspaceMode"] = .string(automation.workspaceMode == "worktree" ? "worktree" : "current")
+        dict["baseBranch"] = automation.baseBranch.map(AnyCodable.string) ?? .null
+        dict["graceSeconds"] = automation.graceSeconds.map(AnyCodable.int) ?? .null
+        dict["sessionMode"] = .string(automation.sessionMode == "reuse" ? "reuse" : "fresh")
+        dict["lastSessionId"] = automation.lastSessionID.map(AnyCodable.string) ?? .null
+        dict["enabled"] = .bool(automation.enabled)
+        dict["lastRunAt"] = automation.lastRunAt.map { AnyCodable.string(iso.string(from: $0)) } ?? .null
+        dict["lastRunStatus"] = automation.lastRunStatus.map(AnyCodable.string) ?? .null
+        dict["nextRunAt"] = automation.nextRunAt.map { AnyCodable.string(iso.string(from: $0)) } ?? .null
+        dict["createdAt"] = .string(iso.string(from: automation.createdAt))
+        dict["updatedAt"] = .string(iso.string(from: automation.updatedAt))
+        return .object(dict)
     }
 
     // MARK: - Agent Routing Rules (M2)

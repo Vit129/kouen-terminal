@@ -199,9 +199,10 @@ struct ToolRegistry: Sendable {
                 param("taskName", "string", "Display-name override for the tab, e.g. the Task title it's working on (optional)"),
                 param("prompt", "string", "The prompt to type into the agent once it's ready"),
                 param("headless", "boolean", "Agent Swarm Core: spawn with no Tab/Pane instead of a visible session (optional, default false). Supported headless agents: 'claude', 'codex', 'antigravity', 'copilot' — see kouenSwarmList/Input/Terminate for managing headless workers"),
+                param("profile", "string", "Permission profile for headless workers: 'readonly' or 'edit' (optional, default 'edit')"),
             ]),
             toolDef("kouenSwarmList", "List Agent Swarm Core fleet workers (both headless-Claude and pty-backed lanes) and their status", []),
-            toolDef("kouenSwarmInput", "Type text into a headless Lane B (pty-backed) fleet worker's surface, or start a follow-up turn on a finished Lane A worker (claude/antigravity/codex; rejected while running) by resuming its CLI session. Requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1", [
+            toolDef("kouenSwarmInput", "Type text into a headless Lane B (pty-backed) fleet worker's surface, or start a follow-up turn on a finished Lane A worker (claude/antigravity/codex/copilot; rejected while running) by resuming its CLI session. Requires MCP policy allowlist or KOUEN_MCP_ALLOW_CONTROL=1", [
                 param("taskId", "string", "Task id returned by kouenSpawnWorker(headless: true)"),
                 param("text", "string", "Text to type into the worker"),
             ]),
@@ -1139,7 +1140,8 @@ struct ToolRegistry: Sendable {
             worktreePath: optionalStringArg(args["worktreePath"]),
             parentRepoPath: optionalStringArg(args["parentRepoPath"]),
             taskName: optionalStringArg(args["taskName"]),
-            prompt: prompt, headless: boolArg(args["headless"], default: false)
+            prompt: prompt, headless: boolArg(args["headless"], default: false),
+            profile: optionalStringArg(args["profile"])
         )
     }
 

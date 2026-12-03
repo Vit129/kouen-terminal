@@ -1,7 +1,7 @@
 import Foundation
 
 /// Launch and resume configuration for an agent family.
-public struct AgentLaunchConfig: Sendable {
+public struct AgentLaunchConfig: Sendable, Equatable {
     public enum ResumeStyle: Sendable, Equatable {
         /// Subcommand style: e.g. `codex resume <sessionID>`
         case subcommand(String)
@@ -55,146 +55,9 @@ public enum AgentLaunchCommands {
     public static let remoteControlNamePrefix = "kouen"
 
     /// Declarative launch and resume configs per agent kind.
-    public static let configs: [AgentKind: AgentLaunchConfig] = [
-        .claudeCode: AgentLaunchConfig(
-            binary: "claude",
-            supportedModes: [.local, .remoteControl, .cloud],
-            cloudFallback: .remoteControl,
-            launchFlags: [
-                .cloud: ["--cloud"],
-                .remoteControl: ["--remote-control", "--remote-control-session-name-prefix", remoteControlNamePrefix]
-            ],
-            resumeStyle: .flag("--resume"),
-            appendModeFlagsOnResume: true,
-            modelFlag: "--model",
-            effortFlag: "--effort",
-            sessionIDFlag: "--session-id"
-        ),
-        .antigravity: AgentLaunchConfig(
-            binary: "agy",
-            supportedModes: [.local, .remoteControl],
-            cloudFallback: .remoteControl,
-            launchFlags: [
-                .remoteControl: ["--remote-control"]
-            ],
-            resumeStyle: .flag("--conversation"),
-            appendModeFlagsOnResume: true,
-            modelFlag: "--model",
-            effortFlag: "--effort"
-        ),
-        .copilot: AgentLaunchConfig(
-            binary: "copilot",
-            supportedModes: [.local, .remoteControl],
-            cloudFallback: .remoteControl,
-            launchFlags: [
-                .remoteControl: ["--remote"]
-            ],
-            resumeStyle: .flag("--resume"),
-            appendModeFlagsOnResume: true
-        ),
-        .codex: AgentLaunchConfig(
-            binary: "codex",
-            supportedModes: [.local, .remoteControl],
-            cloudFallback: .remoteControl,
-            launchFlags: [:],
-            resumeStyle: .subcommand("resume"),
-            appendModeFlagsOnResume: false,
-            modelFlag: "-m",
-            effortFlag: "-c",
-            effortValuePrefix: "model_reasoning_effort="
-        ),
-        .hermes: AgentLaunchConfig(
-            binary: "hermes",
-            supportedModes: [.local, .remoteControl],
-            cloudFallback: .remoteControl,
-            launchFlags: [
-                .remoteControl: ["--remote"]
-            ],
-            resumeStyle: .flag("--resume"),
-            appendModeFlagsOnResume: true
-        ),
-        .cursor: AgentLaunchConfig(
-            binary: "cursor",
-            supportedModes: [.local],
-            cloudFallback: .local,
-            launchFlags: [:],
-            resumeStyle: .none,
-            appendModeFlagsOnResume: false
-        ),
-        .gemini: AgentLaunchConfig(
-            binary: "gemini",
-            supportedModes: [.local],
-            cloudFallback: .local,
-            launchFlags: [:],
-            resumeStyle: .flag("--resume"),
-            appendModeFlagsOnResume: false,
-            modelFlag: "--model"
-        ),
-        .kiro: AgentLaunchConfig(
-            binary: "kiro",
-            supportedModes: [.local],
-            cloudFallback: .local,
-            launchFlags: [:],
-            resumeStyle: .flag("--resume"),
-            appendModeFlagsOnResume: false
-        ),
-        .grok: AgentLaunchConfig(
-            binary: "grok",
-            supportedModes: [.local],
-            cloudFallback: .local,
-            launchFlags: [:],
-            resumeStyle: .flag("--resume"),
-            appendModeFlagsOnResume: false
-        ),
-        .pi: AgentLaunchConfig(
-            binary: "pi",
-            supportedModes: [.local],
-            cloudFallback: .local,
-            launchFlags: [:],
-            resumeStyle: .flag("--resume"),
-            appendModeFlagsOnResume: false
-        ),
-        .openClaw: AgentLaunchConfig(
-            binary: "openclaw",
-            supportedModes: [.local],
-            cloudFallback: .local,
-            launchFlags: [:],
-            resumeStyle: .flag("--resume"),
-            appendModeFlagsOnResume: false
-        ),
-        .openCode: AgentLaunchConfig(
-            binary: "opencode",
-            supportedModes: [.local],
-            cloudFallback: .local,
-            launchFlags: [:],
-            resumeStyle: .flag("--resume"),
-            appendModeFlagsOnResume: false
-        ),
-        .aider: AgentLaunchConfig(
-            binary: "aider",
-            supportedModes: [.local],
-            cloudFallback: .local,
-            launchFlags: [:],
-            resumeStyle: .none,
-            appendModeFlagsOnResume: false
-        ),
-        .goose: AgentLaunchConfig(
-            binary: "goose",
-            supportedModes: [.local],
-            cloudFallback: .local,
-            launchFlags: [:],
-            resumeStyle: .subcommand("resume"),
-            appendModeFlagsOnResume: false
-        ),
-        .generic: AgentLaunchConfig(
-            binary: "agent",
-            supportedModes: [.local],
-            cloudFallback: .local,
-            launchFlags: [:],
-            resumeStyle: .flag("--resume"),
-            appendModeFlagsOnResume: false
-        )
-    ]
+    public static let configs: [AgentKind: AgentLaunchConfig] = Dictionary(
+        uniqueKeysWithValues: AgentProviderRegistry.all.map { ($0.kind, $0.launchConfig) }
+    )
 
     /// Resolved session mode for an agent kind, falling back to supported modes.
     /// E.g. Antigravity, Copilot, and Codex do not have interactive cloud CLI sessions;
@@ -342,38 +205,6 @@ public enum AgentLaunchCommands {
 
     /// Resolves common agent alias strings into an `AgentKind`.
     public static func kind(from string: String) -> AgentKind? {
-        let lower = string.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        switch lower {
-        case "claude", "claude-code", "claudecode", "cc":
-            return .claudeCode
-        case "codex", "cx":
-            return .codex
-        case "agy", "antigravity", "ag":
-            return .antigravity
-        case "copilot", "github-copilot", "gh-copilot", "gh":
-            return .copilot
-        case "kiro", "kiro-cli":
-            return .kiro
-        case "gemini":
-            return .gemini
-        case "cursor":
-            return .cursor
-        case "hermes":
-            return .hermes
-        case "openclaw", "claw":
-            return .openClaw
-        case "opencode":
-            return .openCode
-        case "aider":
-            return .aider
-        case "goose":
-            return .goose
-        case "grok":
-            return .grok
-        case "pi":
-            return .pi
-        default:
-            return AgentKind(rawValue: lower)
-        }
+        AgentProviderRegistry.resolveKind(from: string)
     }
 }

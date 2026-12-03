@@ -1,5 +1,6 @@
 import Foundation
 import KouenCore
+import KouenIPC
 
 /// Drives headless CLI subprocesses (such as `claude -p --output-format stream-json`)
 /// instead of the pty-pane screen-scrape `kouenSpawnAgent` uses. Built to
@@ -17,10 +18,7 @@ import KouenCore
 /// `CodexAdapter`, `AgyAdapter`, `CopilotAdapter` by default) — the engine looks one up per
 /// `start()` call by the caller-supplied `agentKind`.
 public actor ClaudeCodeHarness {
-    public enum Profile: String, Sendable {
-        case readonly
-        case edit
-    }
+    public typealias Profile = AgentExecutionProfile
 
     public enum RunState: String, Codable, Sendable {
         case running

@@ -41,18 +41,34 @@ public struct CopilotAdapter: HeadlessCLIAdapter {
         shellPath.hasSuffix("zsh") ? "whence -p copilot" : "type -P copilot"
     }
 
-    /// `--allow-all-tools` is required for non-interactive mode per the CLI's own help text
-    /// ("required for non-interactive mode") — headless has no UI to answer permission
-    /// prompts, matching every other adapter's "the profile/mode flag is the entire
-    /// permission boundary" shape. There is no separate readonly/edit distinction exposed by
-    /// this CLI's flags (`--allow-all-tools` is all-or-nothing) — `profile` is accepted per
-    /// the protocol but doesn't change the argument list; edit-vs-readonly enforcement for
-    /// Copilot would need a real allow/deny tool list, which is future work, not invented here.
+    /// Uses `--allow-tool` / `--deny-tool` rules (verified against `copilot 1.0.119`
+    /// `copilot help permissions`) to enforce `.readonly` vs `.edit` in non-interactive `-p` mode
+    /// where deny rules take precedence over allow rules.
     public func buildArguments(
         id: UUID, prompt: String, profile: ClaudeCodeHarness.Profile,
         model: String?, effort: String?, resumeSessionID: UUID?
     ) -> [String] {
-        var args = ["-p", prompt, "--output-format", "json", "--allow-all-tools", "--no-color"]
+        var args = ["-p", prompt, "--output-format", "json", "--no-color"]
+        switch profile {
+        case .readonly:
+            args += [
+                "--allow-tool", "read",
+                "--allow-tool", "url",
+                "--deny-tool", "write",
+                "--deny-tool", "shell",
+            ]
+        case .edit:
+            args += [
+                "--allow-tool", "read",
+                "--allow-tool", "write",
+                "--allow-tool", "shell(git status:*)",
+                "--allow-tool", "shell(git diff:*)",
+                "--allow-tool", "shell(git log:*)",
+                "--deny-tool", "shell(rm:*)",
+                "--deny-tool", "shell(sudo:*)",
+                "--deny-tool", "shell(git push:*)",
+            ]
+        }
         args += ["--session-id", (resumeSessionID ?? id).uuidString]
         if let model { args += ["--model", model] }
         return args
@@ -67,6 +83,7 @@ public struct CopilotAdapter: HeadlessCLIAdapter {
     private struct ResultLine: Decodable {
         var type: String
         var exitCode: Int
+        var sessionId: String?
     }
 
     public func parseLine(_ lineData: Data) -> [HeadlessRunEvent] {
@@ -76,7 +93,11 @@ public struct CopilotAdapter: HeadlessCLIAdapter {
             return [.assistantText(content)]
         }
         if let line = try? JSONDecoder().decode(ResultLine.self, from: lineData), line.type == "result" {
-            return [.result(text: nil, costUSD: nil, isError: line.exitCode != 0)]
+            var events: [HeadlessRunEvent] = [.result(text: nil, costUSD: nil, isError: line.exitCode != 0)]
+            if let sid = line.sessionId, !sid.isEmpty {
+                events.append(.sessionID(sid))
+            }
+            return events
         }
         return []
     }

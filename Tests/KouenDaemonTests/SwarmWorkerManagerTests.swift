@@ -1,20 +1,24 @@
 import XCTest
 @testable import KouenDaemonCore
 import KouenCore
+import KouenIPC
 
 /// Records what `SwarmWorkerManager`'s injected closures were called with, for assertions.
 /// `@unchecked Sendable` + `NSLock` — same pattern `RealPty`/`SurfaceRegistry` already use for
 /// state shared across a sync closure call and the test's own thread.
 private final class CallRecorder: @unchecked Sendable {
     private let lock = NSLock()
-    private var _harnessCalls: [(id: UUID, prompt: String, cwd: String, resume: UUID?, kind: AgentKind?)] = []
+    private var _harnessCalls: [(id: UUID, prompt: String, cwd: String, resume: UUID?, kind: AgentKind?, profile: AgentExecutionProfile)] = []
     private var _surfaceCalls: [(surfaceID: String, text: String)] = []
     private var _closeCalls: [String] = []
     private var _cancelCalls: [UUID] = []
     private var _harnessSummaries: [UUID: ClaudeCodeHarness.RunSummary] = [:]
 
-    func recordHarness(id: UUID, prompt: String, cwd: String, resume: UUID? = nil, kind: AgentKind? = nil) {
-        lock.lock(); _harnessCalls.append((id, prompt, cwd, resume, kind)); lock.unlock()
+    func recordHarness(
+        id: UUID, prompt: String, cwd: String,
+        resume: UUID? = nil, kind: AgentKind? = nil, profile: AgentExecutionProfile = .edit
+    ) {
+        lock.lock(); _harnessCalls.append((id, prompt, cwd, resume, kind, profile)); lock.unlock()
     }
     /// Lets a test control what `getHarnessRun(id)` reports, to exercise
     /// `SwarmWorkerManager`'s completion-poll loop deterministically.
@@ -34,7 +38,7 @@ private final class CallRecorder: @unchecked Sendable {
         lock.lock(); _cancelCalls.append(id); lock.unlock()
     }
 
-    var harnessCalls: [(id: UUID, prompt: String, cwd: String, resume: UUID?, kind: AgentKind?)] { lock.lock(); defer { lock.unlock() }; return _harnessCalls }
+    var harnessCalls: [(id: UUID, prompt: String, cwd: String, resume: UUID?, kind: AgentKind?, profile: AgentExecutionProfile)] { lock.lock(); defer { lock.unlock() }; return _harnessCalls }
     var surfaceCalls: [(surfaceID: String, text: String)] { lock.lock(); defer { lock.unlock() }; return _surfaceCalls }
     var closeCalls: [String] { lock.lock(); defer { lock.unlock() }; return _closeCalls }
     var cancelCalls: [UUID] { lock.lock(); defer { lock.unlock() }; return _cancelCalls }
@@ -52,8 +56,8 @@ final class SwarmWorkerManagerTests: XCTestCase {
             createPTYSurface: { _ in surfaceID },
             sendToSurface: { sid, text in recorder.recordSurface(sid, text) },
             closeSurface: { sid in recorder.recordClose(sid) },
-            startHarnessRun: { id, kind, prompt, cwd, resume in
-                recorder.recordHarness(id: id, prompt: prompt, cwd: cwd, resume: resume, kind: kind)
+            startHarnessRun: { id, kind, prompt, cwd, profile, resume in
+                recorder.recordHarness(id: id, prompt: prompt, cwd: cwd, resume: resume, kind: kind, profile: profile)
                 return ClaudeCodeHarness.RunSummary(id: id, state: .running, cwd: cwd, startedAt: Date())
             },
             cancelHarnessRun: { id in
@@ -316,5 +320,26 @@ final class SwarmWorkerManagerTests: XCTestCase {
         XCTAssertEqual(recorder.cancelCalls.last, runID)
         let cancelled = await status(manager, node.id)
         XCTAssertEqual(cancelled, .cancelled)
+    }
+
+    func testSpawnAndFollowUpPreserveReadonlyProfile() async {
+        let recorder = CallRecorder()
+        let manager = makeManager(recorder: recorder)
+        let node = await manager.spawn(SwarmSpawnSpec(
+            lane: .structured, agentKind: .copilot, cwd: "/repo",
+            initialCommand: "turn 1", profile: .readonly
+        ))
+        recorder.setHarnessSummary(node.id, ClaudeCodeHarness.RunSummary(
+            id: node.id, state: .succeeded, cwd: "/repo", startedAt: Date(),
+            resultText: "done", agentSessionID: Self.sessionID.uuidString
+        ))
+        _ = await waitUntil { await self.status(manager, node.id) == .succeeded }
+
+        let sent = await manager.send(taskID: node.id, text: "turn 2")
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(recorder.harnessCalls.count, 2)
+        XCTAssertEqual(recorder.harnessCalls[0].profile, .readonly)
+        XCTAssertEqual(recorder.harnessCalls[1].profile, .readonly, "follow-up turn must never escalate a .readonly worker to .edit")
     }
 }

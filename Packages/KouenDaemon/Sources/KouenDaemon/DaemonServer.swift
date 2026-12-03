@@ -122,8 +122,8 @@ public final class DaemonServer: @unchecked Sendable {
             closeSurface: { surfaceID in
                 _ = registryRef.handle(.closeSurface(surfaceID: surfaceID))
             },
-            startHarnessRun: { id, agentKind, prompt, cwd, resumeSessionID in
-                await harness.start(id: id, agentKind: agentKind, prompt: prompt, cwd: cwd, profile: .edit, model: nil, effort: nil, resumeSessionID: resumeSessionID)
+            startHarnessRun: { id, agentKind, prompt, cwd, profile, resumeSessionID in
+                await harness.start(id: id, agentKind: agentKind, prompt: prompt, cwd: cwd, profile: profile, model: nil, effort: nil, resumeSessionID: resumeSessionID)
             },
             cancelHarnessRun: { id in
                 await harness.cancel(id: id)
@@ -550,11 +550,21 @@ public final class DaemonServer: @unchecked Sendable {
                     self.replyAsync(cancelled ? .ok : .error("run not found or already finished"), to: fd, connection: connectionID)
                 }
                 continue
-            case let .swarmSpawn(lane, agentKindRaw, cwd, initialCommand, role):
+            case let .swarmSpawn(lane, agentKindRaw, cwd, initialCommand, role, profile):
                 Task { [weak self] in
                     guard let self else { return }
                     let resolvedLane: SwarmLane = lane == "pty" ? .pty : .structured
-                    let agentKind = AgentKind(rawValue: agentKindRaw) ?? AgentHookInstaller.resolveAgentName(agentKindRaw) ?? .generic
+                    let agentKind = AgentProviderRegistry.resolveKind(from: agentKindRaw) ?? .generic
+                    let resolvedProfile: AgentExecutionProfile
+                    if let profile {
+                        guard let parsed = AgentExecutionProfile(rawValue: profile) else {
+                            self.replyAsync(.error("invalid profile '\(profile)' — expected 'readonly' or 'edit'"), to: fd, connection: connectionID)
+                            return
+                        }
+                        resolvedProfile = parsed
+                    } else {
+                        resolvedProfile = AgentProviderRegistry.descriptor(for: agentKind).defaultWorkerProfile
+                    }
                     if resolvedLane == .structured && !ClaudeCodeHarness.hasAdapter(for: agentKind) {
                         let supported = ClaudeCodeHarness.registeredAgentKinds.map(\.rawValue).joined(separator: ", ")
                         let msg = "headless: true has no adapter for '\(agentKindRaw)' — supported: \(supported). Pass headless: false (or omit it) to use the interactive pty path."
@@ -563,7 +573,7 @@ public final class DaemonServer: @unchecked Sendable {
                     }
                     let node = await self.swarmWorkerManager.spawn(SwarmSpawnSpec(
                         lane: resolvedLane, agentKind: agentKind, cwd: cwd,
-                        initialCommand: initialCommand, role: role
+                        initialCommand: initialCommand, role: role, profile: resolvedProfile
                     ))
                     self.replyAsync(.swarmTaskNode(DaemonServer.wireSwarmNode(node)), to: fd, connection: connectionID)
                 }
