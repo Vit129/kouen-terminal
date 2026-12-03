@@ -1,0 +1,20 @@
+Apps/Kouen/Sources/KouenApp/Resources/Info.plist
+  h_d82339d8725694 100,115
+CHANGELOG.md
+  h_d82339d8725694 8-13
+Packages/KouenCore/Sources/KouenCore/KouenVersion.swift
+  h_d82339d8725694 15,18
+Packages/KouenCore/Sources/KouenCore/ReleaseNotes/GeneratedReleaseNotes.swift
+  h_d82339d8725694 1,8-9,12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7d73dacd2a91ebf1687e2494992e2e80f5935348",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
