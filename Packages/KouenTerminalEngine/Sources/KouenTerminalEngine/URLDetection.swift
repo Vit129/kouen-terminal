@@ -23,10 +23,12 @@ public enum URLDetection {
         var result: (url: String, columns: Range<Int>)?
         detector.enumerateMatches(in: line, options: [], range: full) { match, _, stop in
             guard let match, let r = Range(match.range, in: line) else { return }
+            let raw = String(line[r])
+            guard !shouldSkipURLMatch(raw) else { return }
             let lower = line.distance(from: line.startIndex, to: r.lowerBound)
             let upper = line.distance(from: line.startIndex, to: r.upperBound)
             if column >= lower, column < upper {
-                result = (match.url?.absoluteString ?? String(line[r]), lower ..< upper)
+                result = (match.url?.absoluteString ?? raw, lower ..< upper)
                 stop.pointee = true
             }
         }
@@ -51,9 +53,11 @@ public enum URLDetection {
         var results: [(url: String, columns: Range<Int>)] = []
         detector.enumerateMatches(in: line, options: [], range: full) { match, _, _ in
             guard let match, let r = Range(match.range, in: line) else { return }
+            let raw = String(line[r])
+            guard !shouldSkipURLMatch(raw) else { return }
             let lower = line.distance(from: line.startIndex, to: r.lowerBound)
             let upper = line.distance(from: line.startIndex, to: r.upperBound)
-            results.append((match.url?.absoluteString ?? String(line[r]), lower ..< upper))
+            results.append((match.url?.absoluteString ?? raw, lower ..< upper))
         }
         return results
         #else
@@ -96,8 +100,10 @@ public enum URLDetection {
         if token.hasPrefix("~") || token.hasPrefix("/") || token.hasPrefix("./") || token.hasPrefix("../") { return true }
         // A relative "a/b" token is only a path when its file name passes the checks below: a bare
         // slash also appears in prose ("and/or", Thai "แถว/คอลัมน์" with no spaces around it).
-        // Strip line:col suffix if present (e.g. "README.md:14:2" or "notes.txt:5")
-        let stripped = token.replacingOccurrences(of: #":\d+(?::\d+)?$"#, with: "", options: .regularExpression)
+        // Strip :line[:col] or #Lline[-Lline] suffix if present (e.g. "README.md:14:2", "notes.md#L10-L20")
+        let stripped = token
+            .replacingOccurrences(of: #":\d+(?::\d+)?$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"#L?\d+(?:-L?\d+)?$"#, with: "", options: .regularExpression)
         let clean = stripped.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? stripped
 
         // Hidden files like .gitignore, .env, .zshrc
@@ -194,10 +200,19 @@ public enum URLDetection {
         return nil
     }
 
+    /// Skip `NSDataDetector` implicit-HTTP guesses on local filenames (e.g. `agy.rs`, `README.md`, `install.sh`).
+    private static func shouldSkipURLMatch(_ raw: String) -> Bool {
+        let lower = raw.lowercased()
+        if raw.contains("://") || lower.hasPrefix("mailto:") || lower.hasPrefix("www.") {
+            return false
+        }
+        return isLikelyFilePath(raw)
+    }
+
     /// Scheme for a `#123` issue/PR reference; the host resolves it against the terminal's git remote.
     public static let issueRefScheme = "kouen-issue"
 
-    /// All `#123` issue/PR references in `line` (not part of a word, path, URL fragment or `##`).
+    /// All `#123` or `owner/repo#123` issue/PR references in `line` (not part of a word, path, URL fragment or `##`).
     public static func allIssueRefs(in line: String) -> [(url: String, columns: Range<Int>)] {
         let chars = Array(line)
         var results: [(url: String, columns: Range<Int>)] = []
@@ -205,15 +220,85 @@ public enum URLDetection {
         while i < chars.count {
             defer { i += 1 }
             guard chars[i] == "#" else { continue }
-            if i > 0, chars[i - 1].isLetter || chars[i - 1].isNumber || "#/&_-".contains(chars[i - 1]) { continue }
             var j = i + 1
             while j < chars.count, chars[j].isASCII, chars[j].isNumber { j += 1 }
             guard j > i + 1, j - i - 1 <= 7 else { continue }
             if j < chars.count, chars[j].isLetter || chars[j].isNumber || chars[j] == "_" { continue }
-            results.append(("\(issueRefScheme):\(String(chars[(i + 1) ..< j]))", i ..< j))
+            let number = String(chars[(i + 1) ..< j])
+
+            // 1. Check `owner/repo#123` immediately preceding `#`.
+            if let ownerRepo = precedingOwnerRepo(in: chars, beforeHash: i) {
+                results.append(("\(issueRefScheme):\(ownerRepo.spec)#\(number)", ownerRepo.start ..< j))
+                i = j - 1
+                continue
+            }
+
+            if i > 0, chars[i - 1].isLetter || chars[i - 1].isNumber || "#/&_-".contains(chars[i - 1]) { continue }
+
+            // 2. Check `<repoHint> [PR|issue] #123` immediately preceding `#` (e.g. `aodd-aisdlc PR #137`).
+            if let repoHint = precedingRepoHint(in: chars, beforeHash: i) {
+                results.append(("\(issueRefScheme):\(repoHint)#\(number)", i ..< j))
+            } else {
+                results.append(("\(issueRefScheme):\(number)", i ..< j))
+            }
             i = j - 1
         }
         return results
+    }
+
+    private static func isRepoTokenChar(_ c: Character) -> Bool {
+        c.isASCII && (c.isLetter || c.isNumber || c == "-" || c == "_" || c == ".")
+    }
+
+    private static func precedingOwnerRepo(in chars: [Character], beforeHash hashIndex: Int) -> (spec: String, start: Int)? {
+        guard hashIndex >= 3, isRepoTokenChar(chars[hashIndex - 1]) else { return nil }
+        var repoLo = hashIndex - 1
+        while repoLo > 0, isRepoTokenChar(chars[repoLo - 1]) { repoLo -= 1 }
+        guard repoLo > 0, chars[repoLo - 1] == "/" else { return nil }
+        let ownerHi = repoLo - 1
+        guard ownerHi > 0, isRepoTokenChar(chars[ownerHi - 1]) else { return nil }
+        var ownerLo = ownerHi - 1
+        while ownerLo > 0, isRepoTokenChar(chars[ownerLo - 1]) { ownerLo -= 1 }
+        if ownerLo > 0, !(" \t'\"([`<:".contains(chars[ownerLo - 1])) { return nil }
+        let owner = String(chars[ownerLo ..< ownerHi])
+        let repo = String(chars[repoLo ..< hashIndex])
+        guard !owner.isEmpty, !repo.isEmpty else { return nil }
+        return ("\(owner)/\(repo)", ownerLo)
+    }
+
+    private static func precedingRepoHint(in chars: [Character], beforeHash hashIndex: Int) -> String? {
+        var idx = hashIndex
+        while idx > 0, chars[idx - 1] == " " || chars[idx - 1] == "\t" { idx -= 1 }
+        guard idx > 0 else { return nil }
+
+        func readPrevToken(endingAt end: Int) -> (token: String, start: Int)? {
+            var e = end
+            while e > 0, "`'\"".contains(chars[e - 1]) { e -= 1 }
+            var s = e
+            while s > 0, isRepoTokenChar(chars[s - 1]) { s -= 1 }
+            guard s < e else { return nil }
+            let tok = String(chars[s ..< e])
+            while s > 0, "`'\"".contains(chars[s - 1]) { s -= 1 }
+            return (tok, s)
+        }
+
+        guard var first = readPrevToken(endingAt: idx) else { return nil }
+        let kw = first.token.lowercased()
+        if kw == "pr" || kw == "issue" || kw == "pull" {
+            var beforeKw = first.start
+            while beforeKw > 0, chars[beforeKw - 1] == " " || chars[beforeKw - 1] == "\t" { beforeKw -= 1 }
+            guard let prev = readPrevToken(endingAt: beforeKw) else { return nil }
+            first = prev
+        }
+
+        let candidate = first.token
+        // Only treat hyphenated/underscore/dot names or explicit repo-like names with a qualifier
+        // as repo hints (e.g. `aodd-aisdlc`, `kouen-terminal`), avoiding generic English words like `Merge` or `Fix`.
+        let lower = candidate.lowercased()
+        guard candidate.contains("-") || candidate.contains("_") || ["skills", "kouen"].contains(lower) else {
+            return nil
+        }
+        return candidate
     }
 
     /// The `#123` reference covering `column`, if any.
@@ -231,6 +316,39 @@ public enum URLDetection {
         if r.hasSuffix(".git") { r.removeLast(4) }
         if r.hasSuffix("/") { r.removeLast() }
         return URL(string: "\(r)/issues/\(number)")
+    }
+
+    /// Resolves a `kouen-issue:` payload (`123`, `repo#123`, or `owner/repo#123`) into a GitHub URL.
+    /// Fails closed (returns `nil`) if a foreign `repo#123` hint cannot be resolved via `resolveSiblingRemote`.
+    public static func issueWebURL(
+        spec: String,
+        remote: String?,
+        resolveSiblingRemote: ((String) -> String?)? = nil
+    ) -> URL? {
+        guard let hashIdx = spec.lastIndex(of: "#") else {
+            guard let remote else { return nil }
+            return issueWebURL(remote: remote, number: spec)
+        }
+        let repoPart = String(spec[..<hashIdx])
+        let number = String(spec[spec.index(after: hashIdx)...])
+        guard !number.isEmpty else { return nil }
+        if repoPart.contains("/") {
+            return URL(string: "https://github.com/\(repoPart)/issues/\(number)")
+        }
+        if let remote, remoteRepoName(remote)?.caseInsensitiveCompare(repoPart) == .orderedSame {
+            return issueWebURL(remote: remote, number: number)
+        }
+        if let siblingRemote = resolveSiblingRemote?(repoPart) {
+            return issueWebURL(remote: siblingRemote, number: number)
+        }
+        return nil
+    }
+
+    private static func remoteRepoName(_ remote: String) -> String? {
+        var r = remote.trimmingCharacters(in: .whitespacesAndNewlines)
+        if r.hasSuffix(".git") { r.removeLast(4) }
+        if r.hasSuffix("/") { r.removeLast() }
+        return r.split(separator: "/").last.map(String.init)
     }
 
     /// All file path matches in `line`, ordered by start column.

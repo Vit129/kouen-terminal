@@ -287,6 +287,46 @@ final class EngineConformanceTests: XCTestCase {
         XCTAssertNil(URLDetection.url(in: line, at: 0), "the leading 'see' is not a URL")
     }
 
+    func testURLAutoDetectionSkipsLocalFilenames() {
+        for filename in ["agy.rs", "README.md", "install.sh", "test_install.py", "notes.md#L10-L20"] {
+            let line = "check \(filename) now"
+            let col = 6
+            XCTAssertNil(URLDetection.match(in: line, at: col), "\(filename) should not be hijacked as an HTTP URL")
+            XCTAssertTrue(URLDetection.allMatches(in: line).isEmpty, "\(filename) should not appear in allMatches")
+            XCTAssertEqual(URLDetection.detectFilePath(in: line, at: col)?.url, filename)
+        }
+    }
+
+    func testRepoAwareIssueRefsAndFailClosedResolution() {
+        let line1 = "Merge aodd-aisdlc PR #137 and Vit129/skills#216 and #193"
+        let refs = URLDetection.allIssueRefs(in: line1)
+        XCTAssertEqual(refs.map(\.url), [
+            "kouen-issue:aodd-aisdlc#137",
+            "kouen-issue:Vit129/skills#216",
+            "kouen-issue:193",
+        ])
+
+        let kouenRemote = "git@github.com:Vit129/kouen-terminal.git"
+        XCTAssertEqual(
+            URLDetection.issueWebURL(spec: "193", remote: kouenRemote)?.absoluteString,
+            "https://github.com/Vit129/kouen-terminal/issues/193"
+        )
+        XCTAssertEqual(
+            URLDetection.issueWebURL(spec: "Vit129/skills#216", remote: kouenRemote)?.absoluteString,
+            "https://github.com/Vit129/skills/issues/216"
+        )
+        XCTAssertEqual(
+            URLDetection.issueWebURL(spec: "aodd-aisdlc#137", remote: kouenRemote) { hint in
+                hint == "aodd-aisdlc" ? "https://github.com/Vit129/aodd-aisdlc.git" : nil
+            }?.absoluteString,
+            "https://github.com/Vit129/aodd-aisdlc/issues/137"
+        )
+        XCTAssertNil(
+            URLDetection.issueWebURL(spec: "unknown-repo#99", remote: kouenRemote) { _ in nil },
+            "foreign repo hint must fail closed rather than opening the current pane's repo"
+        )
+    }
+
     // A long path the terminal soft-wrapped onto two rows opens whole from either half.
     func testDetectWrappedFilePathJoinsAcrossRows() {
         let row1 = "see /Users/u/Git/Personal/agent-memory-pri"
