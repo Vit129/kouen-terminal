@@ -5,6 +5,12 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.27.1] - 2026-12-03
+
+### Fixed
+- Show listening ports without thousands separator on one line ([`f14fc19`](https://github.com/Vit129/kouen-terminal/commit/f14fc193772d3fd5e342c8b77c9b2e1e6974cc8f))
+
+
 ## [4.27.0] - 2026-12-03
 
 ### Added

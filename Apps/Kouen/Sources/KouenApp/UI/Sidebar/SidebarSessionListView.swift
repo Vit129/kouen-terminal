@@ -834,15 +834,17 @@ private struct SidebarSessionCardRow: View {
                             )
                         }
                     }) {
-                        Text(":\(port)")
+                        Text(verbatim: ":\(port)")
                             .font(.system(size: 9.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(Color(nsColor: c.textTertiary))
+                            .lineLimit(1)
+                            .fixedSize()
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
                             .background(Color(nsColor: c.textTertiary).opacity(0.15), in: RoundedRectangle(cornerRadius: 3))
                     }
                     .buttonStyle(.plain)
-                    .help("Open http://localhost:\(port) in browser pane")
+                    .help("Open http://localhost:\(String(port)) in browser pane")
                 }
 
                 if let lastActivityAt = card.lastActivityAt {
