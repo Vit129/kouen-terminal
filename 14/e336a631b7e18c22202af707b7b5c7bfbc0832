@@ -1,0 +1,19 @@
+Apps/Kouen/Sources/KouenApp/Services/PaneResourcePoller.swift
+  s_fd112bb55452e5::t_715efd728f5372 261-262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "14e336a631b7e18c22202af707b7b5c7bfbc0832",
+  "prompts": {},
+  "sessions": {
+    "s_fd112bb55452e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c1b144b3-c64a-4b24-a7c0-c814c6b1c405",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
