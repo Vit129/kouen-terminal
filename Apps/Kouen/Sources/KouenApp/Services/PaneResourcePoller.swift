@@ -258,6 +258,8 @@ final class PaneResourcePoller {
         for target in targets where seenPIDs.insert(target.pid).inserted {
             uniquePIDs.append(target.pid)
         }
+        // paneAgents is a dictionary, so collection order is not stable between polls.
+        uniquePIDs.sort()
 
         let arguments = ["proc-stats", "--json"] + uniquePIDs.flatMap { ["--pid", String($0)] }
         let settingsPath = settingsPathProvider()
