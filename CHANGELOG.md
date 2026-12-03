@@ -10,7 +10,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 ### Fixed
 - Show listening ports without thousands separator on one line ([`f14fc19`](https://github.com/Vit129/kouen-terminal/commit/f14fc193772d3fd5e342c8b77c9b2e1e6974cc8f))
 
-
 ## [4.27.0] - 2026-12-03
 
 ### Added
@@ -20,21 +19,15 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 ### Changed
 - Add AgentProviderRegistry and Copilot profile enforcement ([`e74c88c`](https://github.com/Vit129/kouen-terminal/commit/e74c88c736ad08c354f039f8ee6fb3e922525689))
 
-### Fixed
-- Make issue/PR refs repo-aware and prevent URLDetection from hijacking filenames ([`9d4a8c9`](https://github.com/Vit129/kouen-terminal/commit/9d4a8c9df9a8c43173ffeb6901ac443c3e834bc3))
-- Split automationJSON dict for Linux Swift type-checker ([`8733e2c`](https://github.com/Vit129/kouen-terminal/commit/8733e2c38e946a10d1dff526671491549d1225fe))
-- Clean up stray agent worktrees and safe agent/* branches ([`3de9bbb`](https://github.com/Vit129/kouen-terminal/commit/3de9bbb3d8c6cb603abfb9ad5a46553aeda9d596))
-
-
-## [4.26.2] - 2026-12-03
-
-### Fixed
-- Bound FTS DB growth, retention, and spool disk usage
-
+### Documentation
+- Sync ARCHITECTURE, DESIGN, CONTEXT, and PRODUCT for v4.27.0 ([`70da41c`](https://github.com/Vit129/kouen-terminal/commit/70da41cc7b58732d8d9d5fd92e44c1818b3da742))
 
 ### Fixed
 - Bound FTS DB growth, retention, and spool disk usage ([`3b8c4a2`](https://github.com/Vit129/kouen-terminal/commit/3b8c4a26369a9d8528443e73a4f6da9c8f95e4b8))
-
+- Bound FTS DB growth, retention, and spool disk usage (release v4.26.2) ([`3c538bd`](https://github.com/Vit129/kouen-terminal/commit/3c538bd76139ebd68cd8a37e08d1ab75e066f6f6))
+- Make issue/PR refs repo-aware and prevent URLDetection from hijacking filenames ([`9d4a8c9`](https://github.com/Vit129/kouen-terminal/commit/9d4a8c9df9a8c43173ffeb6901ac443c3e834bc3))
+- Split automationJSON dict for Linux Swift type-checker ([`8733e2c`](https://github.com/Vit129/kouen-terminal/commit/8733e2c38e946a10d1dff526671491549d1225fe))
+- Clean up stray agent worktrees and safe agent/* branches ([`3de9bbb`](https://github.com/Vit129/kouen-terminal/commit/3de9bbb3d8c6cb603abfb9ad5a46553aeda9d596))
 
 ## [4.26.1] - 2026-12-02
 
