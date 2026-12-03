@@ -1139,7 +1139,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
             monitorLock.unlock()
             return .text(output)
         case .getSnapshot:
-            return .snapshot(editor.snapshot)
+            return .snapshot(snapshotWithLivePIDsLocked())
         case let .createSurface(cwd, shell):
             let surfaceID = UUID().uuidString
             return createOrEnsureSurface(
@@ -1798,7 +1798,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
                 info.preCrashActivity = snapshot.activity
                 info.lastUpdatedAt = Date()
                 if snapshot.activity == .working || snapshot.activity == .awaiting {
-                    info.state = .recovered
+                    info.state = .exited
                 }
                 editor.setSurfaceRecovery(info, forSurfaceKey: surfaceKey)
             }
@@ -2626,6 +2626,22 @@ public final class SurfaceRegistry: @unchecked Sendable {
         if didUpdateRecovery {
             commit(immediate: false)
         }
+    }
+
+    private func snapshotWithLivePIDsLocked() -> SessionSnapshot {
+        var snap = editor.snapshot
+        for wi in snap.workspaces.indices {
+            for si in snap.workspaces[wi].sessions.indices {
+                for ti in snap.workspaces[wi].sessions[si].tabs.indices {
+                    snap.workspaces[wi].sessions[si].tabs[ti].rootPane =
+                        snap.workspaces[wi].sessions[si].tabs[ti].rootPane.withSurfacePIDs { sid in
+                            let childPID = sessions[sid.uuidString]?.currentChildPID ?? 0
+                            return childPID > 0 ? Int32(childPID) : nil
+                        }
+                }
+            }
+        }
+        return snap
     }
 
     private func retrySurfaceRecoveryLocked(surfaceID: String) -> IPCResponse {

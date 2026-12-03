@@ -19,20 +19,60 @@ final class AgentRecoveryPolicyTests: XCTestCase {
         XCTAssertNil(decision.resumeCommand)
     }
 
-    func testClassifyOnRestoreIdleReturnsExited() {
-        let info = PaneRecoveryInfo(
+    func testClassifyOnRestoreIdleResumesWhenSessionIDExistsAndExitsWithoutIt() {
+        let now = Date(timeIntervalSince1970: 2_000)
+        var idleWithID = PaneRecoveryInfo(
             agentKind: .claudeCode,
             agentSessionID: "sess-123",
             cwd: "/tmp/repo",
             preCrashActivity: .idle
         )
-        let decision = AgentRecoveryPolicy.classifyOnRestore(
-            info: info,
+        let resumed = AgentRecoveryPolicy.classifyOnRestore(
+            info: idleWithID,
+            isAlreadyLive: false,
+            mode: .local,
+            now: now
+        )
+        XCTAssertEqual(resumed.state, .recovered)
+        XCTAssertEqual(resumed.resumeCommand, "claude --resume sess-123")
+
+        idleWithID.attemptCount = AgentRecoveryPolicy.maxAutoAttempts
+        let capped = AgentRecoveryPolicy.classifyOnRestore(
+            info: idleWithID,
+            isAlreadyLive: false,
+            mode: .local,
+            now: now.addingTimeInterval(60)
+        )
+        XCTAssertEqual(capped.state, .retryable)
+        XCTAssertNil(capped.resumeCommand)
+
+        let idleMissingID = PaneRecoveryInfo(
+            agentKind: .claudeCode,
+            agentSessionID: nil,
+            cwd: "/tmp/repo",
+            preCrashActivity: .idle
+        )
+        let exitedMissing = AgentRecoveryPolicy.classifyOnRestore(
+            info: idleMissingID,
             isAlreadyLive: false,
             mode: .local
         )
-        XCTAssertEqual(decision.state, .exited)
-        XCTAssertNil(decision.resumeCommand)
+        XCTAssertEqual(exitedMissing.state, .exited)
+        XCTAssertNil(exitedMissing.resumeCommand)
+
+        let idleUnsupported = PaneRecoveryInfo(
+            agentKind: .cursor,
+            agentSessionID: "sess-cursor",
+            cwd: "/tmp/repo",
+            preCrashActivity: .idle
+        )
+        let exitedUnsupported = AgentRecoveryPolicy.classifyOnRestore(
+            info: idleUnsupported,
+            isAlreadyLive: false,
+            mode: .local
+        )
+        XCTAssertEqual(exitedUnsupported.state, .exited)
+        XCTAssertNil(exitedUnsupported.resumeCommand)
     }
 
     func testClassifyOnRestoreMissingSessionIDOrUnsupportedReturnsUnresolved() {
@@ -131,6 +171,7 @@ final class AgentRecoveryPolicyTests: XCTestCase {
         let legacyJSON = #"{"id":"11111111-1111-1111-1111-111111111111","title":"Shell"}"#
         let decoded = try JSONDecoder().decode(PaneSurface.self, from: Data(legacyJSON.utf8))
         XCTAssertNil(decoded.recovery)
+        XCTAssertNil(decoded.pid)
         XCTAssertEqual(decoded.title, "Shell")
     }
 }

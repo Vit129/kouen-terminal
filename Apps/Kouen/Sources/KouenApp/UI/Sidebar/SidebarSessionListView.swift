@@ -8,7 +8,6 @@ import KouenIPC
 struct SidebarSessionListView: View {
     var model: SidebarListModel
     var fleetModel: FleetViewModel? = nil
-    var resourcePoller: PaneResourcePoller = .shared
     var onSelect: (SessionID) -> Void
     var onSelectFleetItem: ((FleetSessionItem) -> Void)? = nil
     var onOpenProject: (String) -> Void
@@ -385,7 +384,6 @@ struct SidebarSessionListView: View {
             SidebarSessionCardRow(
                 card: card,
                 model: model,
-                resourceSummary: card.sessionID.flatMap { resourcePoller.summary(for: $0) },
                 onPRClick: onPRClick,
                 onSelect: {
                     if let sid = card.sessionID {
@@ -682,7 +680,6 @@ private struct SidebarProjectHeaderRow: View {
 private struct SidebarSessionCardRow: View {
     let card: SidebarSessionCardItem
     var model: SidebarListModel
-    var resourceSummary: SessionResourceSummary? = nil
     var onPRClick: (String) -> Void = { _ in }
     var onSelect: () -> Void
     var onClose: () -> Void
@@ -718,23 +715,47 @@ private struct SidebarSessionCardRow: View {
 
             HStack(spacing: 6) {
                 Group {
-                    switch card.status {
-                    case .running:
-                        activityDot(.blue, label: "Agent working")
-                    case .done:
-                        activityDot(.green, label: "Agent finished")
-                    case .waiting:
-                        activityDot(.yellow, label: "Agent waiting for input")
-                    case .error:
-                        activityDot(.red, label: "Agent errored")
-                    case .idle:
-                        Image(systemName: card.worktreePath == nil ? "house" : "arrow.triangle.branch")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Color(nsColor: card.isRunning ? c.textSecondary : c.textTertiary))
-                            .accessibilityLabel(card.worktreePath == nil ? "Idle" : "Discovered worktree")
+                    if !card.activeAgentKinds.isEmpty {
+                        let visibleKinds = Array(card.activeAgentKinds.prefix(2))
+                        let label = card.activeAgentKinds.map(\.displayName).joined(separator: ", ")
+                        HStack(spacing: 2) {
+                            ForEach(visibleKinds, id: \.self) { kind in
+                                Image(nsImage: AgentIconRenderer.templateOrMonogramImage(for: kind, size: 12))
+                                    .resizable()
+                                    .renderingMode(.template)
+                                    .foregroundStyle(Color(nsColor: NSColor.fromHex(SessionCoordinator.shared.settings.agentColorHex(for: kind)) ?? c.textSecondary))
+                                    .frame(width: 12, height: 12)
+                            }
+                        }
+                        .overlay(alignment: .bottomTrailing) {
+                            if card.status == .waiting || card.status == .error {
+                                Circle()
+                                    .fill(card.status == .waiting ? Color.yellow : Color.red)
+                                    .frame(width: 5, height: 5)
+                                    .offset(x: 2, y: 2)
+                            }
+                        }
+                        .accessibilityLabel(label)
+                        .help(label)
+                    } else {
+                        switch card.status {
+                        case .running:
+                            activityDot(.blue, label: "Agent working")
+                        case .done:
+                            activityDot(.green, label: "Agent finished")
+                        case .waiting:
+                            activityDot(.yellow, label: "Agent waiting for input")
+                        case .error:
+                            activityDot(.red, label: "Agent errored")
+                        case .idle:
+                            Image(systemName: card.worktreePath == nil ? "house" : "arrow.triangle.branch")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Color(nsColor: card.isRunning ? c.textSecondary : c.textTertiary))
+                                .accessibilityLabel(card.worktreePath == nil ? "Idle" : "Discovered worktree")
+                        }
                     }
                 }
-                .frame(width: 12, height: 12)
+                .frame(minWidth: 12, minHeight: 12)
                 .padding(.leading, 8)
 
                 // Title + Subtitle
@@ -814,15 +835,7 @@ private struct SidebarSessionCardRow: View {
                             .padding(.vertical, 1.5)
                             .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
                             .help("Agent was active before restart, but no resumable session ID was recorded")
-                    case .recovered:
-                        Text("Recovered")
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.green)
-                            .padding(.horizontal, 4.5)
-                            .padding(.vertical, 1.5)
-                            .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
-                            .help("Agent session was automatically resumed")
-                    case .exited:
+                    case .recovered, .exited:
                         EmptyView()
                     }
                 }
@@ -849,12 +862,6 @@ private struct SidebarSessionCardRow: View {
                     }
                     .buttonStyle(.plain)
                     .help("Open http://localhost:\(String(port)) in browser pane")
-                }
-
-                if let resourceSummary {
-                    let hasTrailingMeta = card.lastActivityAt != nil || (isHovered && card.isRunning)
-                    SidebarSessionResourceView(summary: resourceSummary, textTertiary: c.textTertiary)
-                        .padding(.trailing, hasTrailingMeta ? 0 : 6)
                 }
 
                 if let lastActivityAt = card.lastActivityAt {

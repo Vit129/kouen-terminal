@@ -47,6 +47,7 @@ enum TabContextCommand {
 private final class TerminalTabBarModel {
     var tabs: [Tab] = []
     var activeTabID: TabID?
+    var activeSessionID: SessionID?
     var leadingInset: CGFloat = 0
     var trailingInset: CGFloat = 0
     var chromeEpoch: Int = 0
@@ -116,26 +117,31 @@ final class TerminalTabBarView: NSView {
         super.mouseUp(with: event)
     }
 
-    func reload(tabs: [Tab], activeTabID: TabID?) {
+    func reload(tabs: [Tab], activeTabID: TabID?, activeSessionID: SessionID? = nil) {
         if model.tabs != tabs { model.tabs = tabs }
         if model.activeTabID != activeTabID { model.activeTabID = activeTabID }
+        if model.activeSessionID != activeSessionID { model.activeSessionID = activeSessionID }
         resetDrag()
     }
 
-    func refreshMetadata(tabs: [Tab], activeTabID: TabID?) {
+    func refreshMetadata(tabs: [Tab], activeTabID: TabID?, activeSessionID: SessionID? = nil) {
         let currentIDs = model.tabs.map(\.id)
         let newIDs = tabs.map(\.id)
         if currentIDs != newIDs {
-            reload(tabs: tabs, activeTabID: activeTabID)
+            reload(tabs: tabs, activeTabID: activeTabID, activeSessionID: activeSessionID)
             return
         }
 
-        guard !tabs.isStableEqual(to: model.tabs) || activeTabID != model.activeTabID else {
+        guard !tabs.isStableEqual(to: model.tabs)
+            || activeTabID != model.activeTabID
+            || activeSessionID != model.activeSessionID
+        else {
             return
         }
 
         if model.tabs != tabs { model.tabs = tabs }
         if model.activeTabID != activeTabID { model.activeTabID = activeTabID }
+        if model.activeSessionID != activeSessionID { model.activeSessionID = activeSessionID }
     }
 
     private var heightConstraint: NSLayoutConstraint?
@@ -189,6 +195,7 @@ final class TerminalTabBarView: NSView {
 @MainActor
 private struct TerminalTabBarBody: View {
     var model: TerminalTabBarModel
+    private let resourcePoller = PaneResourcePoller.shared
 
     private let edgeInset: CGFloat = 10
     private let buttonSize: CGFloat = 24
@@ -200,7 +207,12 @@ private struct TerminalTabBarBody: View {
     var body: some View {
         GeometryReader { proxy in
             let _ = model.chromeEpoch
-            let metrics = layoutMetrics(availableWidth: proxy.size.width)
+            let activeResourceSummary = (model.activeSessionID ?? SessionCoordinator.shared.snapshot.activeWorkspace?.activeSession?.id)
+                .flatMap { resourcePoller.summary(for: $0) }
+            let metrics = layoutMetrics(
+                availableWidth: proxy.size.width,
+                hasResourceSummary: activeResourceSummary != nil
+            )
             let visibleRange = metrics.visibleStart..<min(model.tabs.count, metrics.visibleStart + metrics.visibleCount)
             let overflowTabs = overflowTabs(visibleRange: visibleRange)
 
@@ -356,7 +368,17 @@ private struct TerminalTabBarBody: View {
                     .help("Jump to agent waiting for input (click to cycle)")
                 }
 
-                Spacer(minLength: max(0, edgeInset + model.trailingInset))
+                Spacer(minLength: 4)
+
+                if let activeResourceSummary {
+                    SidebarSessionResourceView(
+                        summary: activeResourceSummary,
+                        textTertiary: KouenDesign.chrome.textTertiary
+                    )
+                }
+
+                Color.clear
+                    .frame(width: max(0, edgeInset + model.trailingInset))
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
             // Fill comes from the NSView-level ChromeBackdrop (KouenDesign.applyTabBarChrome,
@@ -399,7 +421,7 @@ private struct TerminalTabBarBody: View {
         }
     }
 
-    private func layoutMetrics(availableWidth: CGFloat) -> TabBarLayoutMetrics {
+    private func layoutMetrics(availableWidth: CGFloat, hasResourceSummary: Bool) -> TabBarLayoutMetrics {
         let count = model.tabs.count
         guard count > 0 else {
             return TabBarLayoutMetrics(pillWidth: minPillWidth, visibleStart: 0, visibleCount: 0)
@@ -407,7 +429,8 @@ private struct TerminalTabBarBody: View {
 
         let contentLeft = edgeInset + model.leadingInset
         let contentRight = edgeInset + model.trailingInset
-        let allTabsWidth = availableWidth - contentLeft - contentRight - newTabControlsWidth - pillSpacing
+        let resourceWidth: CGFloat = hasResourceSummary ? 84 + pillSpacing : 0
+        let allTabsWidth = availableWidth - contentLeft - contentRight - newTabControlsWidth - resourceWidth - pillSpacing
         let allPillWidth = (allTabsWidth - pillSpacing * CGFloat(max(0, count - 1))) / CGFloat(count)
 
         if allPillWidth >= minPillWidth {
@@ -418,7 +441,7 @@ private struct TerminalTabBarBody: View {
             )
         }
 
-        let overflowWidth = availableWidth - contentLeft - contentRight - newTabControlsWidth - buttonSize - pillSpacing * 2
+        let overflowWidth = availableWidth - contentLeft - contentRight - newTabControlsWidth - resourceWidth - buttonSize - pillSpacing * 2
         let visibleCount = min(count, max(1, Int((overflowWidth + pillSpacing) / (minPillWidth + pillSpacing))))
         let pillWidth = min(
             maxPillWidth,
@@ -858,14 +881,19 @@ private struct TabBarInlineIconButtonStyle: ButtonStyle {
 }
 
 @MainActor
-private func tabDisplayTitle(_ tab: Tab) -> String {
-    let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !title.isEmpty {
-        return title
+func tabDisplayTitle(_ tab: Tab) -> String {
+    if let parentRepo = tab.parentRepoPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !parentRepo.isEmpty {
+        return ProjectGroupResolver.projectGroupDisplayName(forRootPath: parentRepo)
     }
 
-    let leaf = (tab.cwd as NSString).lastPathComponent
-    return leaf.isEmpty ? tab.cwd : leaf
+    let cwd = tab.cwd.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !cwd.isEmpty {
+        return ProjectGroupResolver.projectGroupDisplayName(forRootPath: cwd)
+    }
+
+    let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    return title.isEmpty ? "Shell" : title
 }
 
 @MainActor
