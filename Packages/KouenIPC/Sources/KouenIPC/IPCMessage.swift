@@ -78,7 +78,8 @@ import Foundation
 /// NotificationCenter event inside the daemon process, which the GUI process can never observe.
 /// Bumped so `install-graceful.sh` restarts into a daemon that actually pushes it.
 /// Version 18 adds `profile: String? = nil` to `.swarmSpawn` for headless worker permission boundaries.
-public let ipcProtocolVersion: Int = 18
+/// Version 19 populates transient `PaneSurface.pid` in `.getSnapshot` so per-pane resource polling works for every pane.
+public let ipcProtocolVersion: Int = 19
 
 /// Who initiated a write to a surface's PTY. Lets the daemon serialize concurrent writers
 /// instead of interleaving keystrokes into one broken command (P46 Pillar 6 gap 3) — a human

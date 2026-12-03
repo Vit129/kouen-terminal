@@ -362,10 +362,50 @@ final class PaneResourcePoller {
         for workspace in snapshot.workspaces {
             for session in workspace.sessions {
                 for tab in session.tabs {
+                    let surfaces = tab.rootPane.allLeaves().flatMap(\.surfaces)
                     let surfacesByID = Dictionary(
-                        tab.rootPane.allLeaves().flatMap(\.surfaces).map { ($0.id, $0) },
+                        surfaces.map { ($0.id, $0) },
                         uniquingKeysWith: { first, _ in first }
                     )
+                    let primarySurfaceID = tab.rootPane.surfaceID
+
+                    for surface in surfaces {
+                        let surfaceID = surface.id
+                        let key = surfaceID.uuidString
+                        let detectedAgent = tab.paneAgents?[key] ?? (surfaceID == primarySurfaceID ? tab.agent : nil)
+
+                        let resolvedPID: Int32? = {
+                            if let surfacePID = surface.pid, surfacePID > 0 {
+                                return surfacePID
+                            }
+                            if let agentPID = detectedAgent?.pid, agentPID > 0 {
+                                return agentPID
+                            }
+                            return nil
+                        }()
+
+                        guard let pid = resolvedPID, pid > 0 else { continue }
+                        guard seenSurfaces.insert(surfaceID).inserted else { continue }
+
+                        let label: String = {
+                            if let explicitLabel = surface.label?.trimmingCharacters(in: .whitespacesAndNewlines),
+                               !explicitLabel.isEmpty {
+                                return explicitLabel
+                            }
+                            if let agentName = detectedAgent?.kind.displayName, !agentName.isEmpty {
+                                return agentName
+                            }
+                            let title = surface.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                            return title.isEmpty ? "Shell" : title
+                        }()
+
+                        targets.append(PaneResourceTarget(
+                            sessionID: session.id,
+                            surfaceID: surfaceID,
+                            paneLabel: label,
+                            pid: pid
+                        ))
+                    }
 
                     if let paneAgents = tab.paneAgents, !paneAgents.isEmpty {
                         for (surfaceKey, agent) in paneAgents.sorted(by: { $0.key < $1.key }) {
@@ -380,16 +420,6 @@ final class PaneResourcePoller {
                                 pid: agent.pid
                             ))
                         }
-                    } else if let agent = tab.agent, agent.pid > 0, let surfaceID = tab.rootPane.surfaceID {
-                        guard seenSurfaces.insert(surfaceID).inserted else { continue }
-                        let surface = surfacesByID[surfaceID]
-                        let label = surface?.label ?? surface?.title ?? agent.kind.displayName
-                        targets.append(PaneResourceTarget(
-                            sessionID: session.id,
-                            surfaceID: surfaceID,
-                            paneLabel: label,
-                            pid: agent.pid
-                        ))
                     }
                 }
             }

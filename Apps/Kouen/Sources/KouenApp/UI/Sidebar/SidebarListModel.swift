@@ -100,6 +100,7 @@ struct SidebarSessionCardItem: Identifiable, Sendable {
     var prRepoPath: String? = nil
     var recoveryState: AgentRecoveryState? = nil
     var recoverySurfaceID: SurfaceID? = nil
+    var activeAgentKinds: [AgentKind] = []
 }
 
 struct SidebarWorktreeEntry: Sendable, Equatable, Hashable {
@@ -556,7 +557,8 @@ final class SidebarListModel {
                 prInfo: prInfo,
                 prRepoPath: prDir,
                 recoveryState: recovery?.state,
-                recoverySurfaceID: recovery?.surfaceID
+                recoverySurfaceID: recovery?.surfaceID,
+                activeAgentKinds: Self.activeAgentKinds(in: sess)
             )
             result.append(.sessionItem(cardItem))
         }
@@ -672,13 +674,33 @@ final class SidebarListModel {
         return snapshots
     }
 
+    private static func activeAgentKinds(in session: SessionGroup) -> [AgentKind] {
+        var seen = Set<AgentKind>()
+        var kinds: [AgentKind] = []
+        for tab in session.tabs {
+            for snap in tab.allDetectedAgents where seen.insert(snap.kind).inserted {
+                kinds.append(snap.kind)
+            }
+        }
+        if kinds.isEmpty {
+            for tab in session.tabs {
+                if let kind = tab.effectiveAgentKind, seen.insert(kind).inserted {
+                    kinds.append(kind)
+                }
+            }
+        }
+        return kinds
+    }
+
     private static func primaryRecovery(in session: SessionGroup) -> (surfaceID: SurfaceID, state: AgentRecoveryState)? {
-        let priority: [AgentRecoveryState: Int] = [.retryable: 0, .unresolved: 1, .recovered: 2]
-        return session.tabs
+        let priority: [AgentRecoveryState: Int] = [.retryable: 0, .unresolved: 1]
+        let actionable: [(surfaceID: SurfaceID, recovery: PaneRecoveryInfo)] = session.tabs
             .flatMap { $0.rootPane.allSurfaceRecoveries() }
-            .filter { $0.recovery.state != .exited }
-            .min { (priority[$0.recovery.state] ?? 9) < (priority[$1.recovery.state] ?? 9) }
-            .map { ($0.surfaceID, $0.recovery.state) }
+            .filter { $0.recovery.state == .retryable || $0.recovery.state == .unresolved }
+        guard let best = actionable.min(by: { (priority[$0.recovery.state] ?? 9) < (priority[$1.recovery.state] ?? 9) }) else {
+            return nil
+        }
+        return (best.surfaceID, best.recovery.state)
     }
 
     // MARK: - Helpers

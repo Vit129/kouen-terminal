@@ -247,6 +247,53 @@ final class PaneResourcePollerTests: XCTestCase {
         XCTAssertNil(activePoller.summary(for: sessionID))
     }
 
+    @MainActor
+    func testCollectTargetsIncludesPlainShellPanesAndPrefersSurfacePIDOverAgentPID() {
+        let shellSurfaceID = UUID()
+        let agentSurfaceID = UUID()
+        let shellSurf = PaneSurface(id: shellSurfaceID, title: "zsh", label: "Build", pid: 501)
+        let agentSurf = PaneSurface(id: agentSurfaceID, title: "claude", label: nil, pid: 601)
+        let leaf1 = PaneLeaf(id: UUID(), surfaces: [shellSurf], activeSurfaceID: shellSurfaceID)
+        let leaf2 = PaneLeaf(id: UUID(), surfaces: [agentSurf], activeSurfaceID: agentSurfaceID)
+        let agentSnap = AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 699, activity: .working)
+        let tab = Tab(
+            id: UUID(),
+            title: "Work",
+            cwd: "/tmp/repo",
+            rootPane: .branch(direction: .horizontal, ratio: 0.5, first: .leaf(leaf1), second: .leaf(leaf2)),
+            agent: agentSnap,
+            paneAgents: [agentSurfaceID.uuidString: agentSnap],
+            activePaneID: leaf1.id
+        )
+        let session = SessionGroup(id: UUID(), name: "feat", tabs: [tab], activeTabID: tab.id)
+        let workspace = Workspace(id: UUID(), name: "Main", sessions: [session], activeSessionID: session.id)
+        let snapshot = SessionSnapshot(workspaces: [workspace], activeWorkspaceID: workspace.id)
+
+        let targets = PaneResourcePoller.collectTargets(from: snapshot)
+        XCTAssertEqual(targets.count, 2)
+        XCTAssertEqual(targets.map(\.surfaceID), [shellSurfaceID, agentSurfaceID])
+        XCTAssertEqual(targets.map(\.pid), [501, 601])
+        XCTAssertEqual(targets.map(\.paneLabel), ["Build", "Claude Code"])
+    }
+
+    @MainActor
+    func testTabDisplayTitlePrefersProjectNameOverAgentTitle() {
+        let worktreeTab = Tab(
+            id: UUID(),
+            title: "agy",
+            cwd: "/Users/dev/Git/kouen-terminal/.kouen-worktrees/feat-x",
+            parentRepoPath: "/Users/dev/Git/kouen-terminal"
+        )
+        XCTAssertEqual(tabDisplayTitle(worktreeTab), "kouen-terminal")
+
+        let repoTab = Tab(
+            id: UUID(),
+            title: "claude",
+            cwd: "/Users/dev/Git/my-project"
+        )
+        XCTAssertEqual(tabDisplayTitle(repoTab), "my-project")
+    }
+
     private func makeSnapshotWithAgentPanes() -> (SessionSnapshot, SessionID, [SurfaceID]) {
         let s1 = UUID()
         let s2 = UUID()

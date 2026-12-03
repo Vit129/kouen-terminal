@@ -22,7 +22,9 @@ public enum AgentRecoveryPolicy: Sendable {
     }
 
     public static func canAutoResume(_ info: PaneRecoveryInfo, now: Date = Date()) -> Bool {
-        guard info.preCrashActivity == .working || info.preCrashActivity == .awaiting else {
+        guard info.preCrashActivity == .working
+                || info.preCrashActivity == .awaiting
+                || info.preCrashActivity == .idle else {
             return false
         }
         guard info.attemptCount < maxAutoAttempts else {
@@ -44,14 +46,14 @@ public enum AgentRecoveryPolicy: Sendable {
         if isAlreadyLive {
             return RestoreDecision(state: .recovered, resumeCommand: nil)
         }
-        if info.preCrashActivity == .idle {
-            return RestoreDecision(state: .exited, resumeCommand: nil)
-        }
         let sid = info.agentSessionID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !sid.isEmpty, liveSessionIDs.contains(sid) {
             return RestoreDecision(state: .recovered, resumeCommand: nil)
         }
         guard supportsResume(kind: info.agentKind), !sid.isEmpty else {
+            if info.preCrashActivity == .idle {
+                return RestoreDecision(state: .exited, resumeCommand: nil)
+            }
             return RestoreDecision(state: .unresolved, resumeCommand: nil)
         }
         guard canAutoResume(info, now: now) else {

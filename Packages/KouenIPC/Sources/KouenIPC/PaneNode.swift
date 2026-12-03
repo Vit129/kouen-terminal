@@ -161,6 +161,28 @@ public enum PaneNode: Codable, Sendable, Equatable {
             return []
         }
     }
+
+    /// Returns a copy of this tree with each `PaneSurface.pid` populated by `resolve`.
+    public func withSurfacePIDs(_ resolve: (SurfaceID) -> Int32?) -> PaneNode {
+        switch self {
+        case var .leaf(leaf):
+            leaf.surfaces = leaf.surfaces.map { surface in
+                var updated = surface
+                updated.pid = resolve(surface.id)
+                return updated
+            }
+            return .leaf(leaf)
+        case let .branch(direction, ratio, first, second):
+            return .branch(
+                direction: direction,
+                ratio: ratio,
+                first: first.withSurfacePIDs(resolve),
+                second: second.withSurfacePIDs(resolve)
+            )
+        case .browser:
+            return self
+        }
+    }
 }
 
 /// A CMUX-style surface tab inside a pane. This is intentionally smaller than
@@ -176,6 +198,8 @@ public struct PaneSurface: Codable, Sendable, Identifiable, Equatable {
     /// whatever the shell prints next. Nil = unset.
     public var label: String?
     public var recovery: PaneRecoveryInfo?
+    /// Transient live child PID populated by the daemon on `.getSnapshot` (never persisted to disk).
+    public var pid: Int32?
 
     public init(
         id: SurfaceID = UUID(),
@@ -183,7 +207,8 @@ public struct PaneSurface: Codable, Sendable, Identifiable, Equatable {
         title: String = "Shell",
         cwd: String? = nil,
         label: String? = nil,
-        recovery: PaneRecoveryInfo? = nil
+        recovery: PaneRecoveryInfo? = nil,
+        pid: Int32? = nil
     ) {
         self.id = id
         self.daemonSurfaceID = daemonSurfaceID
@@ -191,6 +216,7 @@ public struct PaneSurface: Codable, Sendable, Identifiable, Equatable {
         self.cwd = cwd
         self.label = label
         self.recovery = recovery
+        self.pid = pid
     }
 }
 
