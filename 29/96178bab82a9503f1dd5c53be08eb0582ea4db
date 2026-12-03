@@ -1,0 +1,31 @@
+Tests/KouenAppTests/SidebarPRFeedbackRouterTests.swift
+  s_fd112bb55452e5::t_47f5e1e11334f2 1-215
+Apps/Kouen/Sources/KouenApp/UI/Review/ReviewAgentDelivery.swift
+  s_fd112bb55452e5::t_4c519460a6f72f 1-24
+Apps/Kouen/Sources/KouenApp/UI/Review/ReviewChangesView.swift
+  s_fd112bb55452e5::t_02783439e85cd8 251
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarPRFeedbackPresenter.swift
+  s_fd112bb55452e5::t_2a698c14d7f98a 1-71
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarPRFeedbackRouter.swift
+  s_fd112bb55452e5::t_919e8f1759f64c 1-222
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarSessionListView.swift
+  s_fd112bb55452e5::t_71bf5f439f1fe2 689,890-893,954-962
+Packages/KouenSettings/Sources/KouenSettings/KouenSettings.swift
+  s_fd112bb55452e5::t_1182993304d112 337-338,431-432,514,710
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2996178bab82a9503f1dd5c53be08eb0582ea4db",
+  "prompts": {},
+  "sessions": {
+    "s_fd112bb55452e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c1b144b3-c64a-4b24-a7c0-c814c6b1c405",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
