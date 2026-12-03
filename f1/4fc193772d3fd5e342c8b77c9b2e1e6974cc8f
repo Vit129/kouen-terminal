@@ -1,0 +1,20 @@
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarSessionListView.swift
+  s_fd112bb55452e5::t_8c4170a4e9517b 837,840-841
+  s_fd112bb55452e5::t_4c06989ad5d2cf 847
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f14fc193772d3fd5e342c8b77c9b2e1e6974cc8f",
+  "prompts": {},
+  "sessions": {
+    "s_fd112bb55452e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c1b144b3-c64a-4b24-a7c0-c814c6b1c405",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
