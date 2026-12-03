@@ -121,6 +121,16 @@ final class ClaudeCodeHarnessIPCTests: XCTestCase {
         XCTAssertTrue(message.contains("headless: true has no adapter for 'cursor'"))
         XCTAssertTrue(message.contains("claude-code"))
     }
+
+    func testSwarmSpawnStructuredRejectsInvalidProfile() throws {
+        let client = DaemonClient()
+        guard case let .error(message) = try client.request(
+            .swarmSpawn(lane: "structured", agentKindRaw: "copilot", cwd: nil, initialCommand: "hello", role: nil, profile: "yolo")
+        ) else {
+            return XCTFail("Expected .error when spawning structured swarm worker with invalid profile")
+        }
+        XCTAssertTrue(message.contains("invalid profile 'yolo'"))
+    }
 }
 
 private struct FixtureClaudeAdapter: HeadlessCLIAdapter {

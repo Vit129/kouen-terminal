@@ -499,7 +499,7 @@ struct KouenDaemonTools: Sendable {
     func kouenSpawnWorker(
         agent: String, workspaceId: String?, cwd: String?,
         worktreePath: String?, parentRepoPath: String?, taskName: String?,
-        prompt: String, headless: Bool = false
+        prompt: String, headless: Bool = false, profile: String? = nil
     ) async -> (AnyCodable?, JSONRPCError?) {
         guard isToolAllowed("kouenSpawnWorker") else { return (nil, disabledError("kouenSpawnWorker")) }
 
@@ -511,10 +511,16 @@ struct KouenDaemonTools: Sendable {
         // antigravity, copilot) fails with a clear daemon-side error rather than silently doing
         // nothing; kiro/gemini/cursor have no headless adapter at all and stay pty-only.
         if headless {
+            if let profile, AgentExecutionProfile(rawValue: profile) == nil {
+                return (nil, JSONRPCError(
+                    code: -32602,
+                    message: "invalid profile '\(profile)' — expected 'readonly' or 'edit'"
+                ))
+            }
             let resolvedKind = AgentProviderRegistry.resolveKind(from: agent)
             let agentKindRaw = resolvedKind?.rawValue ?? agent
             guard let response = await send(.swarmSpawn(
-                lane: "structured", agentKindRaw: agentKindRaw, cwd: cwd, initialCommand: prompt, role: nil
+                lane: "structured", agentKindRaw: agentKindRaw, cwd: cwd, initialCommand: prompt, role: nil, profile: profile
             )) else {
                 return (nil, JSONRPCError(code: -32000, message: "daemon unavailable"))
             }
