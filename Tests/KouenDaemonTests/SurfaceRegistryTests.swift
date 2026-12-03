@@ -1037,4 +1037,157 @@ final class SurfaceRegistryTests: XCTestCase {
         XCTAssertTrue(monitor.claimPromptScan(now: now.addingTimeInterval(1.5)))
     }
 
+    // MARK: - Phase 1.9 Stray Agent Worktree Cleanup
+
+    private func makeTestGitRepo(name: String = "repo") throws -> String {
+        let repo = try XCTUnwrap(root).appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        runShell("git init -b main && git config user.name 'Test Runner' && git config user.email 'test@example.com' && echo init > init.txt && git add init.txt && git commit -m 'init'", in: repo.path)
+        return repo.path
+    }
+
+    @discardableResult
+    private func runShell(_ command: String, in dir: String) -> Int32 {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", command]
+        process.currentDirectoryURL = URL(fileURLWithPath: dir)
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try? process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+
+    private func gitBranchExists(_ branch: String, in repoPath: String) -> Bool {
+        runShell("git rev-parse --verify refs/heads/\(branch)", in: repoPath) == 0
+    }
+
+    func testCloseTabCleansUpWorktreeAndSafeBranchUnlessShared() throws {
+        let repo = try makeTestGitRepo()
+        let mgr = WorktreeManager()
+        let wtExclusive = try XCTUnwrap(mgr.create(repoPath: repo, sessionID: "agent-tab-1", branch: "agent/tab-1", baseRef: "main"))
+        let wtShared = try XCTUnwrap(mgr.create(repoPath: repo, sessionID: "agent-shared", branch: "agent/shared", baseRef: "main"))
+
+        let registry = SurfaceRegistry()
+        defer { registry.stopMonitoring() }
+
+        guard case let .snapshot(initial) = registry.handle(.getSnapshot),
+              let wsID = initial.workspaces.first?.id,
+              case let .sessionID(sessionID) = registry.handle(.newSession(
+                  workspaceID: wsID, cwd: wtExclusive, name: "s", worktreePath: wtExclusive, parentRepoPath: repo
+              )),
+              case .ok = registry.handle(.selectSession(workspaceID: wsID, sessionID: sessionID)),
+              case let .tabID(sharedTab1) = registry.handle(.newTab(workspaceID: wsID, cwd: wtShared)),
+              case let .tabID(sharedTab2) = registry.handle(.newTab(workspaceID: wsID, cwd: wtShared)),
+              case .ok = registry.handle(.setTabWorktree(tabID: sharedTab1, worktreePath: wtShared, parentRepoPath: repo)),
+              case .ok = registry.handle(.setTabWorktree(tabID: sharedTab2, worktreePath: wtShared, parentRepoPath: repo)),
+              case let .snapshot(snap) = registry.handle(.getSnapshot),
+              let exclusiveTabID = snap.workspaces.flatMap(\.sessions).first(where: { $0.id == sessionID })?.tabs.first?.id
+        else { return XCTFail("setup failed") }
+
+        // 1. Closing a tab that shares a worktree with another tab must preserve it.
+        let sharedClosed = expectation(description: "closeTab shared")
+        XCTAssertTrue(registry.handleOffLock(.closeTab(tabID: sharedTab1)) { resp in
+            if case .ok = resp { sharedClosed.fulfill() }
+        })
+        wait(for: [sharedClosed], timeout: 5)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: wtShared))
+        XCTAssertTrue(gitBranchExists("agent/shared", in: repo))
+
+        // 2. Closing the exclusive tab removes its worktree and ahead==0 agent/* branch.
+        let exclusiveClosed = expectation(description: "closeTab exclusive")
+        XCTAssertTrue(registry.handleOffLock(.closeTab(tabID: exclusiveTabID)) { resp in
+            if case .ok = resp { exclusiveClosed.fulfill() }
+        })
+        wait(for: [exclusiveClosed], timeout: 5)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: wtExclusive))
+        XCTAssertFalse(gitBranchExists("agent/tab-1", in: repo))
+
+        // 3. Closing the last tab referencing wtShared removes it now.
+        let lastSharedClosed = expectation(description: "closeTab last shared")
+        XCTAssertTrue(registry.handleOffLock(.closeTab(tabID: sharedTab2)) { resp in
+            if case .ok = resp { lastSharedClosed.fulfill() }
+        })
+        wait(for: [lastSharedClosed], timeout: 5)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: wtShared))
+        XCTAssertFalse(gitBranchExists("agent/shared", in: repo))
+    }
+
+    func testCloseSessionCleansUpAllTabsWorktreesAndRespectsUnmergedAndDirty() throws {
+        let repo = try makeTestGitRepo()
+        let mgr = WorktreeManager()
+        let wtCleanMerged = try XCTUnwrap(mgr.create(repoPath: repo, sessionID: "agent-m", branch: "agent/merged", baseRef: "main"))
+        runShell("echo m > m.txt && git add m.txt && git commit -m 'merged'", in: wtCleanMerged)
+        XCTAssertTrue(mgr.merge(repoPath: repo, branch: "agent/merged", message: "merge agent/merged"))
+
+        let wtCleanUnmerged = try XCTUnwrap(mgr.create(repoPath: repo, sessionID: "agent-u", branch: "agent/unmerged", baseRef: "main"))
+        runShell("echo u > u.txt && git add u.txt && git commit -m 'unmerged'", in: wtCleanUnmerged)
+
+        let wtDirty = try XCTUnwrap(mgr.create(repoPath: repo, sessionID: "agent-d", branch: "agent/dirty", baseRef: "main"))
+        try "dirty".write(toFile: wtDirty + "/dirty.txt", atomically: true, encoding: .utf8)
+
+        let registry = SurfaceRegistry()
+        defer { registry.stopMonitoring() }
+
+        guard case let .snapshot(initial) = registry.handle(.getSnapshot),
+              let wsID = initial.workspaces.first?.id,
+              case let .sessionID(sessionID) = registry.handle(.newSession(
+                  workspaceID: wsID, cwd: wtCleanMerged, name: "multi", worktreePath: wtCleanMerged, parentRepoPath: repo
+              )),
+              case .ok = registry.handle(.selectSession(workspaceID: wsID, sessionID: sessionID)),
+              case let .tabID(tab2) = registry.handle(.newTab(workspaceID: wsID, cwd: wtCleanUnmerged)),
+              case let .tabID(tab3) = registry.handle(.newTab(workspaceID: wsID, cwd: wtDirty)),
+              case .ok = registry.handle(.setTabWorktree(tabID: tab2, worktreePath: wtCleanUnmerged, parentRepoPath: repo)),
+              case .ok = registry.handle(.setTabWorktree(tabID: tab3, worktreePath: wtDirty, parentRepoPath: repo))
+        else { return XCTFail("setup failed") }
+
+        let closed = expectation(description: "closeSession")
+        XCTAssertTrue(registry.handleOffLock(.closeSession(sessionID: sessionID)) { resp in
+            if case .ok = resp { closed.fulfill() }
+        })
+        wait(for: [closed], timeout: 5)
+
+        // Merged clean worktree + branch removed
+        XCTAssertFalse(FileManager.default.fileExists(atPath: wtCleanMerged))
+        XCTAssertFalse(gitBranchExists("agent/merged", in: repo))
+
+        // Unmerged clean worktree removed, but unmerged agent/* branch preserved
+        XCTAssertFalse(FileManager.default.fileExists(atPath: wtCleanUnmerged))
+        XCTAssertTrue(gitBranchExists("agent/unmerged", in: repo))
+
+        // Dirty worktree + branch preserved
+        XCTAssertTrue(FileManager.default.fileExists(atPath: wtDirty))
+        XCTAssertTrue(gitBranchExists("agent/dirty", in: repo))
+    }
+
+    func testStartupSweepCleansStrayAgentWorktreesOnly() throws {
+        let repo = try makeTestGitRepo()
+        let mgr = WorktreeManager()
+
+        let wtActive = try XCTUnwrap(mgr.create(repoPath: repo, sessionID: "agent-active", branch: "agent/active", baseRef: "main"))
+        let wtStray = try XCTUnwrap(mgr.create(repoPath: repo, sessionID: "agent-stray", branch: "agent/stray", baseRef: "main"))
+        let wtDirty = try XCTUnwrap(mgr.create(repoPath: repo, sessionID: "agent-dirty", branch: "agent/dirty", baseRef: "main"))
+        try "dirty".write(toFile: wtDirty + "/uncommitted.txt", atomically: true, encoding: .utf8)
+        let wtNonAgent = try XCTUnwrap(mgr.create(repoPath: repo, sessionID: "feature-keep", branch: "feat/keep", baseRef: "main"))
+
+        let activeTab = Tab(cwd: wtActive, worktreePath: wtActive, parentRepoPath: repo)
+        let snapshot = SessionSnapshot(workspaces: [Workspace(sessions: [SessionGroup(tabs: [activeTab])])])
+        try SessionStore().saveImmediately(snapshot)
+
+        let registry = SurfaceRegistry()
+        defer { registry.stopMonitoring() }
+
+        let deadline = Date().addingTimeInterval(5)
+        while (FileManager.default.fileExists(atPath: wtStray) || gitBranchExists("agent/stray", in: repo)), Date() < deadline {
+            usleep(10_000)
+        }
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: wtStray), "clean stray agent-* worktree must be swept on startup")
+        XCTAssertFalse(gitBranchExists("agent/stray", in: repo), "safe agent/* branch of swept worktree must be deleted")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: wtActive), "active worktree must be preserved")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: wtDirty), "dirty stray agent-* worktree must be preserved")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: wtNonAgent), "non-agent-* worktree must be preserved")
+    }
+
 }

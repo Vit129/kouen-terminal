@@ -189,6 +189,15 @@ public final class SurfaceRegistry: @unchecked Sendable {
             injectVersionBannerIfPending(into: firstSession, columns: 80)
         }
         cleanupOrphanScrollbackFiles()
+        let sweepTargets = collectStartupSweepTargetsLocked()
+        if !sweepTargets.repoPaths.isEmpty {
+            DispatchQueue.global(qos: .utility).async {
+                Self.sweepStrayAgentWorktrees(
+                    repoPaths: sweepTargets.repoPaths,
+                    activeWorktreePaths: sweepTargets.activeWorktreePaths
+                )
+            }
+        }
         // Wire hook execution: bound commands run server-side via the registry's own
         // handlers. `fire` invokes this on `hookQueue` (off-lock), so re-entering
         // `handle` here is safe.
@@ -410,33 +419,125 @@ public final class SurfaceRegistry: @unchecked Sendable {
     }
 
     /// Everything `.closeSession` does under the registry lock; no git, no scripts. The caller owns the
-    /// returned worktree cleanup and must run it with `cleanupWorktree` once the lock is released.
-    private func closeSessionLocked(_ sessionID: UUID) -> (IPCResponse, WorktreeCleanup?) {
+    /// returned worktree cleanups and must run them with `cleanupWorktree` once the lock is released.
+    private func closeSessionLocked(_ sessionID: UUID) -> (IPCResponse, [WorktreeCleanup]) {
         let closingSession = editor.snapshot.workspaces
             .flatMap(\.sessions)
             .first(where: { $0.id == sessionID })
         let closedSurfaces = closingSession?
             .tabs
             .flatMap { $0.rootPane.allSurfaceIDs().map(\.uuidString) } ?? []
-        // Capture worktree metadata before close for cleanup.
-        let cleanup: WorktreeCleanup? = closingSession?.tabs.first.flatMap {
+        let candidateWorktrees: [WorktreeCleanup] = closingSession?.tabs.compactMap {
             guard let wt = $0.worktreePath else { return nil }
             return WorktreeCleanup(path: wt, parent: $0.parentRepoPath)
-        }
+        } ?? []
         // Hook context captured BEFORE the close: `#{session_name}` must describe
         // the session that closed, not whatever survives it.
         let closedContext = buildFormatContext(
             surfaceKey: (closingSession?.activeTab ?? closingSession?.tabs.first)?
                 .rootPane.allSurfaceIDs().first?.uuidString
         )
-        guard editor.closeSession(sessionID) else { return (.error("Session not found"), nil) }
+        guard editor.closeSession(sessionID) else { return (.error("Session not found"), []) }
         closeSurfaces(closedSurfaces)
         // Drop the session's per-session env so entries don't accumulate in environment.json.
         environmentStore.clearSession(sessionID.uuidString)
         ensureAllSnapshotSurfaces()
+        let cleanups = filterUnreferencedWorktreesLocked(candidateWorktrees)
         commit()
         fireHookLocked(.sessionClosed, context: closedContext)
-        return (.ok, cleanup)
+        return (.ok, cleanups)
+    }
+
+    /// Everything `.closeTab` does under the registry lock; no git, no scripts. The caller owns the
+    /// returned worktree cleanups and must run them with `cleanupWorktree` once the lock is released.
+    private func closeTabLocked(_ tabID: UUID) -> (IPCResponse, [WorktreeCleanup]) {
+        let owningSession = editor.snapshot.workspaces
+            .flatMap(\.sessions)
+            .first(where: { $0.tabs.contains { $0.id == tabID } })?.id
+        // Grouped sessions: killing a window removes it from every member (tmux).
+        // Counterparts + their surfaces gathered BEFORE the close mutates the snapshot.
+        let counterparts = editor.groupCounterparts(of: tabID)
+        let allTabs = editor.snapshot.workspaces.flatMap { $0.sessions.flatMap { $0.tabs } }
+        let closingTabs = ([tabID] + counterparts).compactMap { id in
+            allTabs.first(where: { $0.id == id })
+        }
+        // Union the surfaces of the window AND its counterparts: a peer's local split can
+        // diverge the layout, so a counterpart may carry surfaces this copy doesn't — omit
+        // them and those PTYs leak when the peer tab closes (closeSurfaces only reaps the
+        // ids it's handed, and nothing else sweeps surfaces orphaned mid-run).
+        let closedSurfaces = Array(Set(closingTabs.flatMap {
+            $0.rootPane.allSurfaceIDs().map(\.uuidString)
+        }))
+        let candidateWorktrees: [WorktreeCleanup] = closingTabs.compactMap {
+            guard let wt = $0.worktreePath else { return nil }
+            return WorktreeCleanup(path: wt, parent: $0.parentRepoPath)
+        }
+        guard editor.closeTab(tabID) else { return (.error("Tab not found"), []) }
+        for counterpart in counterparts { _ = editor.closeTab(counterpart) }
+        closeSurfaces(closedSurfaces)
+        ensureAllSnapshotSurfaces()
+        // tmux `renumber-windows`: keep indices contiguous after a tab closes.
+        if optionStore.get("renumber-windows")?.boolValue == true, let owningSession {
+            _ = editor.renumberWindows(sessionID: owningSession)
+        }
+        let cleanups = filterUnreferencedWorktreesLocked(candidateWorktrees)
+        commit()
+        fireHookLocked(.afterKillTab)
+        return (.ok, cleanups)
+    }
+
+    /// Deduplicates `candidates` by normalized path and drops any path still referenced by a remaining open tab.
+    private func filterUnreferencedWorktreesLocked(_ candidates: [WorktreeCleanup]) -> [WorktreeCleanup] {
+        guard !candidates.isEmpty else { return [] }
+        let activePaths = Set(
+            editor.snapshot.workspaces
+                .flatMap(\.sessions)
+                .flatMap(\.tabs)
+                .compactMap(\.worktreePath)
+                .map(Self.normalizedPath)
+        )
+        var seen = Set<String>()
+        var result: [WorktreeCleanup] = []
+        for candidate in candidates {
+            let norm = Self.normalizedPath(candidate.path)
+            guard !activePaths.contains(norm), seen.insert(norm).inserted else { continue }
+            result.append(candidate)
+        }
+        return result
+    }
+
+    private static func normalizedPath(_ path: String) -> String {
+        URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    private func collectStartupSweepTargetsLocked() -> (repoPaths: Set<String>, activeWorktreePaths: Set<String>) {
+        let tabs = editor.snapshot.workspaces.flatMap(\.sessions).flatMap(\.tabs)
+        var activeWorktreePaths = Set<String>()
+        var repoPaths = Set<String>()
+        for tab in tabs {
+            if let wt = tab.worktreePath {
+                activeWorktreePaths.insert(Self.normalizedPath(wt))
+            }
+            if let parent = tab.parentRepoPath, !parent.isEmpty {
+                repoPaths.insert(Self.normalizedPath(parent))
+            } else if tab.worktreePath == nil, let root = WorktreeManager.fastRepoRoot(for: tab.cwd) {
+                repoPaths.insert(Self.normalizedPath(root))
+            }
+        }
+        return (repoPaths, activeWorktreePaths)
+    }
+
+    /// Sweeps clean, unreferenced `.kouen-worktrees/agent-*` worktrees for repos known from the
+    /// restored snapshot. Never touches dirty worktrees or non-`agent-*` worktrees.
+    static func sweepStrayAgentWorktrees(repoPaths: Set<String>, activeWorktreePaths: Set<String>) {
+        let mgr = WorktreeManager()
+        for repoPath in repoPaths {
+            let strays = mgr.findStrayAgentWorktrees(in: repoPath, activeWorktreePaths: activeWorktreePaths)
+            for stray in strays {
+                guard !mgr.isDirty(worktreePath: stray.path) else { continue }
+                cleanupWorktree(WorktreeCleanup(path: stray.path, parent: repoPath))
+            }
+        }
     }
 
     /// Clean up the worktree if it's not dirty. Slow (git, archive script up to 30 s): never call it
@@ -445,13 +546,17 @@ public final class SurfaceRegistry: @unchecked Sendable {
         let mgr = WorktreeManager()
         let repoPath = wt.parent ?? mgr.repoRoot(for: wt.path) ?? wt.path
         guard !mgr.isDirty(worktreePath: wt.path) else { return }
+        let branch = mgr.currentBranch(at: wt.path)
         // P32 F3: run the project's archiveScript (if any) before the worktree dir disappears —
         // the only point where the worktree still exists but the task is definitely ending.
         if let config = ProjectConfig.load(from: wt.path),
            let archive = config.archiveScript, !archive.isEmpty {
             mgr.runArchiveScript(archive, cwd: wt.path, env: config.env)
         }
-        mgr.remove(repoPath: repoPath, worktreePath: wt.path)
+        if mgr.remove(repoPath: repoPath, worktreePath: wt.path),
+           let branch, branch != "HEAD", branch.hasPrefix("agent/") {
+            _ = mgr.deleteBranchIfSafe(repoPath: repoPath, branch: branch)
+        }
     }
 
     /// Worktree requests touch only `WorktreeManager`/`ProjectConfig`, never registry state.
@@ -487,13 +592,23 @@ public final class SurfaceRegistry: @unchecked Sendable {
         case let .sendReviewFeedback(feedback):
             queue.async { completion(self.sendReviewFeedback(feedback)) }
             return true
+        case let .closeTab(tabID):
+            acquireRegistryLock()
+            let (response, cleanups) = closeTabLocked(tabID)
+            lock.unlock()
+            guard !cleanups.isEmpty else { completion(response); return true }
+            queue.async {
+                for cleanup in cleanups { Self.cleanupWorktree(cleanup) }
+                completion(response)
+            }
+            return true
         case let .closeSession(sessionID):
             acquireRegistryLock()
-            let (response, cleanup) = closeSessionLocked(sessionID)
+            let (response, cleanups) = closeSessionLocked(sessionID)
             lock.unlock()
-            guard let cleanup else { completion(response); return true }
+            guard !cleanups.isEmpty else { completion(response); return true }
             queue.async {
-                Self.cleanupWorktree(cleanup)
+                for cleanup in cleanups { Self.cleanupWorktree(cleanup) }
                 completion(response)
             }
             return true
@@ -801,36 +916,16 @@ public final class SurfaceRegistry: @unchecked Sendable {
             commit()
             return .ok
         case let .closeTab(tabID):
-            let owningSession = editor.snapshot.workspaces
-                .flatMap(\.sessions)
-                .first(where: { $0.tabs.contains { $0.id == tabID } })?.id
-            // Grouped sessions: killing a window removes it from every member (tmux).
-            // Counterparts + their surfaces gathered BEFORE the close mutates the snapshot.
-            let counterparts = editor.groupCounterparts(of: tabID)
-            let allTabs = editor.snapshot.workspaces.flatMap { $0.sessions.flatMap { $0.tabs } }
-            // Union the surfaces of the window AND its counterparts: a peer's local split can
-            // diverge the layout, so a counterpart may carry surfaces this copy doesn't — omit
-            // them and those PTYs leak when the peer tab closes (closeSurfaces only reaps the
-            // ids it's handed, and nothing else sweeps surfaces orphaned mid-run).
-            let closedSurfaces = Array(Set(([tabID] + counterparts).flatMap { id in
-                allTabs.first(where: { $0.id == id })?.rootPane.allSurfaceIDs().map(\.uuidString) ?? []
-            }))
-            guard editor.closeTab(tabID) else { return .error("Tab not found") }
-            for counterpart in counterparts { _ = editor.closeTab(counterpart) }
-            closeSurfaces(closedSurfaces)
-            ensureAllSnapshotSurfaces()
-            // tmux `renumber-windows`: keep indices contiguous after a tab closes.
-            if optionStore.get("renumber-windows")?.boolValue == true, let owningSession {
-                _ = editor.renumberWindows(sessionID: owningSession)
-            }
-            commit()
-            fireHookLocked(.afterKillTab)
-            return .ok
+            // In-process/sync path (tests, internal callers): cleanup stays inline. The daemon's IPC
+            // path goes through `handleOffLock`, which runs the same cleanup without this lock.
+            let (response, cleanups) = closeTabLocked(tabID)
+            for cleanup in cleanups { Self.cleanupWorktree(cleanup) }
+            return response
         case let .closeSession(sessionID):
             // In-process/sync path (tests, internal callers): cleanup stays inline. The daemon's IPC
             // path goes through `handleOffLock`, which runs the same cleanup without this lock.
-            let (response, cleanup) = closeSessionLocked(sessionID)
-            if let cleanup { Self.cleanupWorktree(cleanup) }
+            let (response, cleanups) = closeSessionLocked(sessionID)
+            for cleanup in cleanups { Self.cleanupWorktree(cleanup) }
             return response
         case let .closeWorkspace(id):
             let workspaceSessionIDs = editor.snapshot.workspaces
