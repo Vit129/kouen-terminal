@@ -5,6 +5,16 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.26.2] - 2026-12-03
+
+### Fixed
+- Bound FTS DB growth, retention, and spool disk usage
+
+
+### Fixed
+- Bound FTS DB growth, retention, and spool disk usage ([`3b8c4a2`](https://github.com/Vit129/kouen-terminal/commit/3b8c4a26369a9d8528443e73a4f6da9c8f95e4b8))
+
+
 ## [4.26.1] - 2026-12-02
 
 ### Fixed
