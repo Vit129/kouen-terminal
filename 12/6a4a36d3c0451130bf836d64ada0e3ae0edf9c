@@ -1,0 +1,27 @@
+Apps/Kouen/Sources/KouenApp/AppDelegate.swift
+  s_fd112bb55452e5::t_fa8c7415a3a925 54
+Apps/Kouen/Sources/KouenApp/Services/PaneResourcePoller.swift
+  s_fd112bb55452e5::t_552baafe7b64b5 1-398
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarSessionListView.swift
+  s_fd112bb55452e5::t_2f814f88404d4f 11,388,685,854-859
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarSessionResourceView.swift
+  s_fd112bb55452e5::t_149f11ca95b133 1-17
+Tests/KouenAppTests/PaneResourcePollerTests.swift
+  s_fd112bb55452e5::t_8f5b1549b6f516 1-290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "126a4a36d3c0451130bf836d64ada0e3ae0edf9c",
+  "prompts": {},
+  "sessions": {
+    "s_fd112bb55452e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c1b144b3-c64a-4b24-a7c0-c814c6b1c405",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
