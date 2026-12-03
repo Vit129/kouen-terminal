@@ -233,7 +233,7 @@ extension KouenTerminalSurfaceView {
     func openLink(_ string: String) {
         let issuePrefix = URLDetection.issueRefScheme + ":"
         if string.hasPrefix(issuePrefix) {
-            if let url = issueURL(number: String(string.dropFirst(issuePrefix.count))) {
+            if let url = issueURL(spec: String(string.dropFirst(issuePrefix.count))) {
                 NotificationCenter.default.post(
                     name: Notification.Name("KouenOpenInBrowserPaneURL"), object: nil, userInfo: ["url": url])
             }
@@ -262,20 +262,37 @@ extension KouenTerminalSurfaceView {
         )
     }
 
-    /// `#N` → the GitHub issue/PR page of the repo at this terminal's cwd (`origin` remote).
-    private func issueURL(number: String) -> URL? {
-        guard let cwd = currentCwd, !cwd.isEmpty else { return nil }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        p.arguments = ["-C", cwd, "remote", "get-url", "origin"]
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return nil }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        guard p.terminationStatus == 0, let remote = String(data: data, encoding: .utf8) else { return nil }
-        return URLDetection.issueWebURL(remote: remote, number: number)
+    /// `#N`, `repo#N`, or `owner/repo#N` → GitHub issue/PR page, resolving sibling repos when hinted.
+    private func issueURL(spec: String) -> URL? {
+        func gitOriginRemote(in dir: String) -> String? {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            p.arguments = ["-C", dir, "remote", "get-url", "origin"]
+            let out = Pipe()
+            p.standardOutput = out
+            p.standardError = FileHandle.nullDevice
+            guard (try? p.run()) != nil else { return nil }
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            guard p.terminationStatus == 0 else { return nil }
+            return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        let cwdSnapshot = currentCwd
+        let currentRemote = cwdSnapshot.flatMap { $0.isEmpty ? nil : gitOriginRemote(in: $0) }
+        return URLDetection.issueWebURL(spec: spec, remote: currentRemote) { repoHint in
+            var candidates: [String] = []
+            if let cwd = cwdSnapshot, !cwd.isEmpty {
+                let parent = (cwd as NSString).deletingLastPathComponent
+                candidates.append((parent as NSString).appendingPathComponent(repoHint))
+            }
+            let personal = (NSHomeDirectory() as NSString).appendingPathComponent("Git/Personal/\(repoHint)")
+            candidates.append(personal)
+            for dir in candidates where FileManager.default.fileExists(atPath: (dir as NSString).appendingPathComponent(".git")) {
+                if let remote = gitOriginRemote(in: dir) { return remote }
+            }
+            return nil
+        }
     }
 
     func resolveFilePath(_ string: String) -> String? {
@@ -297,8 +314,10 @@ extension KouenTerminalSurfaceView {
             cleanString = String(cleanString.dropFirst().dropLast())
         }
 
-        // Strip line:col suffix (e.g. "file.swift:42:5" or "file.swift:42")
-        let stripped = cleanString.replacingOccurrences(of: #":\d+(?::\d+)?$"#, with: "", options: .regularExpression)
+        // Strip :line[:col] or #Lline[-Lline] suffix (e.g. "file.swift:42:5", "notes.md#L10-L20")
+        let stripped = cleanString
+            .replacingOccurrences(of: #":\d+(?::\d+)?$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"#L?\d+(?:-L?\d+)?$"#, with: "", options: .regularExpression)
         if stripped.hasPrefix("/") {
             return stripped
         }
@@ -574,7 +593,13 @@ extension KouenTerminalSurfaceView {
         let rawLinks: [RawLink] = emulatorSync { emulator in
             let grid = scrollOffset > 0 ? emulator.readGrid(scrollbackOffset: scrollOffset) : emulator.readGrid()
             var found: [RawLink] = []
-            var seen = Set<Int>() // row*10000+colStart deduplicates OSC 8 vs auto-detect
+            var coveredByRow: [Int: [Range<Int>]] = [:]
+            func addIfUncovered(url: String, row: Int, columns: Range<Int>) {
+                let existing = coveredByRow[row] ?? []
+                if existing.contains(where: { $0.overlaps(columns) }) { return }
+                coveredByRow[row, default: []].append(columns)
+                found.append(RawLink(url: url, row: row, columns: columns))
+            }
             for row in 0 ..< grid.rows {
                 // OSC 8 hyperlinks — group consecutive cells sharing the same hyperlinkID
                 var col = 0
@@ -584,8 +609,7 @@ extension KouenTerminalSurfaceView {
                     var lo = col, hi = col
                     while lo > 0, grid.cell(row: row, col: lo - 1)?.hyperlinkID == cell.hyperlinkID { lo -= 1 }
                     while hi + 1 < grid.cols, grid.cell(row: row, col: hi + 1)?.hyperlinkID == cell.hyperlinkID { hi += 1 }
-                    let key = row * 10000 + lo
-                    if seen.insert(key).inserted { found.append(RawLink(url: url, row: row, columns: lo ..< (hi + 1))) }
+                    addIfUncovered(url: url, row: row, columns: lo ..< (hi + 1))
                     col = hi + 1
                 }
                 // Auto-detected URLs via NSDataDetector over the whole row text
@@ -595,16 +619,13 @@ extension KouenTerminalSurfaceView {
                     line.unicodeScalars.append(cell.codepoint == 0 ? " " : (Unicode.Scalar(cell.codepoint) ?? " "))
                 }
                 for match in URLDetection.allMatches(in: line) {
-                    let key = row * 10000 + match.columns.lowerBound
-                    if seen.insert(key).inserted { found.append(RawLink(url: match.url, row: row, columns: match.columns)) }
+                    addIfUncovered(url: match.url, row: row, columns: match.columns)
                 }
                 for match in URLDetection.allIssueRefs(in: line) {
-                    let key = row * 10000 + match.columns.lowerBound
-                    if seen.insert(key).inserted { found.append(RawLink(url: match.url, row: row, columns: match.columns)) }
+                    addIfUncovered(url: match.url, row: row, columns: match.columns)
                 }
                 for match in URLDetection.allFileMatches(in: line) {
-                    let key = row * 10000 + match.columns.lowerBound
-                    if seen.insert(key).inserted { found.append(RawLink(url: match.url, row: row, columns: match.columns)) }
+                    addIfUncovered(url: match.url, row: row, columns: match.columns)
                 }
             }
             return found
