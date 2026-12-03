@@ -1,19 +1,18 @@
-// Generated from the CHANGELOG.md [4.27.4] block by Scripts/generate-release-notes.swift.
+// Generated from the CHANGELOG.md [4.27.5] block by Scripts/generate-release-notes.swift.
 // DO NOT EDIT BY HAND — regenerate in release prep after updating CHANGELOG.md:
 //   swift Scripts/generate-release-notes.swift
 // Drift guards: ReleaseNotesGuardTests (version + changelog digest), package-app.sh.
 
 extension ReleaseNotes {
     public static let current = ReleaseNotes(
-        version: "4.27.4",
-        changelogDigest: "203ac5da0df1f6b4",
+        version: "4.27.5",
+        changelogDigest: "d4d5b5089f82a1af",
         sections: [
             Section(title: "Added", items: [
-                "Display per-provider agent quota indicator (aa4e40c)",
-                "Show per-session agent CPU and memory usage (126a4a3)",
+                "Move CPU/RAM to tab bar, poll all panes via IPC pid, show AI icons, resume idle agents (5fb65ae)",
             ]),
             Section(title: "Fixed", items: [
-                "Sort proc-stats pids so polls are deterministic (14e336a)",
+                "Use ultraThinMaterial for pinned group headers (12ea463)",
             ]),
         ]
     )

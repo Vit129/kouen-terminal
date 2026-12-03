@@ -5,6 +5,15 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.27.5] - 2026-12-03
+
+### Added
+- Move CPU/RAM to tab bar, poll all panes via IPC pid, show AI icons, resume idle agents ([`5fb65ae`](https://github.com/Vit129/kouen-terminal/commit/5fb65aef34dce583bd0293add21c5f6bfd708367))
+
+### Fixed
+- Use ultraThinMaterial for pinned group headers ([`12ea463`](https://github.com/Vit129/kouen-terminal/commit/12ea4635ca2bf0adcf5f90d0c15118ec535135b3))
+
+
 ## [4.27.4] - 2026-12-03
 
 ### Added
