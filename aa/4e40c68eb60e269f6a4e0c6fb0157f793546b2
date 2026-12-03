@@ -1,0 +1,33 @@
+Apps/Kouen/Sources/KouenApp/AppDelegate.swift
+  s_fd112bb55452e5::t_4a94d6fdd7a6bb 53
+Apps/Kouen/Sources/KouenApp/Services/AgentBridgeCLI.swift
+  s_fd112bb55452e5::t_7948f14801e542 1-45
+Apps/Kouen/Sources/KouenApp/Services/AgentQuotaPoller.swift
+  s_fd112bb55452e5::t_eb411e6b136595 1-264
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/KouenSidebarPanelViewController.swift
+  s_fd112bb55452e5::t_6c6b3b0f0dd73c 1066,1072-1078
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarPRFeedbackRouter.swift
+  s_fd112bb55452e5::t_9a5cefdb989029 57,65-70
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarQuotaView.swift
+  s_fd112bb55452e5::t_101cc80b26e2df 1-68
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarWorkspaceViews.swift
+  s_fd112bb55452e5::t_3597f992bada17 378,382,393-399
+Tests/KouenAppTests/AgentQuotaPollerTests.swift
+  s_fd112bb55452e5::t_eaa6b83b16d0c8 1-206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aa4e40c68eb60e269f6a4e0c6fb0157f793546b2",
+  "prompts": {},
+  "sessions": {
+    "s_fd112bb55452e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c1b144b3-c64a-4b24-a7c0-c814c6b1c405",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
