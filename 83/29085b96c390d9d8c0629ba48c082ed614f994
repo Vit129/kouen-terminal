@@ -1,0 +1,19 @@
+docs/CHANGELOG-archive.md
+  s_b437fc15ea0966::t_3e2fd6a63b4bde 5-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8329085b96c390d9d8c0629ba48c082ed614f994",
+  "prompts": {},
+  "sessions": {
+    "s_b437fc15ea0966": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aa9d3c7b0be9d1c55",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
