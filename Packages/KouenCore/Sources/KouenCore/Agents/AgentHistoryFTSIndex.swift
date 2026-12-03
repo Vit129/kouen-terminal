@@ -63,9 +63,17 @@ public struct CachedSessionEntry: Sendable {
 /// SQLite FTS5 full-text search index for agent sessions.
 /// Manages indexing session metadata, transcripts, edited files, and tool names.
 public final class AgentHistoryFTSIndex: @unchecked Sendable {
+    public static let defaultFullTranscriptMaxAgeDays = 14
+    public static let defaultRetentionDays = 90
+
     public static let shared: AgentHistoryFTSIndex = {
         AgentHistoryTranscriptSpool.sweepAtStartup()
-        return AgentHistoryFTSIndex()
+        return AgentHistoryFTSIndex(
+            dbPath: KouenPaths.applicationSupport.appendingPathComponent("agent_history_fts.sqlite").path,
+            maximumIndexBytes: 512 * 1024 * 1024,
+            fullTranscriptMaxAge: TimeInterval(defaultFullTranscriptMaxAgeDays) * 86_400,
+            retentionMaxAge: TimeInterval(defaultRetentionDays) * 86_400
+        )
     }()
     #if canImport(os)
     private static let logger = Logger(subsystem: "com.vit129.kouen", category: "history")
@@ -77,6 +85,11 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
 
     private let dbPath: String
     private let maximumIndexBytes: Int
+    private let fullTranscriptMaxAge: TimeInterval?
+    private let retentionMaxAge: TimeInterval?
+    private let nowProvider: @Sendable () -> Date
+    private let maintenanceQueue = DispatchQueue(label: "com.vit129.kouen.fts-maintenance", qos: .utility)
+    private var incrementalVacuumScheduled = false
     #if canImport(SQLite3)
     private var db: OpaquePointer?
     #endif
@@ -86,10 +99,19 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
         self.init(dbPath: dbPath, maximumIndexBytes: 512 * 1024 * 1024)
     }
 
-    init(dbPath: String, maximumIndexBytes: Int) {
+    init(
+        dbPath: String,
+        maximumIndexBytes: Int,
+        fullTranscriptMaxAge: TimeInterval? = nil,
+        retentionMaxAge: TimeInterval? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         precondition(maximumIndexBytes > 0)
         self.dbPath = dbPath
         self.maximumIndexBytes = maximumIndexBytes
+        self.fullTranscriptMaxAge = fullTranscriptMaxAge
+        self.retentionMaxAge = retentionMaxAge
+        self.nowProvider = now
         #if canImport(SQLite3)
         openDatabase()
         #endif
@@ -180,6 +202,22 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
         exec("PRAGMA synchronous = NORMAL;", context: "set synchronous normal")
         exec("PRAGMA busy_timeout = 2000;", context: "set busy timeout")
 
+        var autoVacuumMode: Int32 = 0
+        var avStmt: OpaquePointer?
+        if sqlite3_prepare_v2(db, "PRAGMA auto_vacuum;", -1, &avStmt, nil) == SQLITE_OK {
+            if sqlite3_step(avStmt) == SQLITE_ROW {
+                autoVacuumMode = sqlite3_column_int(avStmt, 0)
+            }
+            sqlite3_finalize(avStmt)
+        }
+        if autoVacuumMode != 2 {
+            exec("PRAGMA auto_vacuum = INCREMENTAL;", context: "enable incremental auto_vacuum")
+            if dbPath != ":memory:" {
+                // Switching an existing DB to INCREMENTAL only takes effect after VACUUM.
+                exec("VACUUM;", context: "vacuum to apply incremental auto_vacuum")
+            }
+        }
+
         // Schema version check and migration
         var versionStmt: OpaquePointer?
         var currentVersion: Int32 = 0
@@ -256,7 +294,110 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
         );
         """
         exec(createFtsSQL, context: "create session_fts")
+        pruneExpiredFTSRowsLocked(maxAge: retentionMaxAge, now: nowProvider())
         enforceIndexBudgetLocked()
+        scheduleIncrementalVacuumLocked()
+    }
+
+    private func isOlderThan(_ age: TimeInterval?, mtime: Date, referenceDate: Date) -> Bool {
+        guard let age else { return false }
+        return referenceDate.timeIntervalSince(mtime) > age
+    }
+
+    private func freelistPageCountLocked() -> Int {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "PRAGMA freelist_count;", -1, &stmt, nil) == SQLITE_OK else { return 0 }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
+        return Int(sqlite3_column_int64(stmt, 0))
+    }
+
+    private func runIncrementalVacuumLocked(pages: Int = 0) {
+        guard db != nil else { return }
+        let hadFreePages = freelistPageCountLocked() > 0
+        let sql = pages > 0 ? "PRAGMA incremental_vacuum(\(pages));" : "PRAGMA incremental_vacuum;"
+        exec(sql, context: "incremental_vacuum")
+        if hadFreePages, dbPath != ":memory:" {
+            let result = sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil)
+            if result != SQLITE_OK { logStepFailure(result, context: "truncate FTS WAL after incremental_vacuum") }
+        }
+    }
+
+    private func scheduleIncrementalVacuumLocked() {
+        guard db != nil, dbPath != ":memory:", freelistPageCountLocked() > 0 else { return }
+        if !Thread.isMainThread {
+            runIncrementalVacuumLocked()
+            return
+        }
+        guard !incrementalVacuumScheduled else { return }
+        incrementalVacuumScheduled = true
+        maintenanceQueue.async { [weak self] in
+            self?.performScheduledIncrementalVacuum()
+        }
+    }
+
+    private func performScheduledIncrementalVacuum() {
+        lock.lock()
+        incrementalVacuumScheduled = false
+        guard db != nil else {
+            lock.unlock()
+            return
+        }
+        if freelistPageCountLocked() > 0 {
+            runIncrementalVacuumLocked()
+        }
+        lock.unlock()
+    }
+
+    /// Reclaims free pages using `PRAGMA incremental_vacuum`.
+    public func incrementalVacuum(pages: Int = 0) {
+        lock.lock()
+        defer { lock.unlock() }
+        runIncrementalVacuumLocked(pages: pages)
+    }
+
+    /// Deletes full-text rows for sessions older than `olderThanDays` (default: instance retention)
+    /// while preserving `session_records` metadata and `session_index_meta`.
+    @discardableResult
+    public func pruneExpiredFTSRows(olderThanDays: Int? = nil, now: Date? = nil) -> Int {
+        let maxAge = olderThanDays.map { TimeInterval($0) * 86_400 } ?? retentionMaxAge
+        lock.lock()
+        defer { lock.unlock() }
+        let pruned = pruneExpiredFTSRowsLocked(maxAge: maxAge, now: now ?? nowProvider())
+        if pruned > 0 {
+            scheduleIncrementalVacuumLocked()
+        }
+        return pruned
+    }
+
+    @discardableResult
+    private func pruneExpiredFTSRowsLocked(maxAge: TimeInterval?, now: Date) -> Int {
+        guard let db, let maxAge else { return 0 }
+        let cutoff = now.addingTimeInterval(-maxAge).timeIntervalSince1970
+        let sql = """
+        SELECT DISTINCT f.session_id
+        FROM session_fts f
+        LEFT JOIN session_records r ON r.session_id = f.session_id
+        LEFT JOIN session_index_meta m ON m.session_id = f.session_id
+        WHERE COALESCE(r.updated_at, m.mtime) IS NOT NULL
+          AND COALESCE(r.updated_at, m.mtime) < ?1;
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return 0 }
+        sqlite3_bind_double(stmt, 1, cutoff)
+        var expiredIDs: [String] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            if let idCStr = sqlite3_column_text(stmt, 0) {
+                expiredIDs.append(String(cString: idCStr))
+            }
+        }
+        sqlite3_finalize(stmt)
+        guard !expiredIDs.isEmpty else { return 0 }
+
+        inTransaction("pruneExpiredFTSRows") {
+            try deleteRows(expiredIDs, from: ["session_fts", "session_fts_cursor"], context: "prune expired FTS rows")
+        }
+        return expiredIDs.count
     }
 
     /// Use occupied SQLite pages to decide how much to evict, then reclaim the free pages
@@ -295,7 +436,10 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
         }
 
         if dbPath != ":memory:", let size = databaseBytes(), size.allocated > size.occupied {
-            exec("VACUUM;", context: "reclaim evicted FTS pages")
+            runIncrementalVacuumLocked()
+            if let after = databaseBytes(), after.allocated > after.occupied {
+                exec("VACUUM;", context: "reclaim evicted FTS pages")
+            }
         }
         let result = sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil)
         if result != SQLITE_OK { logStepFailure(result, context: "truncate FTS WAL") }
@@ -548,6 +692,7 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
         inTransaction("prune") {
             try deleteRows(deadIDs, from: Self.sessionTables, context: "prune delete")
         }
+        scheduleIncrementalVacuumLocked()
     }
 
     /// Deletes a session from session_records, session_fts, and session_index_meta.
@@ -558,6 +703,7 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
         inTransaction("deleteSession") {
             try deleteRows([sessionID], from: Self.sessionTables, context: "delete")
         }
+        scheduleIncrementalVacuumLocked()
     }
 
     /// Indexes or updates a session in the FTS5 virtual table and metadata table.
@@ -607,6 +753,7 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
         public let fileSize: Int
         public let title: String
         public let firstPrompt: String
+        public let latestTurnsText: String
         public let fullTranscript: String
         public let transcriptSpool: AgentHistoryTranscriptSpool?
         public let gitBranch: String?
@@ -629,6 +776,7 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
             fileSize: Int,
             title: String,
             firstPrompt: String,
+            latestTurnsText: String = "",
             fullTranscript: String,
             transcriptSpool: AgentHistoryTranscriptSpool? = nil,
             gitBranch: String? = nil,
@@ -645,6 +793,7 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
             self.fileSize = fileSize
             self.title = title
             self.firstPrompt = firstPrompt
+            self.latestTurnsText = latestTurnsText
             self.fullTranscript = fullTranscript
             self.transcriptSpool = transcriptSpool
             self.gitBranch = gitBranch
@@ -660,14 +809,17 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
     #if canImport(SQLite3)
     /// Indexes a batch of sessions in a single SQLite transaction with prepared statement reuse.
     public func indexSessionsBatch(_ items: [SessionIndexItem]) {
+        let now = nowProvider()
         let itemsToIndex = items.filter { needsReindex(sessionID: $0.sessionID, mtime: $0.mtime, fileSize: $0.fileSize) }.map { item in
             var item = item
+            let isExpired = isOlderThan(retentionMaxAge, mtime: item.mtime, referenceDate: now)
+            let isCapped = !isExpired && isOlderThan(fullTranscriptMaxAge, mtime: item.mtime, referenceDate: now)
             let provider: AgentKind?
             if item.agentName == AgentKind.claudeCode.displayName { provider = .claudeCode }
             else if item.agentName == AgentKind.antigravity.displayName { provider = .antigravity }
             else if item.agentName == AgentKind.codex.displayName { provider = .codex }
             else { provider = nil }
-            if let provider, item.incrementalJSONL {
+            if !isExpired, !isCapped, let provider, item.incrementalJSONL {
                 let previous = incrementalCursor(sessionID: item.sessionID, path: item.transcriptPath)
                 item.incremental = AgentHistoryIncrementalFTS.extract(url: URL(fileURLWithPath: item.transcriptPath), previous: previous, provider: provider)
                 if let update = item.incremental {
@@ -676,8 +828,10 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
             }
             return item
         }.filter { item in
+            let isExpired = isOlderThan(retentionMaxAge, mtime: item.mtime, referenceDate: now)
+            let isCapped = !isExpired && isOlderThan(fullTranscriptMaxAge, mtime: item.mtime, referenceDate: now)
             // A failed JSONL snapshot must retain the old index and cursor for retry.
-            if item.incrementalJSONL {
+            if !isExpired, !isCapped, item.incrementalJSONL {
                 return item.incremental != nil
             }
             return true
@@ -690,13 +844,15 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
 
         inTransaction("indexSessionsBatch") {
             for item in itemsToIndex {
+                let isExpired = isOlderThan(retentionMaxAge, mtime: item.mtime, referenceDate: now)
+                let isCapped = !isExpired && isOlderThan(fullTranscriptMaxAge, mtime: item.mtime, referenceDate: now)
                 let current = incrementalCursorLocked(sessionID: item.sessionID, path: item.transcriptPath)
-                if let update = item.incremental {
+                if !isExpired, !isCapped, let update = item.incremental {
                     guard current?.offset == update.previous?.offset, current?.digest == update.previous?.digest,
                           update.fileSize == item.fileSize, update.matches(path: item.transcriptPath),
                           item.transcriptModifiedAt.map({ $0 == update.modified }) ?? true else { throw CocoaError(.fileWriteUnknown) }
                 }
-                if item.incremental?.append != true {
+                if isExpired || isCapped || item.incremental?.append != true {
                     try deleteRows([item.sessionID], from: ["session_fts", "session_fts_cursor"], context: "batch reindex delete")
                 }
                 try deleteRows([item.sessionID], from: ["session_index_meta"], context: "batch metadata delete")
@@ -713,6 +869,10 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
             }
             defer { sqlite3_finalize(insertFtsStmt) }
             for item in itemsToIndex {
+                if isOlderThan(retentionMaxAge, mtime: item.mtime, referenceDate: now) {
+                    continue
+                }
+                let isCapped = isOlderThan(fullTranscriptMaxAge, mtime: item.mtime, referenceDate: now)
                 let ftsAgent = (item.surfaceTag?.isEmpty == false) ? "\(item.agentName) \(item.surfaceTag!)" : item.agentName
                 var insertedTranscript = false
                 func insertTranscriptChunk(_ transcript: String) throws {
@@ -736,7 +896,9 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
                     insertedTranscript = true
                 }
 
-                if let update = item.incremental {
+                if isCapped {
+                    try insertTranscriptChunk(item.latestTurnsText)
+                } else if let update = item.incremental {
                     if update.hasText { try update.spool.forEachChunk { try insertTranscriptChunk($0) } }
                     else if !update.files.isEmpty || !update.tools.isEmpty { try insertTranscriptChunk("") }
                 } else if let spool = item.transcriptSpool {
@@ -744,10 +906,10 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
                 } else {
                     try Self.forEachFTSChunk(item.fullTranscript, insertTranscriptChunk)
                 }
-                if item.incremental?.append != true, let topicSegments = item.topicSegments, !topicSegments.isEmpty {
+                if !isCapped, item.incremental?.append != true, let topicSegments = item.topicSegments, !topicSegments.isEmpty {
                     try insertTranscriptChunk("Milestones: " + topicSegments.joined(separator: " · "))
                 }
-                if !insertedTranscript && item.incremental?.append != true { try insertTranscriptChunk("") }
+                if !insertedTranscript && (isCapped || item.incremental?.append != true) { try insertTranscriptChunk("") }
             }
 
             let cursorSQL = "INSERT OR REPLACE INTO session_fts_cursor(session_id, transcript_path, byte_offset, digest) VALUES (?, ?, ?, ?)"
@@ -755,7 +917,9 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
             guard sqlite3_prepare_v2(db, cursorSQL, -1, &cursorStmt, nil) == SQLITE_OK, let cursorStmt else { throw CocoaError(.fileWriteUnknown) }
             defer { sqlite3_finalize(cursorStmt) }
             for item in itemsToIndex {
-                guard let update = item.incremental else { continue }
+                let isExpired = isOlderThan(retentionMaxAge, mtime: item.mtime, referenceDate: now)
+                let isCapped = !isExpired && isOlderThan(fullTranscriptMaxAge, mtime: item.mtime, referenceDate: now)
+                guard !isExpired, !isCapped, let update = item.incremental else { continue }
                 sqlite3_reset(cursorStmt)
                 sqlite3_bind_text(cursorStmt, 1, item.sessionID, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
                 sqlite3_bind_text(cursorStmt, 2, item.transcriptPath, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
@@ -784,7 +948,9 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
                 }
             }
         }
+        pruneExpiredFTSRowsLocked(maxAge: retentionMaxAge, now: now)
         enforceIndexBudgetLocked()
+        scheduleIncrementalVacuumLocked()
     }
 
     private static func forEachFTSChunk(_ text: String, _ body: (String) throws -> Void) throws {
@@ -996,6 +1162,9 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
     public func loadCachedEntries() -> [CachedSessionEntry] { [] }
     public func pruneMissingSessions(validTranscriptPaths: Set<String>) {}
     public func deleteSession(sessionID: String) {}
+    public func incrementalVacuum(pages: Int = 0) {}
+    @discardableResult
+    public func pruneExpiredFTSRows(olderThanDays: Int? = nil, now: Date? = nil) -> Int { 0 }
     public func searchRanked(query: String, limit: Int = 200, includeSnippet: Bool = false, requireAllTokens: Bool = false, includeMetadata: Bool = true, matchingIDs: [String]? = nil) -> [AgentHistoryFTSMatch] { [] }
     public func searchSubstring(query: String, includeEvidence: Bool = true, matchingIDs: [String]? = nil) -> [AgentHistoryFTSMatch] { [] }
     public func search(query: String, limit: Int = 200) -> [String: AgentHistoryFTSMatch] { [:] }
