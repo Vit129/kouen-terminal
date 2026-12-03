@@ -1,0 +1,14 @@
+Tools/kouen-mcp/Sources/KouenMCP/KouenDaemonTools.swift
+  h_d82339d8725694 1068-1069,1083-1097
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8733e2c38e946a10d1dff526671491549d1225fe",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
