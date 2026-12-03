@@ -166,6 +166,39 @@ public struct WorktreeManager: Sendable {
         return ok
     }
 
+    /// Deletes an `agent/*` branch only when it is already merged into HEAD/base (including
+    /// squash-merges) or has `ahead == 0`. Never force-deletes unmerged work and ignores
+    /// non-`agent/*` branches.
+    @discardableResult
+    public func deleteBranchIfSafe(repoPath: String, branch: String) -> Bool {
+        guard branch.hasPrefix("agent/") else { return false }
+        guard runGit(["rev-parse", "--verify", "refs/heads/\(branch)"], in: repoPath) else {
+            return false
+        }
+
+        var candidateBases: [String] = []
+        for candidate in [baseBranch(for: branch, in: repoPath), defaultBaseBranch(repoPath: repoPath), "HEAD"] {
+            if let candidate, !candidate.isEmpty, !candidateBases.contains(candidate) {
+                candidateBases.append(candidate)
+            }
+        }
+
+        let isSafe = candidateBases.contains { base in
+            if divergence(repoPath: repoPath, branch: branch, base: base)?.ahead == 0 {
+                return true
+            }
+            return isMergedOrSquashed(repoPath: repoPath, branch: branch, base: base)
+        }
+        guard isSafe else { return false }
+
+        if runGit(["branch", "-d", branch], in: repoPath) {
+            return true
+        }
+        // `git branch -d` rejects squash-merged branches or branches merged into `main` when
+        // HEAD is elsewhere; we already verified `ahead == 0` or `isMergedOrSquashed` above.
+        return runGit(["branch", "-D", branch], in: repoPath)
+    }
+
     // MARK: - Archive hook (P32 F3)
 
     /// Runs a project's `archiveScript` (from `kouen.json`) in `cwd`, blocking the caller
@@ -236,6 +269,28 @@ public struct WorktreeManager: Sendable {
             return []
         }
         return parseWorktreeList(output, in: repoPath)
+    }
+
+    /// Locates `.kouen-worktrees/agent-*` worktrees in `repoPath` that are not referenced by any
+    /// live session/tab in `activeWorktreePaths`.
+    public func findStrayAgentWorktrees(in repoPath: String, activeWorktreePaths: Set<String>) -> [WorktreeInfo] {
+        let normalizedActive = Set(activeWorktreePaths.map(Self.normalizedPath))
+        let expectedDir = Self.normalizedPath(
+            (repoPath as NSString).appendingPathComponent(Self.worktreeDir)
+        )
+        return list(repoPath: repoPath).filter { info in
+            guard !info.bare else { return false }
+            let url = URL(fileURLWithPath: Self.normalizedPath(info.path))
+            guard url.deletingLastPathComponent().path == expectedDir,
+                  url.lastPathComponent.hasPrefix("agent-") else {
+                return false
+            }
+            return !normalizedActive.contains(url.path)
+        }
+    }
+
+    private static func normalizedPath(_ path: String) -> String {
+        URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
     }
 
     // MARK: - Lineage & Divergence
