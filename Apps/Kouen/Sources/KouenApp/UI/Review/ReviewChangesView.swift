@@ -248,16 +248,7 @@ struct ReviewChangesView: View {
         let live = targets(in: changes.root).first { $0.id == target.id && $0.cwd == target.cwd }
         let allowed: Set<UUID> = targetRoot == changes.root && live != nil ? [target.id] : []
         let result = await draft.send(to: target.id, allowed: allowed, files: freshDiff.files) { id, text in
-            let clean = String(text.unicodeScalars.filter {
-                $0 == "\n" || $0 == "\t" || !CharacterSet.controlCharacters.contains($0)
-            })
-            let response = await SessionCoordinator.shared.requestDaemon(.sendData(
-                surfaceID: id.uuidString,
-                data: AgentHandoffBuilder.bracketedPasteData(for: clean),
-                origin: .human
-            ))
-            if case .ok? = response { return true }
-            return false
+            await ReviewAgentDelivery.send(text, to: id)
         }
         switch result {
         case .sent:

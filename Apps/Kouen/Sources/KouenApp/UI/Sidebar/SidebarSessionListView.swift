@@ -686,6 +686,7 @@ private struct SidebarSessionCardRow: View {
 
     @State private var isHovered = false
     @State private var isMerging = false
+    @State private var isSendingPRFeedback = false
 
     private func activityDot(_ color: Color, label: String) -> some View {
         Circle()
@@ -886,6 +887,10 @@ private struct SidebarSessionCardRow: View {
                 Button("Refresh PR Status") {
                     model.refreshPRInfo(for: dir)
                 }
+                Button("Send PR feedback to agent") {
+                    sendPRFeedback(in: dir)
+                }
+                .disabled(isSendingPRFeedback)
                 Divider()
                 if eligibility.canMerge {
                     Menu(eligibility.requiresChecksWaiver ? "Merge PR #\(pr.number) (Waive Checks)…" : "Merge PR #\(pr.number)…") {
@@ -944,6 +949,15 @@ private struct SidebarSessionCardRow: View {
                 alert.addButton(withTitle: "OK")
                 alert.runModal()
             }
+        }
+    }
+
+    private func sendPRFeedback(in dir: String) {
+        guard !isSendingPRFeedback else { return }
+        isSendingPRFeedback = true
+        Task {
+            defer { isSendingPRFeedback = false }
+            await SidebarPRFeedbackPresenter.send(for: card, in: dir, sessions: model.sessions)
         }
     }
 }

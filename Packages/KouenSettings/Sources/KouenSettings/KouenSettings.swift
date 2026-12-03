@@ -334,6 +334,8 @@ public struct KouenSettings: Codable, Sendable, Equatable {
     public var terminalShaderEffect: String
     /// Default URL opened when a new browser pane or tab is created.
     public var browserHomePage: String
+    /// Optional explicit path override for the `agent-bridge` CLI binary.
+    public var agentBridgePath: String?
 
     /// Whether the bottom status line should show. Consulted by `StatusLineView`.
     public var effectiveStatusLineEnabled: Bool {
@@ -426,7 +428,8 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         fileSearchRoots: [String] = [],
         claudeAPIKey: String? = nil,
         terminalShaderEffect: String = "none",
-        browserHomePage: String = "https://www.google.com"
+        browserHomePage: String = "https://www.google.com",
+        agentBridgePath: String? = nil
     ) {
         self.fontSize = KouenSettings.clampedFontSize(fontSize)
         self.fontFamily = fontFamily
@@ -508,6 +511,7 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         self.claudeAPIKey = claudeAPIKey
         self.terminalShaderEffect = terminalShaderEffect
         self.browserHomePage = browserHomePage
+        self.agentBridgePath = agentBridgePath
     }
 
     /// Ensure the palette always has exactly 16 slots so index access is safe even if a
@@ -703,6 +707,7 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         claudeAPIKey = try container.decodeIfPresent(String.self, forKey: .claudeAPIKey)
         terminalShaderEffect = try container.decodeIfPresent(String.self, forKey: .terminalShaderEffect) ?? fallback.terminalShaderEffect
         browserHomePage = try container.decodeIfPresent(String.self, forKey: .browserHomePage) ?? fallback.browserHomePage
+        agentBridgePath = try container.decodeIfPresent(String.self, forKey: .agentBridgePath)
     }
 
     /// Whether the user (or a prior import) has populated any editable visual field. Gates the
