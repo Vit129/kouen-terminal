@@ -1,0 +1,28 @@
+Packages/KouenCore/Sources/KouenCore/Agents/AgentReadinessDetector.swift
+  h_d82339d8725694 1-132
+Packages/KouenDaemon/Sources/KouenDaemon/DaemonServer.swift
+  h_d82339d8725694 125-147,595-599
+Packages/KouenDaemon/Sources/KouenDaemon/SwarmWorkerManager.swift
+  h_d82339d8725694 47,69,73,103,107-108,114,119,147-184
+Packages/KouenIPC/Sources/KouenIPC/AgentLaunchCommands.swift
+  h_d82339d8725694 105-113
+Tests/KouenCoreTests/AgentReadinessDetectorTests.swift
+  h_d82339d8725694 1-77
+Tests/KouenDaemonTests/SwarmWorkerManagerTests.swift
+  h_d82339d8725694 52-54,61,73-74,93,96,99,101,104-142,160,164-166
+Tests/KouenMCPTests/KouenDaemonToolsTests.swift
+  h_d82339d8725694 4,168-237
+Tools/kouen-mcp/Sources/KouenMCP/KouenDaemonTools.swift
+  h_d82339d8725694 25,31-32,38,44-45,51-52,526-538,541,547,553-557,589-590,596-597,1284-1287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "85f94bd0a6317071fa35efdb13a84cb069e4ad5b",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
