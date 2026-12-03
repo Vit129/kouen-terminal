@@ -511,7 +511,7 @@ struct KouenDaemonTools: Sendable {
         // antigravity, copilot) fails with a clear daemon-side error rather than silently doing
         // nothing; kiro/gemini/cursor have no headless adapter at all and stay pty-only.
         if headless {
-            let resolvedKind = AgentHookInstaller.resolveAgentName(agent)
+            let resolvedKind = AgentProviderRegistry.resolveKind(from: agent)
             let agentKindRaw = resolvedKind?.rawValue ?? agent
             guard let response = await send(.swarmSpawn(
                 lane: "structured", agentKindRaw: agentKindRaw, cwd: cwd, initialCommand: prompt, role: nil
@@ -548,12 +548,13 @@ struct KouenDaemonTools: Sendable {
         // it as an arbitrary shell command instead of handing it to an agent, unlike every
         // other AgentKind where the prompt safely goes to that agent's own conversational
         // input. The session is already spawned; just refuse to auto-type into it.
-        guard spawned.resolvedAgent.lowercased() != "cursor" else {
+        if let kind = AgentProviderRegistry.resolveKind(from: spawned.resolvedAgent),
+           !AgentProviderRegistry.descriptor(for: kind).supportsInteractivePrompt {
             return (nil, JSONRPCError(
                 code: -32602,
-                message: "kouenSpawnWorker doesn't support 'cursor' — it's a GUI launcher, not an interactive "
+                message: "kouenSpawnWorker doesn't support '\(spawned.resolvedAgent)' — it's a GUI launcher, not an interactive "
                     + "agent, so a follow-up prompt would run as a shell command instead of reaching an agent. "
-                    + "Session \(spawned.sessionID.uuidString) was spawned; use kouenSpawnAgent for cursor instead."
+                    + "Session \(spawned.sessionID.uuidString) was spawned; use kouenSpawnAgent for \(spawned.resolvedAgent) instead."
             ))
         }
 
@@ -626,8 +627,8 @@ struct KouenDaemonTools: Sendable {
         guard ok else {
             return (nil, JSONRPCError(
                 code: -32000,
-                message: "no PTY worker bound to task \(taskId) — either it's unknown, or it's a Lane A "
-                    + "(structured) worker, which has no follow-up-turn support yet"
+                message: "no worker bound to task \(taskId) — either it's unknown, or for a Lane A (structured) "
+                    + "worker it has no captured session ID yet (wait for the initial run to finish)"
             ))
         }
         return (toolResult(json: .object(["taskId": .string(taskId), "sent": .bool(true)])), nil)

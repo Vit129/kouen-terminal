@@ -681,17 +681,6 @@ public enum AgentHookInstaller {
 
     /// Resolve a CLI-style agent name (`claude`, `cursor-agent`, …) to an `AgentKind`.
     public static func resolveAgentName(_ raw: String) -> AgentKind? {
-        switch raw.lowercased() {
-        case "claude-code", "claude": return .claudeCode
-        case "codex": return .codex
-        case "cursor", "cursor-agent": return .cursor
-        case "grok", "grok-build", "grok-cli": return .grok
-        case "pi": return .pi
-        case "hermes": return .hermes
-        case "openclaw": return .openClaw
-        case "antigravity", "agy": return .antigravity
-        case "kiro": return .kiro
-        default: return AgentKind(rawValue: raw.lowercased())
-        }
+        AgentProviderRegistry.resolveKind(from: raw)
     }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import KouenCore
+import KouenIPC
 
 extension KouenCLI {
 
@@ -163,13 +164,8 @@ extension KouenCLI {
 
     /// True when the agent CLI binary is reachable on the current PATH.
     private static func isAgentInstalled(_ agent: AgentKind) -> Bool {
-        let binary: String
-        switch agent {
-        case .claudeCode:   binary = "claude"
-        case .kiro:         binary = "kiro"
-        case .antigravity:  binary = "agy"
-        default:            return false
-        }
+        guard MCPConfigWriter.canConfigure(agent) else { return false }
+        let binary = AgentProviderRegistry.descriptor(for: agent).binary
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/which")
         proc.arguments = [binary]
@@ -181,11 +177,6 @@ extension KouenCLI {
     }
 
     private static func agentLabel(_ agent: AgentKind) -> String {
-        switch agent {
-        case .claudeCode:   return "Claude Code"
-        case .kiro:         return "Kiro"
-        case .antigravity:  return "Agy (Gemini)"
-        default:            return agent.rawValue
-        }
+        AgentProviderRegistry.descriptor(for: agent).displayName
     }
 }

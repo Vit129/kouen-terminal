@@ -80,14 +80,8 @@ public enum MCPConfigWriter {
 
     /// The config file that holds the agent's MCP server declarations, or nil when not supported.
     public static func configURL(for agent: AgentKind) -> URL? {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        switch agent {
-        case .claudeCode:   return home.appendingPathComponent(".claude.json")
-        case .kiro:         return home.appendingPathComponent(".kiro/settings/mcp.json")
-        case .antigravity:  return home.appendingPathComponent(".gemini/settings.json")
-        case .codex:        return home.appendingPathComponent(".codex/config.toml")
-        default:            return nil
-        }
+        guard let rel = AgentProviderRegistry.descriptor(for: agent).mcpConfigRelativePath else { return nil }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(rel)
     }
 
     // MARK: - JSON helpers

@@ -869,13 +869,7 @@ private final class HistoryMenuProxy: NSObject {
 
 private extension AgentKind {
     var filterChipName: String {
-        switch self {
-        case .claudeCode: return "Claude"
-        case .copilot: return "Copilot"
-        case .codex: return "Codex"
-        case .antigravity: return "Antigravity"
-        default: return displayName
-        }
+        AgentProviderRegistry.descriptor(for: self).shortName
     }
 }
 

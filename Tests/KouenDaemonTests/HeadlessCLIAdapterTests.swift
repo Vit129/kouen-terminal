@@ -1,5 +1,6 @@
 import XCTest
 @testable import KouenDaemonCore
+import KouenIPC
 
 /// Adapter line-parsing against real captured JSONL output from each CLI, same "no process
 /// spawning" style as `ClaudeCodeHarnessTests`. Fixtures captured 2026-09-14 against real local
@@ -162,19 +163,31 @@ final class HeadlessCLIAdapterTests: XCTestCase {
         let success = """
         {"type":"result","timestamp":"2026-09-14T07:29:37.338Z","sessionId":"d6fd9098-45a2-456e-a728-a1420f88e252","exitCode":0,"usage":{}}
         """
-        XCTAssertEqual(adapter.parseLine(Data(success.utf8)), [.result(text: nil, costUSD: nil, isError: false)])
+        XCTAssertEqual(
+            adapter.parseLine(Data(success.utf8)),
+            [
+                .result(text: nil, costUSD: nil, isError: false),
+                .sessionID("d6fd9098-45a2-456e-a728-a1420f88e252"),
+            ]
+        )
 
         let failure = """
         {"type":"result","sessionId":"x","exitCode":1,"usage":{}}
         """
-        XCTAssertEqual(adapter.parseLine(Data(failure.utf8)), [.result(text: nil, costUSD: nil, isError: true)])
+        XCTAssertEqual(
+            adapter.parseLine(Data(failure.utf8)),
+            [
+                .result(text: nil, costUSD: nil, isError: true),
+                .sessionID("x"),
+            ]
+        )
     }
 
     func testCopilotBuildArgumentsUsesCallerSuppliedSessionID() {
         let adapter = CopilotAdapter()
         let id = UUID()
         let fresh = adapter.buildArguments(id: id, prompt: "hi", profile: .edit, model: nil, effort: nil, resumeSessionID: nil)
-        XCTAssertTrue(fresh.contains("--allow-all-tools"))
+        XCTAssertFalse(fresh.contains("--allow-all-tools"))
         guard let sessionIDIndex = fresh.firstIndex(of: "--session-id") else {
             return XCTFail("expected --session-id in arguments")
         }
@@ -186,6 +199,44 @@ final class HeadlessCLIAdapterTests: XCTestCase {
             return XCTFail("expected --session-id in arguments")
         }
         XCTAssertEqual(resumed[resumed.index(after: resumedIndex)], resumeID.uuidString, "resumeSessionID takes precedence over id")
+    }
+
+    func testCopilotReadonlyDeniesWriteAndShell() {
+        let adapter = CopilotAdapter()
+        let args = adapter.buildArguments(id: UUID(), prompt: "hi", profile: .readonly, model: nil, effort: nil, resumeSessionID: nil)
+        XCTAssertFalse(args.contains("--allow-all-tools"))
+        XCTAssertEqual(
+            args,
+            [
+                "-p", "hi", "--output-format", "json", "--no-color",
+                "--allow-tool", "read",
+                "--allow-tool", "url",
+                "--deny-tool", "write",
+                "--deny-tool", "shell",
+                "--session-id", args.last!,
+            ]
+        )
+    }
+
+    func testCopilotEditAllowsWriteAndReadonlyGitAndDeniesDestructiveShell() {
+        let adapter = CopilotAdapter()
+        let args = adapter.buildArguments(id: UUID(), prompt: "hi", profile: .edit, model: nil, effort: nil, resumeSessionID: nil)
+        XCTAssertFalse(args.contains("--allow-all-tools"))
+        XCTAssertTrue(args.contains("write"))
+        XCTAssertTrue(args.contains("shell(git status:*)"))
+        XCTAssertTrue(args.contains("shell(git diff:*)"))
+        XCTAssertTrue(args.contains("shell(git log:*)"))
+        XCTAssertTrue(args.contains("shell(rm:*)"))
+        XCTAssertTrue(args.contains("shell(sudo:*)"))
+        XCTAssertTrue(args.contains("shell(git push:*)"))
+    }
+
+    func testProviderRegistryHeadlessCapabilityMatchesHarnessDefaultAdapters() {
+        for kind in AgentKind.allCases {
+            let expected = ClaudeCodeHarness.hasAdapter(for: kind)
+            let actual = AgentProviderRegistry.descriptor(for: kind).headlessCapability.hasStructuredAdapter
+            XCTAssertEqual(actual, expected, "headlessCapability mismatch for \(kind)")
+        }
     }
 
     // MARK: - Multi-adapter registry (ClaudeCodeHarness)

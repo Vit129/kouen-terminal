@@ -61,12 +61,9 @@ public enum AgentHandoffBuilder: Sendable {
     /// installed; the doc is also requested as the final reply since a headless run can't answer
     /// a Write permission prompt). `nil` = no verified headless resume → transcript-only brief.
     public static func handoffSkillPrompt(for kind: AgentKind) -> String? {
+        guard let prefix = AgentProviderRegistry.descriptor(for: kind).handoffSkillPrefix else { return nil }
         let tail = "Output the full document as your final reply as well."
-        switch kind {
-        case .antigravity: return "/handoff \(tail)"   // ~/.agents/skills/handoff
-        case .codex: return "$handoff \(tail)"          // Codex skill mention, ~/.codex/skills/handoff
-        default: return nil
-        }
+        return "\(prefix) \(tail)"
     }
 
     /// Exit 0 isn't enough: a usage-limit notice or a hook's reply would otherwise become the

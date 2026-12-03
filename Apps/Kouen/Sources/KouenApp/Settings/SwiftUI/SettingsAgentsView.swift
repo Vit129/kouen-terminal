@@ -14,10 +14,9 @@ struct SettingsAgentsView: View {
 
     enum HookState { case idle, installing, installed, failed }
 
-    private static let agentKinds: [AgentKind] = [
-        .codex, .claudeCode, .cursor, .grok, .pi, .hermes,
-        .openClaw, .openCode, .aider, .gemini, .goose, .antigravity, .kiro, .copilot,
-    ]
+    private static let agentKinds: [AgentKind] = AgentProviderRegistry.all
+        .filter { $0.kind != .generic }
+        .map(\.kind)
 
     var body: some View {
         Form {

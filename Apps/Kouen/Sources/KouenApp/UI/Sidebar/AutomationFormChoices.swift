@@ -85,29 +85,8 @@ public enum AutomationFormChoices {
         return branches.isEmpty ? nil : 0
     }
 
-    private static let agentOrder: [AgentKind] = [
-        .claudeCode, .codex, .antigravity, .gemini, .copilot, .kiro,
-        .hermes, .cursor, .grok, .pi, .openClaw, .openCode, .aider, .goose, .generic
-    ]
-
     public static func displayTitle(for kind: AgentKind) -> String {
-        switch kind {
-        case .claudeCode: return "Claude Code"
-        case .codex: return "Codex"
-        case .antigravity: return "Antigravity (agy)"
-        case .gemini: return "Gemini"
-        case .copilot: return "Copilot"
-        case .kiro: return "Kiro"
-        case .hermes: return "Hermes"
-        case .cursor: return "Cursor"
-        case .grok: return "Grok"
-        case .pi: return "Pi"
-        case .openClaw: return "OpenClaw"
-        case .openCode: return "OpenCode"
-        case .aider: return "Aider"
-        case .goose: return "Goose"
-        case .generic: return "Generic"
-        }
+        AgentProviderRegistry.descriptor(for: kind).automationLabel
     }
 
     public static func agents(catalog: [AgentKind: AgentCatalog.AgentConfig] = AgentCatalog.agents) -> [AgentChoice] {
@@ -117,8 +96,8 @@ public enum AutomationFormChoices {
         let sortedKinds = catalog.keys
             .filter { AgentLaunchCommands.kind(from: $0.rawValue) == $0 }
             .sorted { lhs, rhs in
-                let li = agentOrder.firstIndex(of: lhs) ?? Int.max
-                let ri = agentOrder.firstIndex(of: rhs) ?? Int.max
+                let li = AgentProviderRegistry.descriptor(for: lhs).sortOrder
+                let ri = AgentProviderRegistry.descriptor(for: rhs).sortOrder
                 if li != ri { return li < ri }
                 return lhs.rawValue < rhs.rawValue
             }

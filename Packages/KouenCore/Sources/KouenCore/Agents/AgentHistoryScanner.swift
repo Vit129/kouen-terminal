@@ -351,7 +351,10 @@ public actor AgentHistoryScanner {
 
     /// Observe directories so WAL commits, atomic replacements, and new files trigger scans.
     package static var sourceDirectories: [String] {
-        ([claudeStore, antigravityStore, codexStore, copilotStore] + vscodeStores).map(\.path)
+        AgentProviderRegistry.all
+            .flatMap(\.historyStoreRelativePaths)
+            .map { home.appendingPathComponent($0).path }
+            + vscodeStores.map(\.path)
     }
 
     /// How many trailing lines/events of a transcript to scan for the "latest turns" preview.
