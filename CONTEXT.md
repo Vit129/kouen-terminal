@@ -87,6 +87,19 @@ _Avoid_: Automation, Internal task
 An ordered, user-configured rule (repo-path glob and/or `SignalFileRouter`-detected stack) that resolves to an `AgentKind` when a spawn call passes `agent: "auto"`.
 _Avoid_: Model router, LLM switcher
 
+**Agent Provider Registry**:
+The exhaustive compile-time table (`AgentProviderRegistry` / `AgentProviderDescriptor` in `KouenIPC`) serving as the single source of truth for agent identity, aliases, CLI launch/resume, auth/MCP/history paths, and headless capabilities.
+_Avoid_: Scattered agent switches
+
+**Execution Profile**:
+A fail-closed permission boundary (`AgentExecutionProfile`: `readonly` or `edit`, IPC v18) passed on `.swarmSpawn` and locked across Lane A follow-up turns.
+
+**Lane B Readiness Signal**:
+Daemon-side OSC 26 `.idle`/`.awaiting` activity or per-agent prompt detection (`AgentReadinessDetector`) awaited before typing prompts into a headless `.pty` worker.
+
+**Stray Worktree Sweep**:
+Off-lock cleanup of unreferenced, clean `.kouen-worktrees/agent-*` checkouts on tab close, session close, and daemon startup, paired with safe `agent/*` branch deletion (`ahead == 0` or merged).
+
 **Design Mode**:
 A human-facing visual inspection toggle on the browser pane for live CSS preview without persisting file changes.
 _Avoid_: Source editor mode, Live-code reload

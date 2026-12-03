@@ -38,6 +38,7 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - **`kouen-mcp` remote transport** — HTTP/SSE in addition to stdio, with secure defaults
 
 - **Optional menu-bar icon** — show or hide the K status item immediately from Settings → Appearance; remember the preference across launches. Settings stays accessible with ⌘,.
+- **Provider registry, profiles & Lane B readiness (v4.27.0)** — unified `AgentProviderRegistry`, `readonly`/`edit` worker execution profiles (IPC v18), Lane B PTY readiness detection (`AgentReadinessDetector`), stray agent worktree cleanup + safe `agent/*` branch deletion, bounded FTS retention/vacuum, and repo-aware terminal links.
 
 ## Out of Scope
 - General consumer distribution (personal fork, not shipped as a product)
@@ -50,4 +51,4 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - Multi-session agent workflows (MCP browser control, inline task status) stay stable and usable as a daily driver
 
 ---
-Sourced from README.md and Package.swift as of 2026-07-18; extended 2026-09-21 with the P46 agent safety net and 2026-09-30 with P44–P50 (orchestrator/swarm, automations, worktree-first sessions, cross-agent history/handoff, launch modes) — see `ARCHITECTURE.md` § Architecture Decisions for the reasoning behind each. Synced with code through v4.20.11 on 2026-10-07 (Happy mode, dual remote access, agent browser auto-close, removals).
+Sourced from README.md and Package.swift as of 2026-07-18; extended 2026-09-21 with the P46 agent safety net and 2026-09-30 with P44–P50 (orchestrator/swarm, automations, worktree-first sessions, cross-agent history/handoff, launch modes) — see `ARCHITECTURE.md` § Architecture Decisions for the reasoning behind each. Synced with code through v4.27.0 on 2026-12-03 (provider registry, execution profiles, Lane B readiness, stray worktree sweep, bounded FTS, repo-aware terminal links).

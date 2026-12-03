@@ -86,7 +86,7 @@ on AppKit, SwiftUI or Metal (accepted by the owner, 2026-11-22).
 
 | Package | Path | Role | Target Platform |
 |---|---|---|---|
-| `KouenIPC` | `Packages/KouenIPC/` | Wire contracts: `IPCMessage`/`IPCCodec`, agent snapshots/summaries, `AgentSessionMode`, `AgentLaunchCommands` (data-driven per-agent launch table). | All |
+| `KouenIPC` | `Packages/KouenIPC/` | Wire contracts (`ipcProtocolVersion = 18`): `IPCMessage`/`IPCCodec`, agent snapshots/summaries, `AgentSessionMode`, `AgentExecutionProfile`, `AgentProviderRegistry`, `AgentLaunchCommands`. | All |
 | `KouenSettings` | `Packages/KouenSettings/` | `KouenSettings` model, project config, shell RC wiring. | All |
 | `KouenCommands` | `Packages/KouenCommands/` | Command parser/executor, tmux-style command set, SGR mouse, board model. | All |
 | `KouenCore` | `Packages/KouenCore/` | Shared domain logic: worktree manager, `TaskStore`, `AgentHistoryScanner`, paths/LaunchAgent installer, keybindings, persistence. | All |
@@ -273,10 +273,17 @@ Building upon the Claude session mode foundation, Kouen generalizes remote-contr
 
 - **`AgentSessionMode` (`Packages/KouenIPC/Sources/KouenIPC/AgentSessionMode.swift`):** Defines `.local`, `.remoteControl`, and `.cloud`. `ClaudeSessionMode` is preserved as a `typealias` for backward compatibility.
 - **`agentSessionModes` in `KouenSettings`:** Per-agent launch mode dictionary (`[AgentKind: AgentSessionMode]`). Decodes legacy `claudeSessionMode` seamlessly if present. Defaults to `.remoteControl` for `.claudeCode`, `.codex`, `.antigravity` and `.copilot`, and `.local` for others (including `.hermes`).
-- **Centralized Data-Driven Table (`AgentLaunchCommands`):** Replaces scattered switches with a declarative `AgentLaunchConfig` registry specifying `binary`, `supportedModes`, `cloudFallback`, `launchFlags`, `resumeStyle` (`.flag`, `.subcommand`, `.bare`, `.none`), and whether mode flags append on resume.
-- **Extensibility:** Adding or customizing agents (e.g. Hermes, OpenRouter endpoints) requires only an entry in `AgentLaunchCommands.configs` without modifying dispatch code across the daemon, CLI, or MCP tools.
+- **Centralized Data-Driven Table (`AgentProviderRegistry` + `AgentLaunchCommands`):** `AgentProviderRegistry` (`Packages/KouenIPC/Sources/KouenIPC/AgentProviderDescriptor.swift`) is the single exhaustive `Sendable` registry over `AgentKind` for identity, display/chip/color metadata, process executables, aliases, auth/MCP/history paths, handoff prefixes, `defaultWorkerProfile`, and `headlessCapability`; `AgentLaunchCommands.configs` derives directly from it.
+- **Extensibility:** Adding or customizing agents requires updating `AgentProviderRegistry.descriptor(for:)` (compile-time exhaustive `switch`, no `default:`) without scattering switches across the daemon, GUI, CLI, or MCP tools.
 - **Safe Fallback & Resume:** Unsupported modes gracefully fall back with logging to stderr. Resuming non-Claude agents preserves native command formats (e.g. `gemini --resume <id>`, `codex resume <id>`, `hermes --resume <id>`) and never defaults to Claude Code.
 - **Unified Launch Resolution:** `KouenSettings.resolvedLaunchCommand(for:cwd:)` centralizes agent kind and mode resolution, shared between `SurfaceRegistry.automationLaunchCommand` and `KouenCLI+Wake.agentLaunchCommand`.
+
+**2026-12-03 (v4.27.0) — Provider registry, execution profiles, Lane B readiness, stray worktree sweep, and repo-aware terminal links.**
+
+- **Execution Profiles (`AgentExecutionProfile`, IPC v18):** `readonly` / `edit` permission profiles thread through `.swarmSpawn`, `SwarmWorkerManager` (locked across Lane A follow-up turns), `DaemonServer` (fail-closed validation), `kouenSpawnWorker`, and `CopilotAdapter` (`--allow-tool` / `--deny-tool` + `sessionId` extraction).
+- **Lane B Headless Readiness (`AgentReadinessDetector`):** Non-adapter interactive agents (`gemini`, `kiro`, `openclaw`, etc.) can spawn via `kouenSpawnWorker(headless: true)` on Lane B (`.pty`), awaiting daemon-side OSC 26 `.idle`/`.awaiting` activity or per-agent tail-prompt regexes (15s fail-loud timeout) before sending the prompt.
+- **Stray Agent Worktree Cleanup:** `SurfaceRegistry` cleans up worktrees on `.closeTab` and across all tabs of `.closeSession` off-lock, safely deletes `agent/*` branches via `WorktreeManager.deleteBranchIfSafe` (only when `ahead == 0` or merged/squash-merged), and runs a non-blocking startup sweep for clean, unreferenced `.kouen-worktrees/agent-*` checkouts.
+- **Repo-Aware Terminal Links (`URLDetection`):** Supports `owner/repo#N` and preceding repo hints (resolving sibling repos and failing closed on unresolved foreign hints), skips `NSDataDetector` implicit-HTTP guesses on local filenames, strips `#L...` fragments, and deduplicates overlapping row link spans.
 
 **2026-10-06 — Happy as an optional, per-agent `happy` session mode (not a replacement).**
 Builds on the 2026-09-23 decision (no kouen relay/mobile client). [Happy](https://happy.engineering)
