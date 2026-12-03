@@ -5,6 +5,16 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.27.4] - 2026-12-03
+
+### Added
+- Display per-provider agent quota indicator ([`aa4e40c`](https://github.com/Vit129/kouen-terminal/commit/aa4e40c68eb60e269f6a4e0c6fb0157f793546b2))
+- Show per-session agent CPU and memory usage ([`126a4a3`](https://github.com/Vit129/kouen-terminal/commit/126a4a36d3c0451130bf836d64ada0e3ae0edf9c))
+
+### Fixed
+- Sort proc-stats pids so polls are deterministic ([`14e336a`](https://github.com/Vit129/kouen-terminal/commit/14e336a631b7e18c22202af707b7b5c7bfbc0832))
+
+
 ## [4.27.3] - 2026-12-03
 
 ### Added

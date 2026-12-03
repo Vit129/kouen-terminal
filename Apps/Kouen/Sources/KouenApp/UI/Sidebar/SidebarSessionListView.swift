@@ -8,6 +8,7 @@ import KouenIPC
 struct SidebarSessionListView: View {
     var model: SidebarListModel
     var fleetModel: FleetViewModel? = nil
+    var resourcePoller: PaneResourcePoller = .shared
     var onSelect: (SessionID) -> Void
     var onSelectFleetItem: ((FleetSessionItem) -> Void)? = nil
     var onOpenProject: (String) -> Void
@@ -384,6 +385,7 @@ struct SidebarSessionListView: View {
             SidebarSessionCardRow(
                 card: card,
                 model: model,
+                resourceSummary: card.sessionID.flatMap { resourcePoller.summary(for: $0) },
                 onPRClick: onPRClick,
                 onSelect: {
                     if let sid = card.sessionID {
@@ -680,6 +682,7 @@ private struct SidebarProjectHeaderRow: View {
 private struct SidebarSessionCardRow: View {
     let card: SidebarSessionCardItem
     var model: SidebarListModel
+    var resourceSummary: SessionResourceSummary? = nil
     var onPRClick: (String) -> Void = { _ in }
     var onSelect: () -> Void
     var onClose: () -> Void
@@ -846,6 +849,12 @@ private struct SidebarSessionCardRow: View {
                     }
                     .buttonStyle(.plain)
                     .help("Open http://localhost:\(String(port)) in browser pane")
+                }
+
+                if let resourceSummary {
+                    let hasTrailingMeta = card.lastActivityAt != nil || (isHovered && card.isRunning)
+                    SidebarSessionResourceView(summary: resourceSummary, textTertiary: c.textTertiary)
+                        .padding(.trailing, hasTrailingMeta ? 0 : 6)
                 }
 
                 if let lastActivityAt = card.lastActivityAt {
