@@ -1065,7 +1065,8 @@ struct KouenDaemonTools: Sendable {
     }
 
     private static func automationJSON(_ automation: AutomationSummary) -> AnyCodable {
-        .object([
+        let iso = ISO8601DateFormatter()
+        var dict: [String: AnyCodable] = [
             "id": .string(automation.id.uuidString),
             "repoPath": .string(automation.repoPath),
             "workspaceId": automation.workspaceID.map { AnyCodable.string($0.uuidString) } ?? .null,
@@ -1079,20 +1080,21 @@ struct KouenDaemonTools: Sendable {
             "cron": automation.schedule?.cron.map(AnyCodable.string) ?? .null,
             "precheckCommand": automation.precheckCommand.map(AnyCodable.string) ?? .null,
             "precheckTimeoutSeconds": automation.precheckTimeoutSeconds.map(AnyCodable.int) ?? .null,
-            "model": automation.model.map(AnyCodable.string) ?? .null,
-            "effort": automation.effort.map(AnyCodable.string) ?? .null,
-            "workspaceMode": .string(automation.workspaceMode == "worktree" ? "worktree" : "current"),
-            "baseBranch": automation.baseBranch.map(AnyCodable.string) ?? .null,
-            "graceSeconds": automation.graceSeconds.map(AnyCodable.int) ?? .null,
-            "sessionMode": .string(automation.sessionMode == "reuse" ? "reuse" : "fresh"),
-            "lastSessionId": automation.lastSessionID.map(AnyCodable.string) ?? .null,
-            "enabled": .bool(automation.enabled),
-            "lastRunAt": automation.lastRunAt.map { AnyCodable.string(ISO8601DateFormatter().string(from: $0)) } ?? .null,
-            "lastRunStatus": automation.lastRunStatus.map(AnyCodable.string) ?? .null,
-            "nextRunAt": automation.nextRunAt.map { AnyCodable.string(ISO8601DateFormatter().string(from: $0)) } ?? .null,
-            "createdAt": .string(ISO8601DateFormatter().string(from: automation.createdAt)),
-            "updatedAt": .string(ISO8601DateFormatter().string(from: automation.updatedAt)),
-        ])
+        ]
+        dict["model"] = automation.model.map(AnyCodable.string) ?? .null
+        dict["effort"] = automation.effort.map(AnyCodable.string) ?? .null
+        dict["workspaceMode"] = .string(automation.workspaceMode == "worktree" ? "worktree" : "current")
+        dict["baseBranch"] = automation.baseBranch.map(AnyCodable.string) ?? .null
+        dict["graceSeconds"] = automation.graceSeconds.map(AnyCodable.int) ?? .null
+        dict["sessionMode"] = .string(automation.sessionMode == "reuse" ? "reuse" : "fresh")
+        dict["lastSessionId"] = automation.lastSessionID.map(AnyCodable.string) ?? .null
+        dict["enabled"] = .bool(automation.enabled)
+        dict["lastRunAt"] = automation.lastRunAt.map { AnyCodable.string(iso.string(from: $0)) } ?? .null
+        dict["lastRunStatus"] = automation.lastRunStatus.map(AnyCodable.string) ?? .null
+        dict["nextRunAt"] = automation.nextRunAt.map { AnyCodable.string(iso.string(from: $0)) } ?? .null
+        dict["createdAt"] = .string(iso.string(from: automation.createdAt))
+        dict["updatedAt"] = .string(iso.string(from: automation.updatedAt))
+        return .object(dict)
     }
 
     // MARK: - Agent Routing Rules (M2)
