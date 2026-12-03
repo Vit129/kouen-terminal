@@ -1,0 +1,28 @@
+Packages/KouenDaemon/Sources/KouenDaemon/DaemonServer.swift
+  h_d82339d8725694 125-126,553,557-567,576
+Packages/KouenDaemon/Sources/KouenDaemon/SwarmWorkerManager.swift
+  h_d82339d8725694 3,18,20-27,33,52,85,124,127,176
+Packages/KouenIPC/Sources/KouenIPC/IPCMessage.swift
+  h_d82339d8725694 80-81,377
+Tests/KouenDaemonTests/ClaudeCodeHarnessIPCTests.swift
+  h_d82339d8725694 124-133
+Tests/KouenDaemonTests/SwarmWorkerManagerTests.swift
+  h_d82339d8725694 4,11,17-21,41,59-60,324-344
+Tests/KouenMCPTests/KouenDaemonToolsTests.swift
+  h_d82339d8725694 155-166
+Tools/kouen-mcp/Sources/KouenMCP/KouenDaemonTools.swift
+  h_d82339d8725694 502,514-519,523
+Tools/kouen-mcp/Sources/KouenMCP/ToolRegistry.swift
+  h_d82339d8725694 202,205,1143-1144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ff2fcb99b06899eaf07e0992f69d217e7b548d64",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
