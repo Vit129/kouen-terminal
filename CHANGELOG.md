@@ -5,6 +5,21 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.27.0] - 2026-12-03
+
+### Added
+- Thread AgentExecutionProfile through swarmSpawn IPC v18 ([`ff2fcb9`](https://github.com/Vit129/kouen-terminal/commit/ff2fcb99b06899eaf07e0992f69d217e7b548d64))
+- Add Lane B headless readiness signal and PTY routing ([`85f94bd`](https://github.com/Vit129/kouen-terminal/commit/85f94bd0a6317071fa35efdb13a84cb069e4ad5b))
+
+### Changed
+- Add AgentProviderRegistry and Copilot profile enforcement ([`e74c88c`](https://github.com/Vit129/kouen-terminal/commit/e74c88c736ad08c354f039f8ee6fb3e922525689))
+
+### Fixed
+- Make issue/PR refs repo-aware and prevent URLDetection from hijacking filenames ([`9d4a8c9`](https://github.com/Vit129/kouen-terminal/commit/9d4a8c9df9a8c43173ffeb6901ac443c3e834bc3))
+- Split automationJSON dict for Linux Swift type-checker ([`8733e2c`](https://github.com/Vit129/kouen-terminal/commit/8733e2c38e946a10d1dff526671491549d1225fe))
+- Clean up stray agent worktrees and safe agent/* branches ([`3de9bbb`](https://github.com/Vit129/kouen-terminal/commit/3de9bbb3d8c6cb603abfb9ad5a46553aeda9d596))
+
+
 ## [4.26.2] - 2026-12-03
 
 ### Fixed
