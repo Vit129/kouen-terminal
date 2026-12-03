@@ -5,6 +5,12 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.27.2] - 2026-12-03
+
+### Added
+- Route PR feedback to owning agent session ([`2996178`](https://github.com/Vit129/kouen-terminal/commit/2996178bab82a9503f1dd5c53be08eb0582ea4db))
+
+
 ## [4.27.1] - 2026-12-03
 
 ### Fixed
