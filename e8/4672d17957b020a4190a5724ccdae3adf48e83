@@ -1,0 +1,28 @@
+Packages/KouenCore/Sources/KouenCore/Agents/AntigravityTranscript.swift
+  h_d82339d8725694 107-108,112-124,134,136-142
+Packages/KouenCore/Sources/KouenCore/Agents/ClaudeTranscript.swift
+  h_d82339d8725694 136-137,139-148,154-163,166
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  h_d82339d8725694 1,23-30,70,163-175,258-262,1824-1826,2644-2645,2651,2662-2759
+Packages/KouenTerminalEngine/Sources/KouenTerminalEngine/Emulator/TerminalEmulator.swift
+  h_d82339d8725694 45-47,169-181,952
+Packages/KouenTerminalKit/Sources/KouenTerminalKit/KouenTerminalSurfaceView.swift
+  h_d82339d8725694 677-685,689,693-697,724,728-734,785
+Packages/KouenTerminalKit/Sources/KouenTerminalKit/TerminalHostView.swift
+  h_d82339d8725694 820-821,1101-1102
+Tests/KouenDaemonTests/DaemonAgentRecoveryTests.swift
+  h_d82339d8725694 178-315
+Tests/KouenTerminalEngineTests/TerminalProtocolCompatibilityTests.swift
+  h_d82339d8725694 229-240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e84672d17957b020a4190a5724ccdae3adf48e83",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
