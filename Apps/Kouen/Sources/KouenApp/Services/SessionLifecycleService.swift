@@ -32,7 +32,7 @@ final class SessionLifecycleService {
         initialCommand: String? = nil,
         followUpText: String? = nil
     ) {
-        let resolvedCWD = cwd ?? coord.activeTabCWD ?? coord.settings.defaultCWD
+        let resolvedCWD = cwd ?? coord.activeTabCWD ?? coord.newTabFallbackCWD
         let targetRoot = KouenDesign.projectGroupRootPath(for: resolvedCWD)
         let targetIndex: Int?
         if let sessions = coord.snapshot.activeWorkspace?.sessions {
@@ -196,7 +196,7 @@ final class SessionLifecycleService {
 
     func addTab(to workspaceID: WorkspaceID, cwd: String? = nil) {
         Task {
-            await coord.requestDaemon(.newTab(workspaceID: workspaceID, cwd: cwd ?? coord.activeTabCWD ?? coord.settings.defaultCWD, shell: coord.settings.defaultShell))
+            await coord.requestDaemon(.newTab(workspaceID: workspaceID, cwd: cwd ?? coord.activeTabCWD ?? coord.newTabFallbackCWD, shell: coord.settings.defaultShell))
             await coord.syncFromDaemon()
             try? await Task.sleep(for: .milliseconds(600))
             await coord.syncFromDaemon()
@@ -277,6 +277,7 @@ final class SessionLifecycleService {
         coord.requestDaemon(.selectTab(workspaceID: workspaceID, tabID: tabID))
         coord.activeSurfaceID = nil
         coord.syncFromDaemon()
+        coord.splitPaneCoordinator.refreshWorktreeCache(forTab: tabID)
     }
 
     func selectAdjacentSession(offset: Int) {

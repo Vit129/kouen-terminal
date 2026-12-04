@@ -43,7 +43,7 @@ final class IPCCodecTests: XCTestCase {
     }
 
     func test_TS_0003_BE_IT_LegacyFeaturePayloadsAreRejected() throws {
-        XCTAssertEqual(ipcProtocolVersion, 19)
+        XCTAssertEqual(ipcProtocolVersion, 20)
         let decoder = JSONDecoder()
         let request = Data(#"{"request":{"featureList":{}}}"#.utf8)
         let response = Data(#"{"response":{"features":{"_0":[]}}}"#.utf8)
@@ -82,7 +82,7 @@ final class IPCCodecTests: XCTestCase {
         let payload = #"{"request":{"newSplit":{"tabID":"\#(tabID.uuidString)","paneID":"\#(paneID.uuidString)","direction":"vertical","before":false}}}"#.data(using: .utf8)!
         let envelope = try JSONDecoder().decode(IPCEnvelope.self, from: payload)
 
-        guard case let .newSplit(decodedTabID, decodedPaneID, direction, shell, before) = try XCTUnwrap(envelope.request) else {
+        guard case let .newSplit(decodedTabID, decodedPaneID, direction, shell, before, cwd) = try XCTUnwrap(envelope.request) else {
             return XCTFail("expected newSplit")
         }
         XCTAssertEqual(decodedTabID, tabID)
@@ -90,6 +90,17 @@ final class IPCCodecTests: XCTestCase {
         XCTAssertEqual(direction, .vertical)
         XCTAssertNil(shell)
         XCTAssertFalse(before)
+        XCTAssertNil(cwd)
+    }
+
+    func testNewSplitCwdRoundTripsAndIsOptional() throws {
+        let tabID = UUID()
+        let withCwd = IPCRequest.newSplit(tabID: tabID, paneID: nil, direction: .horizontal, cwd: "/tmp/wt")
+        let data = try JSONEncoder().encode(IPCEnvelope(request: withCwd))
+        guard case let .newSplit(_, _, _, _, _, cwd)? = try JSONDecoder().decode(IPCEnvelope.self, from: data).request else {
+            return XCTFail("expected newSplit")
+        }
+        XCTAssertEqual(cwd, "/tmp/wt")
     }
 
     func testResponseRoundTripIsStable() throws {

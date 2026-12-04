@@ -79,7 +79,9 @@ import Foundation
 /// Bumped so `install-graceful.sh` restarts into a daemon that actually pushes it.
 /// Version 18 adds `profile: String? = nil` to `.swarmSpawn` for headless worker permission boundaries.
 /// Version 19 populates transient `PaneSurface.pid` in `.getSnapshot` so per-pane resource polling works for every pane.
-public let ipcProtocolVersion: Int = 19
+/// Version 20 adds optional `cwd: String? = nil` to `.newSplit` (split-into-chosen-worktree). Additive on the wire, but the daemon's
+/// split behavior changes, so the bump makes `install-graceful.sh` restart into a daemon that honors it.
+public let ipcProtocolVersion: Int = 20
 
 /// Who initiated a write to a surface's PTY. Lets the daemon serialize concurrent writers
 /// instead of interleaving keystrokes into one broken command (P46 Pillar 6 gap 3) — a human
@@ -110,7 +112,7 @@ public enum IPCRequest: Codable, Sendable {
     case newSessionInGroup(targetSessionID: UUID, name: String?)
     case newTab(workspaceID: UUID, cwd: String?, shell: String? = nil)
     case newTabInWorkspace(named: String, cwd: String?, shell: String? = nil)
-    case newSplit(tabID: UUID, paneID: UUID?, direction: SplitDirection, shell: String? = nil, before: Bool = false)
+    case newSplit(tabID: UUID, paneID: UUID?, direction: SplitDirection, shell: String? = nil, before: Bool = false, cwd: String? = nil)
     case newSurface(tabID: UUID, paneID: UUID, shell: String? = nil)
     case selectPaneSurface(tabID: UUID, paneID: UUID, surfaceID: UUID)
     case splitPaneSurface(tabID: UUID, sourcePaneID: UUID, surfaceID: UUID, targetPaneID: UUID, direction: SplitDirection, beforeTarget: Bool)

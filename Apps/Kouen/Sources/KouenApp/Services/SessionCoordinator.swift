@@ -42,6 +42,17 @@ final class SessionCoordinator: NSObject {
         return cwd
     }
 
+    /// Where a new tab starts when nothing else decides: `KOUEN_PREVIEW_CWD` (set only by
+    /// `Scripts/preview.sh`, so a preview opens in the worktree it was built from) if it is an
+    /// existing directory, else the configured default. Production never sets the variable.
+    var newTabFallbackCWD: String {
+        if let raw = ProcessInfo.processInfo.environment["KOUEN_PREVIEW_CWD"], !raw.isEmpty {
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: raw, isDirectory: &isDir), isDir.boolValue { return raw }
+        }
+        return settings.defaultCWD
+    }
+
     private override init() {
         super.init()
         terminalHosts.onRetire = { [weak self] surfaceID in

@@ -857,7 +857,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
             commit()
             fireHookLocked(.afterNewTab)
             return .tabID(tabID)
-        case let .newSplit(tabID, paneID, direction, shell, before):
+        case let .newSplit(tabID, paneID, direction, shell, before, explicitCwd):
             guard let workspace = editor.snapshot.workspaces.first(where: { ws in
                 ws.sessions.contains { session in session.tabs.contains { $0.id == tabID } }
             }) else { return .error("Tab not found") }
@@ -887,7 +887,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
                     .flatMap { sessions[$0.uuidString] }
                 let foregroundCwd = sourceSurface?.probeForegroundCwd()?.cwd
                 let sourceCwd = sourceSurface?.currentWorkingDirectory()
-                let cwd = tabRef?.worktreePath ?? foregroundCwd ?? sourceCwd ?? tabRef?.cwd
+                let cwd = explicitCwd ?? tabRef?.worktreePath ?? foregroundCwd ?? sourceCwd ?? tabRef?.cwd
                 _ = createOrEnsureSurface(
                     surfaceID: surfaceID.uuidString,
                     cwd: cwd,
