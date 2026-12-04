@@ -38,6 +38,7 @@ struct AgentBrowserPaneTracker {
 final class SplitPaneCoordinator {
     private unowned let coord: SessionCoordinator
     private var agentBrowserPanes = AgentBrowserPaneTracker()
+    private let worktreePicker = SplitWorktreePickerController()
 
     func trackAgentBrowserPane(_ paneID: PaneID, origin: SurfaceID) {
         agentBrowserPanes.track(paneID, origin: origin)
@@ -67,10 +68,35 @@ final class SplitPaneCoordinator {
             return
         }
         NSLog("[DBG-activestate] splitActivePane() workspace=\(workspace.id) tab=\(tab.id) paneID=\(paneID)")
-        Task {
-            await coord.requestDaemon(.newSplit(tabID: tab.id, paneID: paneID, direction: direction, shell: coord.settings.defaultShell, before: before))
-            await coord.syncFromDaemon()
+        let anchor = coord.activeSurfaceID.flatMap { coord.terminalHosts.host(for: $0) }
+        worktreePicker.choose(tabID: tab.id, currentFolder: currentFolder(of: tab, paneID: paneID), anchor: anchor) { [self] outcome in
+            guard case let .split(cwd) = outcome else { return }
+            Task {
+                await coord.requestDaemon(.newSplit(tabID: tab.id, paneID: paneID, direction: direction, shell: coord.settings.defaultShell, before: before, cwd: cwd))
+                await coord.syncFromDaemon()
+                worktreePicker.refresh(folder: currentFolder(of: tab, paneID: paneID))
+            }
         }
+    }
+
+    /// Warms the worktree cache for a tab (no git on the main thread).
+    func refreshWorktreeCache(forTab tabID: TabID) {
+        for workspace in coord.snapshot.workspaces {
+            for session in workspace.sessions {
+                if let tab = session.tabs.first(where: { $0.id == tabID }) {
+                    worktreePicker.refresh(folder: currentFolder(of: tab, paneID: nil))
+                    return
+                }
+            }
+        }
+    }
+
+    /// Live cwd of the pane's active surface, else the tab's worktree/cwd.
+    private func currentFolder(of tab: Tab, paneID: PaneID?) -> String? {
+        let surfaceCwd = paneID.flatMap { leaf(forPaneID: $0, in: tab.rootPane) }.flatMap { leaf in
+            leaf.surfaces.first { $0.id == (leaf.activeSurfaceID ?? leaf.surfaceID) }?.cwd
+        }
+        return [surfaceCwd, tab.worktreePath, tab.cwd].compactMap { $0 }.first { !$0.isEmpty }
     }
 
     func splitActivePaneAndRun(direction: SplitDirection, command: String) {

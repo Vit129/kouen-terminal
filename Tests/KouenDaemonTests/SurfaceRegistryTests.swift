@@ -359,6 +359,44 @@ final class SurfaceRegistryTests: XCTestCase {
         )
     }
 
+    /// An explicit `cwd` on `.newSplit` (worktree picker) wins over the tab's worktree path.
+    func testNewSplitExplicitCwdWinsOverTabWorktreePath() throws {
+        let registry = SurfaceRegistry()
+        let shell = try makeExecutable(named: "fish", contents: "#!/bin/sh\nsleep 2\n")
+        let base = try XCTUnwrap(root)
+        let tabWorktree = base.appendingPathComponent("wt-tab-\(UUID().uuidString)", isDirectory: true)
+        let chosen = base.appendingPathComponent("wt-chosen-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tabWorktree, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+        let canonicalChosen = chosen.resolvingSymlinksInPath().path
+        let wsID = try XCTUnwrap(registry.snapshot.activeWorkspaceID)
+
+        guard case let .sessionID(sessionID) = registry.handle(.newSession(
+            workspaceID: wsID, cwd: "/tmp", name: "agent", shell: shell.path, worktreePath: tabWorktree.path
+        )) else {
+            return XCTFail("expected sessionID")
+        }
+        let tab = try XCTUnwrap(
+            registry.snapshot.workspaces.flatMap(\.sessions).first { $0.id == sessionID }?.activeTab
+        )
+        let paneID = try XCTUnwrap(tab.rootPane.allPaneIDs().first)
+
+        guard case let .paneID(newPaneID) = registry.handle(
+            .newSplit(tabID: tab.id, paneID: paneID, direction: .vertical, shell: shell.path, cwd: chosen.path)
+        ) else {
+            return XCTFail("expected paneID")
+        }
+
+        let surfaceID = try XCTUnwrap(surfaceID(forPaneID: newPaneID, in: registry.snapshot))
+        var spawnedCwd: String?
+        for _ in 0 ..< 50 {
+            spawnedCwd = registry.spawnedCwdForTesting(surfaceID: surfaceID.uuidString)
+            if (spawnedCwd as NSString?)?.resolvingSymlinksInPath == canonicalChosen { break }
+            usleep(100_000)
+        }
+        XCTAssertEqual((spawnedCwd as NSString?)?.resolvingSymlinksInPath, canonicalChosen)
+    }
+
     func testInvalidConfiguredSplitShellFallsBackToExecutableShell() throws {
         let registry = SurfaceRegistry()
         let invalidShell = "/tmp/kouen-missing-split-shell-\(UUID().uuidString)"
