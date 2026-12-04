@@ -579,6 +579,216 @@ final class DaemonAgentRecoveryTests: XCTestCase {
         XCTAssertTrue(line.contains("cmd=\"claude --resume cf091cba…"))
         XCTAssertFalse(line.contains(fullSID))
     }
+
+    func testDaemonRestartResumesSharedSessionIDInOriginalSurfaceOnlyAndClearsDuplicates() throws {
+        let originalID = UUID()
+        let dup1ID = UUID()
+        let dup2ID = UUID()
+        let sharedSID = "b197f592-1111-2222-3333-444455556666"
+        let now = Date()
+
+        func makeSurface(_ id: UUID, title: String) -> PaneSurface {
+            PaneSurface(
+                id: id,
+                title: title,
+                recovery: PaneRecoveryInfo(
+                    agentKind: .claudeCode,
+                    agentSessionID: sharedSID,
+                    cwd: root.path,
+                    preCrashActivity: .working,
+                    state: .exited,
+                    lastUpdatedAt: now
+                )
+            )
+        }
+
+        let leaf1 = PaneLeaf(id: UUID(), surfaceID: originalID, surfaces: [makeSurface(originalID, title: "Original")], activeSurfaceID: originalID)
+        let leaf2 = PaneLeaf(id: UUID(), surfaceID: dup1ID, surfaces: [makeSurface(dup1ID, title: "Dup1")], activeSurfaceID: dup1ID)
+        let leaf3 = PaneLeaf(id: UUID(), surfaceID: dup2ID, surfaces: [makeSurface(dup2ID, title: "Dup2")], activeSurfaceID: dup2ID)
+        let tree = PaneNode.branch(
+            direction: .horizontal,
+            ratio: 0.5,
+            first: .leaf(leaf1),
+            second: .branch(direction: .vertical, ratio: 0.5, first: .leaf(leaf2), second: .leaf(leaf3))
+        )
+        let tab = Tab(id: UUID(), title: "Shared", cwd: root.path, rootPane: tree, activePaneID: leaf2.id)
+        let session = SessionGroup(id: UUID(), name: "main", tabs: [tab], activeTabID: tab.id)
+        let workspace = Workspace(id: UUID(), name: "Main", sessions: [session], activeSessionID: session.id)
+        try SessionStore().saveImmediately(SessionSnapshot(workspaces: [workspace], activeWorkspaceID: workspace.id))
+
+        let resumedSurfaces = LockedStrings()
+        let resumeExp = expectation(description: "only original surface resumes")
+        resumeExp.expectedFulfillmentCount = 1
+        resumeExp.assertForOverFulfill = true
+
+        let reg = SurfaceRegistry(
+            enableVersionBanner: false,
+            resumeWriter: { surfaceKey, _ in
+                resumedSurfaces.append(surfaceKey)
+                resumeExp.fulfill()
+            },
+            shellReadinessTimeout: 2.0
+        )
+        self.registry = reg
+
+        for id in [originalID, dup1ID, dup2ID] {
+            reg.noteSurfaceOutput(surfaceKey: id.uuidString, data: Data("\u{1b}]133;A\u{07}".utf8))
+        }
+        wait(for: [resumeExp], timeout: 2.0)
+
+        XCTAssertEqual(resumedSurfaces.all(), [originalID.uuidString])
+
+        guard case let .snapshot(restored) = reg.handle(.getSnapshot),
+              let restoredTab = restored.workspaces.first?.sessions.first?.tabs.first else {
+            return XCTFail("Expected restored snapshot")
+        }
+        XCTAssertEqual(restoredTab.rootPane.surfaceRecovery(originalID)?.agentSessionID, sharedSID)
+        XCTAssertEqual(restoredTab.rootPane.surfaceRecovery(originalID)?.state, .recovered)
+        XCTAssertNil(restoredTab.rootPane.surfaceRecovery(dup1ID)?.agentSessionID)
+        XCTAssertNil(restoredTab.rootPane.surfaceRecovery(dup2ID)?.agentSessionID)
+    }
+
+    func testDaemonRestartDoesNotStealResumeToNewerSurfaceWhenOriginalIsRetryable() throws {
+        let originalID = UUID()
+        let dup1ID = UUID()
+        let dup2ID = UUID()
+        let sharedSID = "b197f592-1111-2222-3333-444455556666"
+        let now = Date()
+
+        let originalSurface = PaneSurface(
+            id: originalID,
+            title: "Original",
+            recovery: PaneRecoveryInfo(
+                agentKind: .claudeCode,
+                agentSessionID: sharedSID,
+                cwd: root.path,
+                preCrashActivity: .working,
+                state: .retryable,
+                lastUpdatedAt: now.addingTimeInterval(-120),
+                lastRespawnAttemptAt: now.addingTimeInterval(-120),
+                attemptCount: AgentRecoveryPolicy.maxAutoAttempts
+            )
+        )
+        let dup1Surface = PaneSurface(
+            id: dup1ID,
+            title: "Dup1",
+            recovery: PaneRecoveryInfo(
+                agentKind: .claudeCode,
+                agentSessionID: sharedSID,
+                cwd: root.path,
+                preCrashActivity: .working,
+                state: .exited,
+                lastUpdatedAt: now
+            )
+        )
+        let dup2Surface = PaneSurface(
+            id: dup2ID,
+            title: "Dup2",
+            recovery: PaneRecoveryInfo(
+                agentKind: .claudeCode,
+                agentSessionID: sharedSID,
+                cwd: root.path,
+                preCrashActivity: .working,
+                state: .exited,
+                lastUpdatedAt: now
+            )
+        )
+
+        let leaf1 = PaneLeaf(id: UUID(), surfaceID: originalID, surfaces: [originalSurface], activeSurfaceID: originalID)
+        let leaf2 = PaneLeaf(id: UUID(), surfaceID: dup1ID, surfaces: [dup1Surface], activeSurfaceID: dup1ID)
+        let leaf3 = PaneLeaf(id: UUID(), surfaceID: dup2ID, surfaces: [dup2Surface], activeSurfaceID: dup2ID)
+        let tree = PaneNode.branch(
+            direction: .horizontal,
+            ratio: 0.5,
+            first: .leaf(leaf1),
+            second: .branch(direction: .vertical, ratio: 0.5, first: .leaf(leaf2), second: .leaf(leaf3))
+        )
+        let tab = Tab(id: UUID(), title: "SharedRetryable", cwd: root.path, rootPane: tree, activePaneID: leaf2.id)
+        let session = SessionGroup(id: UUID(), name: "main", tabs: [tab], activeTabID: tab.id)
+        let workspace = Workspace(id: UUID(), name: "Main", sessions: [session], activeSessionID: session.id)
+        try SessionStore().saveImmediately(SessionSnapshot(workspaces: [workspace], activeWorkspaceID: workspace.id))
+
+        let resumedSurfaces = LockedStrings()
+        let reg = SurfaceRegistry(
+            enableVersionBanner: false,
+            resumeWriter: { surfaceKey, _ in
+                resumedSurfaces.append(surfaceKey)
+            },
+            shellReadinessTimeout: 0.2
+        )
+        self.registry = reg
+
+        for id in [originalID, dup1ID, dup2ID] {
+            reg.noteSurfaceOutput(surfaceKey: id.uuidString, data: Data("\u{1b}]133;A\u{07}".utf8))
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+
+        XCTAssertTrue(resumedSurfaces.all().isEmpty, "Newer duplicate surfaces must not steal resume when original is retryable")
+
+        guard case let .snapshot(restored) = reg.handle(.getSnapshot),
+              let restoredTab = restored.workspaces.first?.sessions.first?.tabs.first else {
+            return XCTFail("Expected restored snapshot")
+        }
+        XCTAssertEqual(restoredTab.rootPane.surfaceRecovery(originalID)?.state, .retryable)
+        XCTAssertEqual(restoredTab.rootPane.surfaceRecovery(originalID)?.agentSessionID, sharedSID)
+        XCTAssertNil(restoredTab.rootPane.surfaceRecovery(dup1ID)?.agentSessionID)
+        XCTAssertNil(restoredTab.rootPane.surfaceRecovery(dup2ID)?.agentSessionID)
+    }
+
+    func testApplyAgentChangesClearsDuplicateSessionIDFromOtherSurfaces() throws {
+        let surfaceA = UUID()
+        let surfaceB = UUID()
+        let sharedSID = "b197f592-1111-2222-3333-444455556666"
+        let leafA = PaneLeaf(
+            id: UUID(),
+            surfaceID: surfaceA,
+            surfaces: [PaneSurface(
+                id: surfaceA,
+                title: "A",
+                recovery: PaneRecoveryInfo(
+                    agentKind: .claudeCode,
+                    agentSessionID: sharedSID,
+                    cwd: root.path,
+                    preCrashActivity: .working,
+                    state: .retryable,
+                    attemptCount: AgentRecoveryPolicy.maxAutoAttempts
+                )
+            )],
+            activeSurfaceID: surfaceA
+        )
+        let leafB = PaneLeaf(
+            id: UUID(),
+            surfaceID: surfaceB,
+            surfaces: [PaneSurface(id: surfaceB, title: "B")],
+            activeSurfaceID: surfaceB
+        )
+        let tree = PaneNode.branch(direction: .horizontal, ratio: 0.5, first: .leaf(leafA), second: .leaf(leafB))
+        let tab = Tab(id: UUID(), title: "LiveDedup", cwd: root.path, rootPane: tree, activePaneID: leafB.id)
+        let session = SessionGroup(id: UUID(), name: "main", tabs: [tab], activeTabID: tab.id)
+        let workspace = Workspace(id: UUID(), name: "Main", sessions: [session], activeSessionID: session.id)
+        try SessionStore().saveImmediately(SessionSnapshot(workspaces: [workspace], activeWorkspaceID: workspace.id))
+
+        let reg = SurfaceRegistry(
+            enableVersionBanner: false,
+            sessionIDResolver: { _, _, _ in sharedSID },
+            resumeWriter: { _, _ in }
+        )
+        self.registry = reg
+
+        reg.applyAgentChanges([
+            surfaceB.uuidString: AgentDetector.AgentDetection(
+                primary: AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 5050, activity: .working),
+                subagents: []
+            ),
+        ])
+
+        guard case let .snapshot(after) = reg.handle(.getSnapshot),
+              let liveTab = after.workspaces.first?.sessions.first?.tabs.first else {
+            return XCTFail("Expected snapshot after applyAgentChanges")
+        }
+        XCTAssertEqual(liveTab.rootPane.surfaceRecovery(surfaceB)?.agentSessionID, sharedSID)
+        XCTAssertNil(liveTab.rootPane.surfaceRecovery(surfaceA)?.agentSessionID)
+    }
 }
 
 private final class LockedStrings: @unchecked Sendable {
