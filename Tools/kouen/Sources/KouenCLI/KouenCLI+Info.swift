@@ -230,8 +230,8 @@ extension KouenCLI {
           list-commands
           get-snapshot
           new-workspace --name <name>
-          new-session --workspace <name|uuid> [--cwd path] [--name name] [--group-with <session>]
-          new-tab --workspace <name|uuid> [--cwd path]
+          new-session [--workspace <name|uuid>] [--cwd path] [--name name] [--attach] [--group-with <session>]
+          new-tab [--workspace <name|uuid>] [--cwd path] [--attach]
           new-split --tab <uuid> --direction horizontal|vertical [--pane <uuid>]
           select-workspace --workspace <name|uuid>
           select-session --workspace <name|uuid> --session <uuid>

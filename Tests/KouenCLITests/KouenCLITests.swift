@@ -321,5 +321,25 @@ final class KouenCLITests: XCTestCase {
         XCTAssertEqual(emacs, "copy-mode-emacs")
     }
 
+    // MARK: - defaultWorkspaceID (new-session fallback)
+
+    func testDefaultWorkspaceIDPrefersActiveOverFirst() {
+        let first = Workspace(id: UUID(), name: "First", sessions: [])
+        let second = Workspace(id: UUID(), name: "Second", sessions: [])
+        let snap = SessionSnapshot(workspaces: [first, second], activeWorkspaceID: second.id)
+        XCTAssertEqual(KouenCLI.defaultWorkspaceID(in: snap), second.id)
+    }
+
+    func testDefaultWorkspaceIDFallsBackToFirstWhenActiveIsNil() {
+        let first = Workspace(id: UUID(), name: "First", sessions: [])
+        let snap = SessionSnapshot(workspaces: [first], activeWorkspaceID: nil)
+        XCTAssertEqual(KouenCLI.defaultWorkspaceID(in: snap), first.id)
+    }
+
+    func testDefaultWorkspaceIDReturnsNilWhenEmpty() {
+        let snap = SessionSnapshot(workspaces: [], activeWorkspaceID: nil)
+        XCTAssertNil(KouenCLI.defaultWorkspaceID(in: snap))
+    }
+
 }
 

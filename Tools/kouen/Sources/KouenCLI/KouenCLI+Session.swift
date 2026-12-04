@@ -8,23 +8,24 @@ import KouenCore
 
 extension KouenCLI {
     static func handleNewTab(_ args: [String], client: DaemonClient) throws {
+        let attach = args.contains("--attach") || args.contains("-a")
+        let cwd = flagValue(args, flag: "--cwd")
         if let name = flagValue(args, flag: "--workspace") {
-            let cwd = flagValue(args, flag: "--cwd")
             let response = try checkedRequest(client, .newTabInWorkspace(named: name, cwd: cwd))
-            if case let .tabID(id) = response { print(id.uuidString) }
+            if case let .tabID(id) = response { try finishNewTab(id, attach: attach) }
             return
         }
-        guard let workspaceID = UUID(uuidString: flagValue(args, flag: "--workspace-id") ?? "") else {
-            fputs("Usage: kouen-cli new-tab --workspace <name|uuid> [--cwd path]\n", kouenStderr)
+        guard let workspaceID = try resolveWorkspaceID(args, client: client) else {
+            fputs("Usage: kouen-cli new-tab [--workspace <name|uuid>] [--cwd path] [--attach]\n", kouenStderr)
             exit(1)
         }
-        let cwd = flagValue(args, flag: "--cwd")
         let response = try checkedRequest(client, .newTab(workspaceID: workspaceID, cwd: cwd))
-        if case let .tabID(id) = response { print(id.uuidString) }
+        if case let .tabID(id) = response { try finishNewTab(id, attach: attach) }
     }
 
     static func handleNewSession(_ args: [String], client: DaemonClient) throws {
         let name = flagValue(args, flag: "--name")
+        let attach = args.contains("--attach") || args.contains("-a")
         // tmux `new-session -t <session>`: a session GROUPED with the target,
         // sharing its window list. Loud lookup — never group with the wrong session.
         if let groupWith = flagValue(args, flag: "--group-with") {
@@ -36,11 +37,11 @@ extension KouenCLI {
                 exit(1)
             }
             let response = try checkedRequest(client, .newSessionInGroup(targetSessionID: target.id, name: name))
-            if case let .sessionID(id) = response { print(id.uuidString) }
+            if case let .sessionID(id) = response { try finishNewSession(id, attach: attach) }
             return
         }
         guard let workspaceID = try resolveWorkspaceID(args, client: client) else {
-            fputs("Usage: kouen-cli new-session --workspace <name|uuid> [--cwd path] [--name name] [--isolate [--branch <branch>]] [--worktree <branch>] [--repo <path>] [--group-with <session>]\n", kouenStderr)
+            fputs("Usage: kouen-cli new-session [--workspace <name|uuid>] [--cwd path] [--name name] [--attach] [--isolate [--branch <branch>]] [--worktree <branch>] [--repo <path>] [--group-with <session>]\n", kouenStderr)
             exit(1)
         }
         // --isolate [--branch <branch>] [--base-ref <ref>]: create session in its own worktree
@@ -56,7 +57,7 @@ extension KouenCLI {
             }
             let sessionName = name ?? branch ?? "wt-\(sessionShort)"
             let response = try checkedRequest(client, .newSession(workspaceID: workspaceID, cwd: wtPath, name: sessionName, worktreePath: wtPath, parentRepoPath: repo))
-            if case let .sessionID(id) = response { print(id.uuidString) }
+            if case let .sessionID(id) = response { try finishNewSession(id, attach: attach) }
             return
         }
         // --worktree <branch>: create a git worktree then session with cwd pointing to it
@@ -73,12 +74,43 @@ extension KouenCLI {
             // If worktree already exists (exit 128), still use the path
             let finalCwd = FileManager.default.fileExists(atPath: worktreeDir) ? worktreeDir : repo
             let response = try checkedRequest(client, .newSession(workspaceID: workspaceID, cwd: finalCwd, name: name ?? worktreeBranch))
-            if case let .sessionID(id) = response { print(id.uuidString) }
+            if case let .sessionID(id) = response { try finishNewSession(id, attach: attach) }
             return
         }
         let cwd = flagValue(args, flag: "--cwd")
         let response = try checkedRequest(client, .newSession(workspaceID: workspaceID, cwd: cwd, name: name))
-        if case let .sessionID(id) = response { print(id.uuidString) }
+        if case let .sessionID(id) = response { try finishNewSession(id, attach: attach) }
+    }
+
+    private static func finishNewTab(_ id: UUID, attach: Bool) throws {
+        try attachOrPrint(id, attach: attach, command: "new-tab") {
+            .id($0.uuidString)
+        }
+    }
+
+    private static func finishNewSession(_ id: UUID, attach: Bool) throws {
+        try attachOrPrint(id, attach: attach, command: "new-session") {
+            .session($0.uuidString)
+        }
+    }
+
+    private static func attachOrPrint(
+        _ id: UUID,
+        attach: Bool,
+        command: String,
+        selector: (UUID) -> WindowAttachClient.TabSelector
+    ) throws {
+        guard attach else {
+            print(id.uuidString)
+            return
+        }
+        #if canImport(KouenTerminalKit)
+        let code = try WindowAttachClient.run(tab: selector(id))
+        exit(code)
+        #else
+        fputs("kouen-cli \(command) --attach: not supported on this platform; use `attach`\n", kouenStderr)
+        exit(64)
+        #endif
     }
 
     static func handleNewSplit(_ args: [String], client: DaemonClient) throws {
@@ -156,9 +188,16 @@ extension KouenCLI {
         }
     }
 
+    static func defaultWorkspaceID(in snapshot: SessionSnapshot) -> UUID? {
+        snapshot.activeWorkspaceID ?? snapshot.workspaces.first?.id
+    }
+
     static func resolveWorkspaceID(_ args: [String], client: DaemonClient) throws -> UUID? {
         guard let target = flagValue(args, flag: "--workspace") ?? flagValue(args, flag: "--workspace-id") else {
-            return nil
+            guard case let .snapshot(snap)? = try? client.request(.getSnapshot, timeout: 2) else {
+                return nil
+            }
+            return defaultWorkspaceID(in: snap)
         }
         if let uuid = UUID(uuidString: target) {
             return uuid
