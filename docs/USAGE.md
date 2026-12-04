@@ -76,7 +76,8 @@ kouen-cli install-hooks cursor
 
 ### Steering agents from a phone
 
-Each agent launches in `remote-control` mode by default (`agentSessionModes` in `settings.json`), so Claude Code shows up in the Claude app.
+- **Vendor remote-control (default):** `agentSessionModes` in `settings.json` defaults to `remote-control` for Claude Code (`claude --remote-control`), Antigravity (`agy --remote-control` + `agy remote-control start`), and Codex (`codex remote-control start`). Sign in to each CLI once on the Mac and sessions appear in **Claude mobile**, **Antigravity web**, or **Codex in ChatGPT**.
+- **Termius (Tailscale SSH):** enable **System Settings → General → Sharing → Remote Login** on the Mac, connect both devices to Tailscale, then SSH in from Termius and run `kouen-cli new-tab --attach` (opens a new tab in Kouen and attaches) or `kouen-cli attach-window`.
 ## 5. Recommended Shell Tools
 
 ```bash

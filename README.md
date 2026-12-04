@@ -27,3 +27,12 @@ Tests/robot/run.sh
 - `docs/` — user guides and reference documentation
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for package dependencies and [docs/USAGE.md](docs/USAGE.md) for install and CLI instructions.
+
+## Mobile
+
+Kouen is a macOS-only app with no built-in mobile client or relay. On mobile, use these tools instead:
+
+- **Termius (Tailscale SSH)**:
+  1. On the Mac: enable **System Settings → General → Sharing → Remote Login**, install **Tailscale** on both Mac and mobile, and run `kouen-cli install` (adds `kouen-cli` to PATH).
+  2. From Termius, SSH into `<user>@<mac-tailscale-host>` and run `kouen-cli new-tab --attach` (opens a new tab in Kouen and attaches) or `kouen-cli attach-window`.
+- **Claude mobile / Antigravity web / Codex in ChatGPT**: Kouen defaults `agentSessionModes` in `settings.json` to `remote-control` for Claude Code (`claude --remote-control`), Antigravity (`agy --remote-control` + `agy remote-control start`), and Codex (`codex remote-control start` via `AgentRemoteControlDaemonService`). Sign in to each CLI once on the Mac and it shows up in the corresponding mobile/web app.

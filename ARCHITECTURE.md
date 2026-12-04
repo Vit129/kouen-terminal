@@ -351,6 +351,13 @@ server ports, one-tap command approvals, and opening draft PRs directly from pho
   `⇡ Ready for review`), ~88% slide-up review panels for hunk diffs and live iframe dev server previews, one-tap approval
   prompts (`y`/`n`), and direct `gh pr create --draft` action deep-linking to GitHub Mobile.
 
+**2026-12-04 — Mobile workflow: Termius + vendor mobile/web surfaces (no Kouen relay/PWA).**
+Kouen does not host a mobile relay or PWA; working from mobile uses these directly instead for convenience:
+- **Termius** (over Tailscale SSH): enable macOS **Remote Login**, install `kouen-cli` (`kouen-cli install`), then run `kouen-cli new-tab --attach` (opens a new tab in the active workspace and attaches via `WindowAttachClient`) or `kouen-cli attach-window`
+- **Claude mobile** (`claude --remote-control`, default in `agentSessionModes`)
+- **Antigravity web** (`agy --remote-control` + `agy remote-control start` via `AgentRemoteControlDaemonService`, default in `agentSessionModes`)
+- **Codex in ChatGPT** (`codex remote-control start` via `AgentRemoteControlDaemonService`, default in `agentSessionModes`)
+
 ### Shipped capability summary, P44–P49 (2026-08-31 → 2026-09-23)
 
 One-line records; reasoning lives in each plan under `agent-memory/plans/`.
