@@ -1,0 +1,16 @@
+Scripts/kouen-parallel-team.sh
+  h_d82339d8725694 2-3,5,10-11,13-21,25-41,45-47,49-50,74-102,107-110,138-144,158-159,183-250,252-283,287-292,296,298-300,302-321,323,329-331,333,335-337
+docs/orca-and-parallel-teams.md
+  h_d82339d8725694 11-12,18-21,37-67,97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "35ac11735d7b9c546d69edce0472ff106c7b4373",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
