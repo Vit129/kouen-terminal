@@ -1875,6 +1875,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
                     let trimmedID = resolvedID.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmedID.isEmpty {
                         info.agentSessionID = trimmedID
+                        // The agent is live with its session again, so the last resume worked:
+                        // only consecutive failed resumes may count toward maxAutoAttempts.
+                        info.attemptCount = 0
                         clearDuplicateSessionIDLocked(trimmedID, keepingSurfaceKey: surfaceKey)
                     }
                 }

@@ -789,6 +789,57 @@ final class DaemonAgentRecoveryTests: XCTestCase {
         XCTAssertEqual(liveTab.rootPane.surfaceRecovery(surfaceB)?.agentSessionID, sharedSID)
         XCTAssertNil(liveTab.rootPane.surfaceRecovery(surfaceA)?.agentSessionID)
     }
+
+    /// A resume that worked (the agent is live again with its session ID) must reset the
+    /// attempt counter. Otherwise every successful restart still counts toward
+    /// `maxAutoAttempts`, and after two restarts the pane stops auto-resuming for good
+    /// (seen in production 2026-12-04: `state=retryable cmd=none` on the user's own pane).
+    func testLiveAgentResetsAttemptCountSoLaterRestartsStillResume() throws {
+        let surface = UUID()
+        let sid = "b197f592-1111-2222-3333-444455556666"
+        let leaf = PaneLeaf(
+            id: UUID(),
+            surfaceID: surface,
+            surfaces: [PaneSurface(
+                id: surface,
+                title: "A",
+                recovery: PaneRecoveryInfo(
+                    agentKind: .claudeCode,
+                    agentSessionID: sid,
+                    cwd: root.path,
+                    preCrashActivity: .working,
+                    state: .recovered,
+                    attemptCount: AgentRecoveryPolicy.maxAutoAttempts
+                )
+            )],
+            activeSurfaceID: surface
+        )
+        let tab = Tab(id: UUID(), title: "Reset", cwd: root.path, rootPane: .leaf(leaf), activePaneID: leaf.id)
+        let session = SessionGroup(id: UUID(), name: "main", tabs: [tab], activeTabID: tab.id)
+        let workspace = Workspace(id: UUID(), name: "Main", sessions: [session], activeSessionID: session.id)
+        try SessionStore().saveImmediately(SessionSnapshot(workspaces: [workspace], activeWorkspaceID: workspace.id))
+
+        let reg = SurfaceRegistry(
+            enableVersionBanner: false,
+            sessionIDResolver: { _, _, _ in sid },
+            resumeWriter: { _, _ in }
+        )
+        self.registry = reg
+
+        reg.applyAgentChanges([
+            surface.uuidString: AgentDetector.AgentDetection(
+                primary: AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 6060, activity: .working),
+                subagents: []
+            ),
+        ])
+
+        guard case let .snapshot(after) = reg.handle(.getSnapshot),
+              let rec = after.workspaces.first?.sessions.first?.tabs.first?.rootPane.surfaceRecovery(surface) else {
+            return XCTFail("Expected snapshot after applyAgentChanges")
+        }
+        XCTAssertEqual(rec.attemptCount, 0)
+        XCTAssertTrue(AgentRecoveryPolicy.canAutoResume(rec), "pane must be able to auto-resume on the next restart")
+    }
 }
 
 private final class LockedStrings: @unchecked Sendable {
