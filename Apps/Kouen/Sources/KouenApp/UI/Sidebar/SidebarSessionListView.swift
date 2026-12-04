@@ -924,11 +924,6 @@ private struct SidebarSessionCardRow: View {
                 } else if let reason = eligibility.disabledReason {
                     Text("Merge unavailable: \(reason)")
                 }
-                Divider()
-            }
-            Button("Open in App…") {
-                let dir = card.worktreePath ?? card.projectPath
-                ExternalAppHandoffService.handoffDirectory(cwd: dir, fallbackCwd: card.projectPath)
             }
         }
     }

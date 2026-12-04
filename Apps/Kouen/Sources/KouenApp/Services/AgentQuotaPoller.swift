@@ -49,6 +49,19 @@ struct AgentQuotaSnapshot: Codable, Equatable, Sendable {
                 .min { ($0.remainingPercent ?? .infinity) < ($1.remainingPercent ?? .infinity) }
         }
 
+        /// Agent whose icon stands in for `shortName` in the pill; nil falls back to the name.
+        var agentKind: AgentKind? {
+            switch id {
+            case "claude": return .claudeCode
+            case "agy": return .antigravity
+            case "copilot": return .copilot
+            case "codex": return .codex
+            default: return nil
+            }
+        }
+
+        var percentText: String { tightestWindow?.formattedRemaining ?? "—" }
+
         var pillText: String {
             let pct = tightestWindow?.formattedRemaining ?? "—"
             return "\(shortName) \(pct)"

@@ -639,7 +639,7 @@ public struct AgentSessionHistoryView: View {
         let mainTitle = isLive ? "Go to tab" : "Resume"
         let mainIcon = isLive ? "arrow.right.circle.fill" : "play.fill"
         let candidates = AgentLaunchCommands.configs.keys
-            .filter { $0 != .cursor && $0 != record.agentKind }
+            .filter { $0 != .cursor && $0 != record.agentKind && Self.installedAgentKinds.contains($0) }
             .sorted { $0.displayName < $1.displayName }
 
         Button {
@@ -690,12 +690,6 @@ public struct AgentSessionHistoryView: View {
         } label: {
             Label("Copy session ID", systemImage: "number")
         }
-
-        Button {
-            openInExternalApp(record)
-        } label: {
-            Label("Open in App...", systemImage: "arrow.up.forward.app")
-        }
     }
 
     private func showOptionMenu(for record: AgentSessionRecord) {
@@ -704,7 +698,7 @@ public struct AgentSessionHistoryView: View {
         let mainTitle = isLive ? "Go to tab" : "Resume"
         let mainIcon = isLive ? "arrow.right.circle.fill" : "play.fill"
         let candidates = AgentLaunchCommands.configs.keys
-            .filter { $0 != .cursor && $0 != record.agentKind }
+            .filter { $0 != .cursor && $0 != record.agentKind && Self.installedAgentKinds.contains($0) }
             .sorted { $0.displayName < $1.displayName }
 
         let primaryItem = makeMenuItem(title: mainTitle, systemImage: mainIcon) { [self] in
@@ -744,12 +738,15 @@ public struct AgentSessionHistoryView: View {
             self.copyToPasteboard(record.id)
         })
 
-        menu.addItem(makeMenuItem(title: "Open in App...", systemImage: "arrow.up.forward.app") { [self] in
-            self.openInExternalApp(record)
-        })
 
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
+
+    /// shortcut: checked once per launch (the context menu is built for every row); install or
+    /// remove a CLI and it shows up after a relaunch. Upgrade to a refresh-on-open if that bites.
+    private static let installedAgentKinds: Set<AgentKind> = Set(
+        AgentLaunchCommands.configs.keys.filter { AgentAvailabilityChecker.isInstalled($0) }
+    )
 
     private func makeMenuItem(title: String, systemImage: String? = nil, action: @escaping () -> Void) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: #selector(HistoryMenuProxy.menuAction(_:)), keyEquivalent: "")
@@ -834,24 +831,12 @@ public struct AgentSessionHistoryView: View {
     private func copyResumeCommand(_ record: AgentSessionRecord, turnIndex: Int? = nil) {
         let settings = KouenSettings.load()
         let mode = settings.sessionMode(for: record.agentKind)
-        let baseCmd = record.effectiveResumeCommand(mode: mode)
-        let cmd: String
+        var baseCmd = record.effectiveResumeCommand(mode: mode)
         if let turnIndex {
-            cmd = "\(baseCmd) # turn \(turnIndex + 1)"
-        } else {
-            cmd = baseCmd
+            baseCmd = "\(baseCmd) # turn \(turnIndex + 1)"
         }
-        copyToPasteboard(cmd)
-    }
-
-    private func openInExternalApp(_ record: AgentSessionRecord) {
-        let settings = KouenSettings.load()
-        let mode = settings.sessionMode(for: record.agentKind)
-        let resumeCmd = record.effectiveResumeCommand(mode: mode)
-        ExternalAppHandoffService.chooseAndHandoff(
-            cwd: record.projectPath,
-            resumeCommand: resumeCmd
-        )
+        // cd into the project first so the pasted line resumes in the right directory.
+        copyToPasteboard(ExternalAppHandoff.buildShellCommand(cwd: record.projectPath, resumeCommand: baseCmd) ?? baseCmd)
     }
 
     private func copyToPasteboard(_ text: String) {
