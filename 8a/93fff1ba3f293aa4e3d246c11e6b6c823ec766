@@ -1,0 +1,16 @@
+Scripts/kouen-parallel-team.sh
+  h_d82339d8725694 1-93
+docs/orca-and-parallel-teams.md
+  h_d82339d8725694 1-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8a93fff1ba3f293aa4e3d246c11e6b6c823ec766",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
