@@ -46,6 +46,8 @@ Per-project memory lives centrally in `~/Git/Personal/unified-memory-vault/memor
 
 When unsure between two sizes, pick the smaller (token overuse is the known failure mode).
 
+- Big new features (500+ lines) go behind a flag or stay on a personal branch ~1 week before merge.
+
 ## Human as a Judge / Boss Mode
 
 - **User = CEO / Judge**: evaluates outcomes, approves plans, makes executive calls. Never bounce raw problems or unstructured questions back to the CEO.
