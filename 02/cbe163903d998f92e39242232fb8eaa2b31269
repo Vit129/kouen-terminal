@@ -1,0 +1,21 @@
+Tests/KouenDaemonTests/DaemonAgentRecoveryTests.swift
+  s_9081116cb6d7a0::t_9b8334e9cb2443 792-842
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  s_9081116cb6d7a0::t_3571c6910caada 1878-1880
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "02cbe163903d998f92e39242232fb8eaa2b31269",
+  "prompts": {},
+  "sessions": {
+    "s_9081116cb6d7a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b197f592-da92-45fd-a9b0-74e38339d685",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
