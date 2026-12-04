@@ -64,7 +64,14 @@ final class DaemonLauncher: @unchecked Sendable {
         // LaunchAgent — they use their own isolated daemon spawned directly.
         if isPreview {
             if daemonResponds(timeout: 0.4) { return true }
-            spawnFallbackProcess()
+            // Avoid spawning a duplicate fallback process if a live daemon already owns daemon.pid
+        // (e.g. transiently slow to answer during wake or heavy agent scan).
+        if let livePID = daemonPIDFromFile(), kill(livePID, 0) == 0 {
+            if pollUntilResponding(timeoutSeconds: 2) { return true }
+            return false
+        }
+
+        spawnFallbackProcess()
             if pollUntilResponding(timeoutSeconds: 3) { return true }
             return false
         }
@@ -76,14 +83,14 @@ final class DaemonLauncher: @unchecked Sendable {
         #if !DEBUG
         refreshInstalledBinaries()
         #endif
-        if let stats = daemonStats(timeout: 0.4) {
+        if let stats = daemonStats(timeout: 1.0) {
             if daemonIsStale(stats) {
                 restartStaleDaemon()
                 if pollUntilFreshDaemon(replacingPID: stats.pid, timeoutSeconds: 3) { return true }
             } else {
                 return true
             }
-        } else if daemonResponds(timeout: 0.2) {
+        } else if daemonResponds(timeout: 0.5) {
             // A daemon old enough to not understand `daemonStats` may still
             // answer `ping`, which is not enough for newer app/CLI features.
             // Restart it through the installed LaunchAgent and wait for a
@@ -100,6 +107,13 @@ final class DaemonLauncher: @unchecked Sendable {
         #if !DEBUG
         if installLaunchAgentIfPossible(), pollUntilResponding(timeoutSeconds: 4) { return true }
         #endif
+
+        // Avoid spawning a duplicate fallback process if a live daemon already owns daemon.pid
+        // (e.g. transiently slow to answer during wake or heavy agent scan).
+        if let livePID = daemonPIDFromFile(), kill(livePID, 0) == 0 {
+            if pollUntilResponding(timeoutSeconds: 2) { return true }
+            return false
+        }
 
         spawnFallbackProcess()
         if pollUntilResponding(timeoutSeconds: 3) { return true }

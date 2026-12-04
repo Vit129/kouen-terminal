@@ -1871,8 +1871,15 @@ public final class SurfaceRegistry: @unchecked Sendable {
                 )
                 info.agentKind = snapshot.kind
                 if !cwd.isEmpty { info.cwd = cwd }
-                if let resolvedID = sessionIDResolver(snapshot.kind, snapshot.pid, cwd), !resolvedID.isEmpty {
-                    info.agentSessionID = resolvedID
+                if let resolvedID = sessionIDResolver(snapshot.kind, snapshot.pid, cwd) {
+                    let trimmedID = resolvedID.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmedID.isEmpty {
+                        info.agentSessionID = trimmedID
+                        // The agent is live with its session again, so the last resume worked:
+                        // only consecutive failed resumes may count toward maxAutoAttempts.
+                        info.attemptCount = 0
+                        clearDuplicateSessionIDLocked(trimmedID, keepingSurfaceKey: surfaceKey)
+                    }
                 }
                 info.preCrashActivity = snapshot.activity
                 info.lastUpdatedAt = Date()
@@ -2659,11 +2666,16 @@ public final class SurfaceRegistry: @unchecked Sendable {
             for (sid, rec) in tab.rootPane.allSurfaceRecoveries() {
                 if sessions[sid.uuidString] != nil,
                    AgentDetector.snapshot(forSurfaceKey: sid.uuidString) != nil,
-                   let agentSID = rec.agentSessionID, !agentSID.isEmpty {
+                   let agentSID = rec.agentSessionID?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !agentSID.isEmpty {
                     liveSessionIDs.insert(agentSID)
                 }
             }
         }
+        // Track every claimed session ID in snapshot layout order (oldest/first surface first)
+        // so duplicate bindings on newer panes cannot steal a resume (even when the original
+        // is retryable) and are cleared so they do not accumulate across daemon restarts.
+        var claimedSessionIDs = liveSessionIDs
 
         var didUpdateRecovery = false
         for tab in editor.snapshot.workspaces.flatMap({ workspace in workspace.sessions.flatMap { $0.tabs } }) {
@@ -2679,6 +2691,14 @@ public final class SurfaceRegistry: @unchecked Sendable {
                     scrollbackBytes: nil
                 )
                 guard wasMissing, var rec = tab.rootPane.surfaceRecovery(surfaceID) else { continue }
+                let trimmedSID = rec.agentSessionID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !trimmedSID.isEmpty {
+                    if claimedSessionIDs.contains(trimmedSID) {
+                        rec.agentSessionID = nil
+                    } else {
+                        claimedSessionIDs.insert(trimmedSID)
+                    }
+                }
                 let isLive = AgentDetector.snapshot(forSurfaceKey: key) != nil
                 let mode = settings.sessionMode(for: rec.agentKind)
                 let decision = AgentRecoveryPolicy.classifyOnRestore(
@@ -2734,6 +2754,18 @@ public final class SurfaceRegistry: @unchecked Sendable {
         }
         if didUpdateRecovery {
             commit(immediate: false)
+        }
+    }
+
+    private func clearDuplicateSessionIDLocked(_ sessionID: String, keepingSurfaceKey ownerKey: String) {
+        for tab in editor.snapshot.workspaces.flatMap({ $0.sessions.flatMap(\.tabs) }) {
+            for (sid, var rec) in tab.rootPane.allSurfaceRecoveries() {
+                let key = sid.uuidString
+                guard key != ownerKey,
+                      rec.agentSessionID?.trimmingCharacters(in: .whitespacesAndNewlines) == sessionID else { continue }
+                rec.agentSessionID = nil
+                editor.setSurfaceRecovery(rec, forSurfaceKey: key)
+            }
         }
     }
 
