@@ -5,6 +5,16 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.28.4] - 2026-12-04
+
+### Fixed
+- Harden session restore and handle expired AI sessions
+
+
+### Fixed
+- Harden session restore and handle expired AI sessions ([`0d33794`](https://github.com/Vit129/kouen-terminal/commit/0d337949aa8e63272acf2e915e5380117d56f320))
+
+
 ## [4.28.3] - 2026-12-04
 
 ### Fixed
