@@ -1,0 +1,20 @@
+Apps/Kouen/Sources/KouenApp/Services/ExternalAppHandoffService.swift
+  h_d82339d8725694 1-35
+Apps/Kouen/Sources/KouenApp/UI/History/AgentSessionHistoryView.swift
+  h_d82339d8725694 693-705,754-766,863-873
+Packages/KouenCore/Sources/KouenCore/Agents/ExternalAppHandoff.swift
+  h_d82339d8725694 1-80
+Tests/KouenCoreTests/ExternalAppHandoffTests.swift
+  h_d82339d8725694 1-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c1d377f13aaf57c3b4a406aa0ae3f4b7f7913a16",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
