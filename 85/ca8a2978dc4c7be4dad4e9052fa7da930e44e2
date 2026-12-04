@@ -1,0 +1,23 @@
+Packages/KouenDaemon/Sources/KouenDaemon/DaemonLogger.swift
+  s_9081116cb6d7a0::t_fab0a81f146e7b 1-78
+Packages/KouenDaemon/Sources/KouenDaemonMain/main.swift
+  s_9081116cb6d7a0::t_c2f2b2f807dfda 13,16
+Tests/KouenDaemonTests/DaemonLoggerTests.swift
+  s_9081116cb6d7a0::t_f8d48f5095b3a3 1-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "85ca8a2978dc4c7be4dad4e9052fa7da930e44e2",
+  "prompts": {},
+  "sessions": {
+    "s_9081116cb6d7a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b197f592-da92-45fd-a9b0-74e38339d685",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
