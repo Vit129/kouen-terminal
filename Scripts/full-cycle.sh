@@ -416,10 +416,10 @@ CLI_BIN="$HOME/Library/Application Support/Kouen/bin/kouen-cli"
 if [[ -x "$CLI_BIN" ]]; then
   VER_JSON=$("$CLI_BIN" version --json 2>/dev/null || echo "")
   if [[ -n "$VER_JSON" ]]; then
-    CLI_BUILD=$(echo "$VER_JSON" | grep -o '"cliBuild":[0-9]*' | cut -d: -f2)
-    DAEMON_BUILD=$(echo "$VER_JSON" | grep -o '"daemonBuild":[0-9]*' | cut -d: -f2)
-    DAEMON_VER=$(echo "$VER_JSON" | grep -o '"daemonVersion":"[^"]*"' | cut -d'"' -f4)
-    CLI_VER=$(echo "$VER_JSON" | grep -o '"cliVersion":"[^"]*"' | cut -d'"' -f4)
+    CLI_BUILD=$(echo "$VER_JSON" | grep -o '"cliBuild":[0-9]*' | cut -d: -f2 || true)
+    DAEMON_BUILD=$(echo "$VER_JSON" | grep -o '"daemonBuild":[0-9]*' | cut -d: -f2 || true)
+    DAEMON_VER=$(echo "$VER_JSON" | grep -o '"daemonVersion":"[^"]*"' | cut -d'"' -f4 || true)
+    CLI_VER=$(echo "$VER_JSON" | grep -o '"cliVersion":"[^"]*"' | cut -d'"' -f4 || true)
     if [[ -n "$CLI_BUILD" && -n "$DAEMON_BUILD" && "$CLI_BUILD" != "$DAEMON_BUILD" ]]; then
       echo ""
       echo "⚠️  Daemon status check: Running daemon is on an older build"
@@ -441,7 +441,7 @@ if [[ -x "$CLI_BIN" ]]; then
         launchctl kickstart -k "gui/$(id -u)/com.vit129.kouen.daemon"
         for _ in $(seq 1 20); do
           sleep 0.5
-          NOW=$("$CLI_BIN" version --json 2>/dev/null | grep -o '"daemonBuild":[0-9]*' | cut -d: -f2)
+          NOW=$("$CLI_BIN" version --json 2>/dev/null | grep -o '"daemonBuild":[0-9]*' | cut -d: -f2 || true)
           if [[ "$NOW" == "$CLI_BUILD" ]]; then
             echo "   ✅ Daemon restarted on v${CLI_VER} (build ${CLI_BUILD})."
             sleep 3

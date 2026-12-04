@@ -104,12 +104,17 @@ public enum AntigravityTranscriptLine {
 
 /// Resolves an active Antigravity session and its transcript file across CLI, IDE, and Desktop surfaces.
 public enum AntigravitySessionLocator {
-    /// Resolves the active Antigravity conversation ID for `surfaceCwd`.
+    /// Resolves the active Antigravity conversation ID for `pid`, falling back to `surfaceCwd`.
     public static func sessionID(
         pid: Int32,
         surfaceCwd: String? = nil,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> String? {
+        if pid > 0, home.standardizedFileURL == FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL {
+            if let liveID = conversationIDForLivePID(pid), !liveID.isEmpty {
+                return liveID
+            }
+        }
         for (brainDir, dbURL) in candidateBases(home: home) {
             guard FileManager.default.fileExists(atPath: brainDir.path) else { continue }
             if let convID = resolveActiveConversationID(surfaceCwd: surfaceCwd, dbURL: dbURL, brainDir: brainDir),
@@ -118,6 +123,60 @@ public enum AntigravitySessionLocator {
             }
         }
         return nil
+    }
+
+    static func conversationIDFromArgs(_ args: String) -> String? {
+        let pattern = #"(?:--conversation|--resume|-r)(?:=|\s+)([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: args, range: NSRange(args.startIndex..., in: args)),
+              let range = Range(match.range(at: 1), in: args)
+        else { return nil }
+        return String(args[range])
+    }
+
+    static func conversationIDFromOpenFiles(_ lsofOutput: String) -> String? {
+        let pattern = #"/\.gemini/antigravity(?:-cli)?/(?:conversations|brain)/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:[./\s]|$)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        for line in lsofOutput.split(separator: "\n") where line.hasPrefix("n") {
+            let path = String(line.dropFirst())
+            if let match = regex.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)),
+               let range = Range(match.range(at: 1), in: path) {
+                return String(path[range])
+            }
+        }
+        return nil
+    }
+
+    private static func conversationIDForLivePID(_ pid: Int32) -> String? {
+        if let args = runCommandOutput("/bin/ps", arguments: ["-p", String(pid), "-o", "args="]),
+           let fromArgs = conversationIDFromArgs(args) {
+            return fromArgs
+        }
+        if let lsofOut = runCommandOutput("/usr/sbin/lsof", arguments: ["-n", "-P", "-F", "n", "-p", String(pid)]),
+           let fromFiles = conversationIDFromOpenFiles(lsofOut) {
+            return fromFiles
+        }
+        return nil
+    }
+
+    private static func runCommandOutput(_ executablePath: String, arguments: [String]) -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executablePath)
+        process.arguments = arguments
+        let stdoutPipe = Pipe()
+        process.standardOutput = stdoutPipe
+        process.standardError = FileHandle.nullDevice
+        defer { try? stdoutPipe.fileHandleForReading.close() }
+        do {
+            try process.run()
+        } catch {
+            try? stdoutPipe.fileHandleForWriting.close()
+            return nil
+        }
+        let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     private static func candidateBases(home: URL) -> [(brain: URL, db: URL)] {
@@ -139,9 +198,8 @@ public enum AntigravitySessionLocator {
         surfaceCwd: String? = nil,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> URL? {
-        for (brainDir, dbURL) in candidateBases(home: home) {
-            guard FileManager.default.fileExists(atPath: brainDir.path) else { continue }
-            if let convID = resolveActiveConversationID(surfaceCwd: surfaceCwd, dbURL: dbURL, brainDir: brainDir) {
+        if let convID = sessionID(pid: pid, surfaceCwd: surfaceCwd, home: home) {
+            for (brainDir, _) in candidateBases(home: home) {
                 let path1 = brainDir.appendingPathComponent(convID)
                     .appendingPathComponent(".system_generated/logs/transcript.jsonl")
                 if FileManager.default.fileExists(atPath: path1.path) { return path1 }
