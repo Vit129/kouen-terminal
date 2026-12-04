@@ -53,5 +53,39 @@ EOF
 out="$(summarize_daemon_restore "$log" 50)"
 assert_contains "$out" "restored 1/1 agent panes" "rotated log"
 
+# 6. CHANGELOG heading check (R6)
+changelog="$tmp/CHANGELOG.md"
+cat <<'EOF' >"$changelog"
+# Changelog
+## [4.28.0] - 2026-12-04
+- Initial
+EOF
+if ! check_changelog_heading "$changelog" "4.28.0"; then
+  echo "FAIL (changelog match): expected 4.28.0 heading to pass"
+  fail=1
+fi
+if err="$(check_changelog_heading "$changelog" "4.29.0" 2>&1)"; then
+  echo "FAIL (changelog missing): expected 4.29.0 heading check to fail"
+  fail=1
+else
+  assert_contains "$err" "CHANGELOG.md has no heading for v4.29.0" "changelog missing msg"
+fi
+
+# 7. Release commit subject version check (R6)
+if ! check_commit_subject_version "chore(release): bump version (v4.28.0)" "4.28.0"; then
+  echo "FAIL (subject match): expected v4.28.0 to pass"
+  fail=1
+fi
+if ! check_commit_subject_version "fix: something without version" "4.28.0"; then
+  echo "FAIL (subject no version): expected non-versioned subject to pass"
+  fail=1
+fi
+if err="$(check_commit_subject_version "chore(release): bump version (v4.27.5)" "4.28.0" 2>&1)"; then
+  echo "FAIL (subject mismatch): expected v4.27.5 vs 4.28.0 to fail"
+  fail=1
+else
+  assert_contains "$err" "does not match tag (v4.28.0)" "subject mismatch msg"
+fi
+
 [ "$fail" = 0 ] && echo "PASS"
 exit "$fail"

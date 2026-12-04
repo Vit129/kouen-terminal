@@ -53,6 +53,33 @@ summarize_daemon_restore() {
   return 0
 }
 
+# Fail if CHANGELOG.md is missing a heading for the release version.
+check_changelog_heading() {
+  local changelog_path="$1"
+  local ver="${2#v}"
+  local ver_re="${ver//./\\.}"
+
+  if [[ ! -f "$changelog_path" ]] || ! grep -qE "^## \[v?${ver_re}\]" "$changelog_path"; then
+    echo "❌ CHANGELOG.md has no heading for v${ver} (expected '## [${ver}]')." >&2
+    return 1
+  fi
+}
+
+# Fail if a release commit subject cites a semver that does not match the tag.
+check_commit_subject_version() {
+  local subject="$1"
+  local ver="${2#v}"
+  local found v
+
+  found="$(printf '%s\n' "$subject" | grep -oE '(^|[^0-9A-Za-z._-])v?[0-9]+\.[0-9]+\.[0-9]+' | sed -E 's/^[^0-9v]*v?//' || true)"
+  for v in $found; do
+    if [[ "$v" != "$ver" ]]; then
+      echo "❌ Release commit subject version (v${v}) does not match tag (v${ver}): $subject" >&2
+      return 1
+    fi
+  done
+}
+
 if [[ "${KOUEN_FULL_CYCLE_LIB_ONLY:-0}" == "1" ]]; then
   return 0 2>/dev/null || exit 0
 fi
@@ -202,9 +229,12 @@ fi
 git_dir="$(git rev-parse --git-dir)"
 prior_branch="$(git branch --show-current)"
 cpm_args=()
+ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Apps/Kouen/Sources/KouenApp/Resources/Info.plist 2>/dev/null || true)"
 if [[ -z "$COMMIT_MSG" ]]; then
-  ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Apps/Kouen/Sources/KouenApp/Resources/Info.plist 2>/dev/null || true)"
   COMMIT_MSG="chore(release): bump version (v${ver:-unknown})"
+fi
+if [[ -n "$ver" ]]; then
+  check_commit_subject_version "$COMMIT_MSG" "$ver"
 fi
 cpm_args+=("-m" "$COMMIT_MSG")
 if [[ "$AUTO_YES" -eq 1 ]]; then
@@ -339,6 +369,9 @@ git add CHANGELOG.md docs/CHANGELOG-archive.md 2>/dev/null || git add CHANGELOG.
 if ! git diff --cached --quiet; then
   git commit -m "chore(release): update CHANGELOG for ${TAG}"
 fi
+
+check_changelog_heading "$ROOT/CHANGELOG.md" "$NEW_VERSION"
+check_commit_subject_version "$(git log -1 --pretty=%s)" "$NEW_VERSION"
 
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   echo "❌ Tag $TAG already exists locally; refusing to move it." >&2
