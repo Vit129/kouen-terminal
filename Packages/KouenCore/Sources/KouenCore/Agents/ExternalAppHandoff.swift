@@ -64,6 +64,25 @@ public enum ExternalAppHandoff: Sendable {
         return installed
     }
 
+    /// Returns the most recent matching history record (by `updatedAt`) for a tab's
+    /// working directory / base `cwd` and optional `agentKind`.
+    public static func latestMatchingRecord(
+        in records: [AgentSessionRecord],
+        cwd: String,
+        fallbackCwd: String? = nil,
+        agentKind: AgentKind? = nil
+    ) -> AgentSessionRecord? {
+        records
+            .filter { rec in
+                let samePath = rec.projectPath == cwd || (fallbackCwd.map { rec.projectPath == $0 } ?? false)
+                if let agentKind {
+                    return samePath && rec.agentKind == agentKind
+                }
+                return samePath
+            }
+            .max(by: { $0.updatedAt < $1.updatedAt })
+    }
+
     private static func shellQuote(_ value: String) -> String {
         let escaped = value.replacingOccurrences(of: "'", with: "'\\''")
         return "'\(escaped)'"

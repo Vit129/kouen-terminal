@@ -21,13 +21,12 @@ enum ExternalAppHandoffService {
     static func handoffDirectory(cwd: String, fallbackCwd: String? = nil, agentKind: AgentKind? = nil) {
         Task { @MainActor in
             let records = await AgentHistoryScanner.shared.getOrScan(force: false)
-            let matched = records.first { rec in
-                let samePath = rec.projectPath == cwd || (fallbackCwd != nil && rec.projectPath == fallbackCwd)
-                if let agentKind {
-                    return samePath && rec.agentKind == agentKind
-                }
-                return samePath
-            }
+            let matched = ExternalAppHandoff.latestMatchingRecord(
+                in: records,
+                cwd: cwd,
+                fallbackCwd: fallbackCwd,
+                agentKind: agentKind
+            )
             let resumeCmd: String? = matched.map { rec in
                 let mode = KouenSettings.load().sessionMode(for: rec.agentKind)
                 return rec.effectiveResumeCommand(mode: mode)

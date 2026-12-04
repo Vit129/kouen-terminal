@@ -683,5 +683,51 @@ final class AgentSessionHistoryModelTests: XCTestCase {
         XCTAssertEqual(record.usage?.contextTokens, 50000)
         XCTAssertEqual(record.usage?.shortSummary, "50k ctx")
     }
+
+    func testScheduleLiveRefreshDebouncesAndRefreshIfStaleRespectsMaxAge() async throws {
+        final class ScanCounter: @unchecked Sendable {
+            private let lock = NSLock()
+            var count = 0
+            func increment() -> Int {
+                lock.lock(); defer { lock.unlock() }
+                count += 1
+                return count
+            }
+            func value() -> Int {
+                lock.lock(); defer { lock.unlock() }
+                return count
+            }
+        }
+
+        let counter = ScanCounter()
+        let rec1 = makeRecord(id: "live-1", title: "First Live Scan")
+        let rec2 = makeRecord(id: "live-2", title: "Second Live Scan")
+
+        let model = AgentSessionHistoryModel(
+            historyScanner: { _ in
+                let n = counter.increment()
+                return n == 1 ? [rec1] : [rec1, rec2]
+            }
+        )
+
+        // Rapid calls to scheduleLiveRefresh cancel earlier pending tasks and run only once.
+        model.scheduleLiveRefresh(debounceMs: 80)
+        model.scheduleLiveRefresh(debounceMs: 80)
+        try await Task.sleep(for: .milliseconds(250))
+
+        XCTAssertEqual(counter.value(), 1)
+        XCTAssertEqual(model.records.map(\.id), ["live-1"])
+
+        // refreshIfStale with large maxAge must not re-scan right after a completed refresh.
+        model.refreshIfStale(maxAge: 60)
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(counter.value(), 1)
+
+        // refreshIfStale with maxAge: 0 must trigger an immediate refresh and update records.
+        model.refreshIfStale(maxAge: 0)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(counter.value(), 2)
+        XCTAssertEqual(model.records.map(\.id), ["live-1", "live-2"])
+    }
 }
 

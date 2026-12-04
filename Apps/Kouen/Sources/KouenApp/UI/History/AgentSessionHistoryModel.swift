@@ -133,6 +133,7 @@ public final class AgentSessionHistoryModel: ObservableObject {
     public var workspaceCWDsProvider: @Sendable () -> [String]
 
     private let preferences: UserDefaults
+    private let historyScanner: @Sendable (_ force: Bool) async -> [AgentSessionRecord]
 
     /// Memoized repo root cache keyed by projectPath.
     private var repoRootCache: [String: String] = [:]
@@ -152,10 +153,14 @@ public final class AgentSessionHistoryModel: ObservableObject {
         repoRootResolver: @escaping @Sendable (String) -> String? = { GitService.shared.resolveRepoRoot(for: $0) },
         activeCWDProvider: (@Sendable () -> String)? = nil,
         workspaceCWDsProvider: (@Sendable () -> [String])? = nil,
-        userDefaults: UserDefaults = .standard
+        userDefaults: UserDefaults = .standard,
+        historyScanner: @escaping @Sendable (_ force: Bool) async -> [AgentSessionRecord] = { force in
+            await AgentHistoryScanner.shared.getOrScan(force: force)
+        }
     ) {
         self.repoRootResolver = repoRootResolver
         self.preferences = userDefaults
+        self.historyScanner = historyScanner
         self.agentShortcutKinds = Self.loadAgentShortcutKinds(from: userDefaults)
         if let activeCWDProvider {
             self.activeCWDProvider = activeCWDProvider
@@ -199,12 +204,13 @@ public final class AgentSessionHistoryModel: ObservableObject {
     /// Triggers a non-intrusive background scan when workspace/agent state changes.
     public func scheduleLiveRefresh(debounceMs: Int = 2000) {
         liveRefreshTask?.cancel()
+        let scanner = historyScanner
         liveRefreshTask = Task { [weak self] in
             if debounceMs > 0 {
                 try? await Task.sleep(for: .milliseconds(debounceMs))
             }
             guard !Task.isCancelled, let self else { return }
-            let scanned = await AgentHistoryScanner.shared.getOrScan(force: true)
+            let scanned = await scanner(true)
             guard !Task.isCancelled else { return }
             self.lastLiveRefreshAt = Date()
             if self.records != scanned {
@@ -221,8 +227,9 @@ public final class AgentSessionHistoryModel: ObservableObject {
 
     public func refresh(force: Bool = true) {
         isLoading = true
+        let scanner = historyScanner
         Task { [weak self] in
-            let scanned = await AgentHistoryScanner.shared.getOrScan(force: force)
+            let scanned = await scanner(force)
             guard let self else { return }
             self.lastLiveRefreshAt = Date()
             if force { self.repoRootCache.removeAll() }

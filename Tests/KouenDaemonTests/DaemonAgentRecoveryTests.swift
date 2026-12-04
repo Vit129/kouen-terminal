@@ -313,4 +313,187 @@ final class DaemonAgentRecoveryTests: XCTestCase {
         XCTAssertEqual(sentAfterReady.count, 1)
         XCTAssertTrue(sentAfterReady.first?.1.contains("--resume sess-orphan") ?? false)
     }
+
+    func testOrphanReaperDoesNotKillUnrelatedReusedPIDAndKillsProvenIdentity() {
+        final class SignalBox: @unchecked Sendable {
+            private let lock = NSLock()
+            var signals: [(Int32, Int32)] = []
+            func record(_ pid: Int32, _ sig: Int32) {
+                lock.lock(); defer { lock.unlock() }
+                signals.append((pid, sig))
+            }
+            func all() -> [(Int32, Int32)] {
+                lock.lock(); defer { lock.unlock() }
+                return signals
+            }
+        }
+
+        let recordedAt = Date(timeIntervalSince1970: 1_000)
+        // Reused PID: unrelated `node` dev server with ppid == 1 started AFTER pidRecordedAt, no matching session ID.
+        let reusedBox = SignalBox()
+        let reusedSeam = SurfaceRegistry.OrphanProcessSeam(
+            isAlive: { _ in true },
+            inspect: { _ in
+                SurfaceRegistry.OrphanProcessInfo(
+                    ppid: 1,
+                    startTime: recordedAt.addingTimeInterval(30),
+                    execName: "node"
+                )
+            },
+            claudeSessionID: { _ in "other-session" },
+            sendSignal: { pid, sig in reusedBox.record(pid, sig); return 0 },
+            sleepMicroseconds: { _ in }
+        )
+        SurfaceRegistry.terminateIfOrphanedAgent(
+            pid: 4242,
+            kind: .claudeCode,
+            expectedSessionID: "sess-123",
+            pidRecordedAt: recordedAt,
+            seam: reusedSeam
+        )
+        XCTAssertTrue(reusedBox.all().isEmpty, "Must not kill unrelated orphaned node process with reused PID")
+
+        // Proven by start time (started before pidRecordedAt): killed.
+        let provenStartBox = SignalBox()
+        let provenStartSeam = SurfaceRegistry.OrphanProcessSeam(
+            isAlive: { _ in provenStartBox.all().isEmpty },
+            inspect: { _ in
+                SurfaceRegistry.OrphanProcessInfo(
+                    ppid: 1,
+                    startTime: recordedAt.addingTimeInterval(-5),
+                    execName: "node"
+                )
+            },
+            claudeSessionID: { _ in nil },
+            sendSignal: { pid, sig in provenStartBox.record(pid, sig); return 0 },
+            sleepMicroseconds: { _ in }
+        )
+        SurfaceRegistry.terminateIfOrphanedAgent(
+            pid: 4243,
+            kind: .claudeCode,
+            expectedSessionID: "sess-123",
+            pidRecordedAt: recordedAt,
+            seam: provenStartSeam
+        )
+        XCTAssertEqual(provenStartBox.all().map(\.1), [SIGTERM])
+
+        // Proven by matching Claude session ID even when pidRecordedAt is nil: killed.
+        let provenSIDBox = SignalBox()
+        let provenSIDSeam = SurfaceRegistry.OrphanProcessSeam(
+            isAlive: { _ in provenSIDBox.all().isEmpty },
+            inspect: { _ in
+                SurfaceRegistry.OrphanProcessInfo(
+                    ppid: 1,
+                    startTime: recordedAt.addingTimeInterval(60),
+                    execName: "claude"
+                )
+            },
+            claudeSessionID: { _ in "sess-123" },
+            sendSignal: { pid, sig in provenSIDBox.record(pid, sig); return 0 },
+            sleepMicroseconds: { _ in }
+        )
+        SurfaceRegistry.terminateIfOrphanedAgent(
+            pid: 4244,
+            kind: .claudeCode,
+            expectedSessionID: "sess-123",
+            pidRecordedAt: nil,
+            seam: provenSIDSeam
+        )
+        XCTAssertEqual(provenSIDBox.all().map(\.1), [SIGTERM])
+    }
+
+    func testOrphanReaperRunsOffRecoveryPassAndOrdersResumeWriteAfterReap() throws {
+        let now = Date()
+        let surfaceID = UUID()
+        let surface = PaneSurface(
+            id: surfaceID,
+            title: "Agent",
+            recovery: PaneRecoveryInfo(
+                agentKind: .claudeCode,
+                agentSessionID: "sess-async-reap",
+                cwd: root.path,
+                preCrashActivity: .working,
+                state: .exited,
+                lastUpdatedAt: now
+            )
+        )
+        let leaf = PaneLeaf(id: UUID(), surfaceID: surfaceID, surfaces: [surface], activeSurfaceID: surfaceID)
+        var tab = Tab(id: UUID(), title: "Orphan", cwd: root.path, rootPane: .leaf(leaf), activePaneID: leaf.id)
+        tab.paneAgents = [
+            surfaceID.uuidString: AgentSnapshot(
+                kind: .claudeCode,
+                executable: "/usr/local/bin/claude",
+                pid: 99992,
+                activity: .working,
+                lastActivityAt: now
+            )
+        ]
+        let session = SessionGroup(id: UUID(), name: "main", tabs: [tab], activeTabID: tab.id)
+        let workspace = Workspace(id: UUID(), name: "Main", sessions: [session], activeSessionID: session.id)
+        try SessionStore().saveImmediately(SessionSnapshot(workspaces: [workspace], activeWorkspaceID: workspace.id))
+
+        final class OrderBox: @unchecked Sendable {
+            private let lock = NSLock()
+            var events: [String] = []
+            func append(_ event: String) {
+                lock.lock(); defer { lock.unlock() }
+                events.append(event)
+            }
+            func all() -> [String] {
+                lock.lock(); defer { lock.unlock() }
+                return events
+            }
+        }
+        let order = OrderBox()
+        let reapDoneExp = expectation(description: "async reap finished")
+        let resumeExp = expectation(description: "resume written after reap")
+
+        let initStart = Date()
+        let reg = SurfaceRegistry(
+            enableVersionBanner: false,
+            asyncOrphanReaper: { _, _, _, _ in
+                order.append("reap-start")
+                Thread.sleep(forTimeInterval: 0.25)
+                order.append("reap-end")
+                reapDoneExp.fulfill()
+            },
+            resumeWriter: { _, _ in
+                order.append("resume-write")
+                resumeExp.fulfill()
+            },
+            shellReadinessTimeout: 2.0
+        )
+        let initElapsed = Date().timeIntervalSince(initStart)
+        self.registry = reg
+
+        XCTAssertLessThan(initElapsed, 0.2, "Recovery pass must not block on reaper SIGTERM wait")
+
+        // Signal shell readiness immediately; resume write must still wait for reap-end.
+        reg.noteSurfaceOutput(surfaceKey: surfaceID.uuidString, data: Data("\u{1b}]133;A\u{07}".utf8))
+        wait(for: [reapDoneExp, resumeExp], timeout: 3.0)
+
+        XCTAssertEqual(order.all(), ["reap-start", "reap-end", "resume-write"])
+    }
+
+    func testPromptMarkScanHandlesSplitEscapeSequenceAndMidUTF8Split() {
+        // 1. Escape sequence split across PTY chunks (including a false-start ESC ] 1).
+        var state1 = 0
+        XCTAssertFalse(SurfaceRegistry.scanForPromptMark(Data("\u{1b}]1\u{1b}]133".utf8), matchedCount: &state1))
+        XCTAssertTrue(SurfaceRegistry.scanForPromptMark(Data(";A\u{07}".utf8), matchedCount: &state1))
+
+        // 2. Chunk ending mid-UTF-8 character (4-byte emoji split across chunks) with OSC 133;A.
+        var state2 = 0
+        var chunk1 = Data([0xF0, 0x9F]) // incomplete UTF-8 lead bytes
+        chunk1.append(contentsOf: "\u{1b}]13".utf8)
+        var chunk2 = Data("3;A\u{07}".utf8)
+        chunk2.append(contentsOf: [0x9A, 0x80]) // trailing UTF-8 continuation bytes
+        XCTAssertFalse(SurfaceRegistry.scanForPromptMark(chunk1, matchedCount: &state2))
+        XCTAssertTrue(SurfaceRegistry.scanForPromptMark(chunk2, matchedCount: &state2))
+
+        // 3. Single chunk containing invalid/incomplete UTF-8 alongside full OSC 133;A.
+        var state3 = 0
+        var invalidUTF8Chunk = Data([0xE2, 0x94]) // incomplete 3-byte UTF-8 sequence
+        invalidUTF8Chunk.append(contentsOf: "\u{1b}]133;A\u{07}".utf8)
+        XCTAssertTrue(SurfaceRegistry.scanForPromptMark(invalidUTF8Chunk, matchedCount: &state3))
+    }
 }
