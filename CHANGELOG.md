@@ -12,7 +12,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Reset resume attempts once the agent is live again ([`4dbe10e`](https://github.com/Vit129/kouen-terminal/commit/4dbe10eab6ae40f4fa83260b3b1ef80cabd2ddf1))
 - Harden restart/restore (full-cycle poll, Antigravity PID SID, DaemonLauncher fallback) ([`0d10570`](https://github.com/Vit129/kouen-terminal/commit/0d10570f557072d9e36bb94f2dfb2602eb728b02))
 
-
 ## [4.28.2] - 2026-12-04
 
 ### Added
