@@ -1,0 +1,25 @@
+Packages/KouenDaemon/Sources/KouenDaemon/DaemonServer.swift
+  s_83884958c9c3f9::t_ac125cbfeb9f5d 98-102,105-109,111
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  s_83884958c9c3f9::t_0ec5153e93c971 32,195-196,204-205,215-216,223,2693,2695,2724-2730,2740-2775
+Packages/KouenDaemon/Sources/KouenDaemonMain/main.swift
+  s_83884958c9c3f9::t_69131eac0415f9 156
+Tests/KouenDaemonTests/DaemonAgentRecoveryTests.swift
+  s_83884958c9c3f9::t_1b3dcefa68c27e 499-594
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b6ab623b30fc2e99d4a8afdca9b7fcc5567e41c2",
+  "prompts": {},
+  "sessions": {
+    "s_83884958c9c3f9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cf091cba-8d4e-46ed-8b94-e476964209eb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
