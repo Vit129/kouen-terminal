@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import KouenCore
 import KouenSettings
@@ -19,7 +20,14 @@ public final class SurfaceRegistry: @unchecked Sendable {
     public let optionStore = OptionStore()
     public let environmentStore = EnvironmentStore()
     public let hookRegistry = HookRegistry()
-    private let persistedDefaultShell: String?
+    public typealias SessionIDResolver = @Sendable (AgentKind, Int32, String) -> String?
+    public typealias OrphanReaper = @Sendable (AgentKind, Int32?, String?) -> Void
+    public typealias ResumeWriter = @Sendable (String, String) -> Void
+
+    private let sessionIDResolver: SessionIDResolver
+    private let orphanReaper: OrphanReaper
+    private let customResumeWriter: ResumeWriter?
+    private let shellReadinessTimeout: TimeInterval
     /// One-shot first-run / post-update banner, consumed by the first freshly created
     /// surface (see `injectVersionBannerIfPending`). nil when disabled (tests, embedded
     /// registries) or once shown for this build.
@@ -59,6 +67,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         var outputGeneration: UInt64 = 0
         var scannedGeneration: UInt64 = 0
         var sawOutput = false
+        var sawPromptMark = false
         var sawBell = false
         var lastOutput = Date()
         /// OSC-aware bell-scan state, carried across PTY chunks (a sequence can split over reads).
@@ -151,7 +160,19 @@ public final class SurfaceRegistry: @unchecked Sendable {
     /// isn't locked out for long once the human actually stops.
     private static let humanWriteLockWindow: TimeInterval = 1.5
 
-    public init(enableVersionBanner: Bool = false) {
+    private let persistedDefaultShell: String?
+
+    public init(
+        enableVersionBanner: Bool = false,
+        sessionIDResolver: @escaping SessionIDResolver = SurfaceRegistry.defaultSessionIDResolver,
+        orphanReaper: @escaping OrphanReaper = SurfaceRegistry.defaultOrphanReaper,
+        resumeWriter: ResumeWriter? = nil,
+        shellReadinessTimeout: TimeInterval = 3.0
+    ) {
+        self.sessionIDResolver = sessionIDResolver
+        self.orphanReaper = orphanReaper
+        self.customResumeWriter = resumeWriter
+        self.shellReadinessTimeout = shellReadinessTimeout
         self.hookExecutionHelper = HookExecutor(hookRegistry: hookRegistry, hookQueue: hookQueue)
         let defaultShell = KouenSettings.load().defaultShell
         let trimmedDefaultShell = defaultShell.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -234,6 +255,11 @@ public final class SurfaceRegistry: @unchecked Sendable {
         monitors[surfaceKey, default: SurfaceMonitor()].sawOutput = true
         monitors[surfaceKey, default: SurfaceMonitor()].outputGeneration &+= 1
         monitors[surfaceKey, default: SurfaceMonitor()].lastOutput = Date()
+        if !monitors[surfaceKey, default: SurfaceMonitor()].sawPromptMark,
+           let text = String(data: data, encoding: .utf8),
+           text.contains("\u{1b}]133;A") {
+            monitors[surfaceKey, default: SurfaceMonitor()].sawPromptMark = true
+        }
         // Parser-aware bell: a raw `data.contains(0x07)` mistakes the OSC-terminator BEL that shell
         // integration emits on every prompt (OSC 133) for a real terminal bell. The scan threads
         // its state through `m.bellScan` so a sequence spanning chunks is still handled correctly.
@@ -1795,6 +1821,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
                 )
                 info.agentKind = snapshot.kind
                 if !cwd.isEmpty { info.cwd = cwd }
+                if let resolvedID = sessionIDResolver(snapshot.kind, snapshot.pid, cwd), !resolvedID.isEmpty {
+                    info.agentSessionID = resolvedID
+                }
                 info.preCrashActivity = snapshot.activity
                 info.lastUpdatedAt = Date()
                 if snapshot.activity == .working || snapshot.activity == .awaiting {
@@ -2612,12 +2641,14 @@ public final class SurfaceRegistry: @unchecked Sendable {
                 rec.state = decision.state
                 rec.lastUpdatedAt = now
                 if let cmd = decision.resumeCommand, let pty = sessions[key] {
+                    let priorPID = tab.paneAgents?[key]?.pid
+                    orphanReaper(rec.agentKind, priorPID, rec.agentSessionID)
                     rec.attemptCount += 1
                     rec.lastRespawnAttemptAt = now
                     if let sid = rec.agentSessionID, !sid.isEmpty {
                         liveSessionIDs.insert(sid)
                     }
-                    pty.write(cmd + "\r")
+                    scheduleResumeWrite(surfaceKey: key, pty: pty, command: cmd)
                 }
                 editor.setSurfaceRecovery(rec, forSurfaceKey: key)
                 didUpdateRecovery = true
@@ -2625,6 +2656,104 @@ public final class SurfaceRegistry: @unchecked Sendable {
         }
         if didUpdateRecovery {
             commit(immediate: false)
+        }
+    }
+
+    public static let defaultSessionIDResolver: SessionIDResolver = { kind, pid, cwd in
+        switch kind {
+        case .claudeCode:
+            return ClaudeSessionLocator.sessionID(pid: pid)
+        case .antigravity:
+            return AntigravitySessionLocator.sessionID(pid: pid, surfaceCwd: cwd.isEmpty ? nil : cwd)
+        default:
+            return nil
+        }
+    }
+
+    public static let defaultOrphanReaper: OrphanReaper = { kind, priorPID, sessionID in
+        if let pid = priorPID, pid > 0 {
+            terminateIfOrphanedAgent(pid: pid, kind: kind)
+        }
+        if kind == .claudeCode, let sid = sessionID, !sid.isEmpty {
+            let sessionsDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/sessions")
+            if let files = try? FileManager.default.contentsOfDirectory(at: sessionsDir, includingPropertiesForKeys: nil) {
+                for url in files where url.pathExtension == "json" {
+                    let stem = url.deletingPathExtension().lastPathComponent
+                    guard let pid = Int32(stem), pid > 0,
+                          let foundSID = ClaudeSessionLocator.sessionID(pid: pid, sessionsDir: sessionsDir),
+                          foundSID == sid else { continue }
+                    terminateIfOrphanedAgent(pid: pid, kind: kind)
+                }
+            }
+        }
+    }
+
+    private static func terminateIfOrphanedAgent(pid: Int32, kind: AgentKind) {
+        guard pid > 1, kill(pid, 0) == 0 else { return }
+        var info = proc_bsdinfo()
+        let size = MemoryLayout<proc_bsdinfo>.stride
+        let read = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(size))
+        guard read == size, info.pbi_ppid == 1 else { return }
+
+        var pathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        let pathLen = proc_pidpath(pid, &pathBuf, UInt32(pathBuf.count))
+        let execName: String
+        if pathLen > 0 {
+            let bytes = pathBuf.prefix(Int(pathLen)).map { UInt8(bitPattern: $0) }
+            execName = URL(fileURLWithPath: String(decoding: bytes, as: UTF8.self)).lastPathComponent.lowercased()
+        } else {
+            execName = withUnsafeBytes(of: info.pbi_name) { raw in
+                let cstr = raw.bindMemory(to: CChar.self)
+                return String(cString: cstr.baseAddress!).lowercased()
+            }
+        }
+        let matchesKind: Bool
+        switch kind {
+        case .claudeCode:
+            matchesKind = execName.contains("claude") || execName == "node"
+        case .antigravity:
+            matchesKind = execName.contains("agy") || execName.contains("antigravity") || execName == "node"
+        default:
+            matchesKind = false
+        }
+        guard matchesKind else { return }
+
+        _ = kill(pid, SIGTERM)
+        for _ in 0..<6 {
+            usleep(50_000)
+            if kill(pid, 0) != 0 { return }
+        }
+        _ = kill(pid, SIGKILL)
+    }
+
+    private func isShellReadyForResume(surfaceKey: String) -> Bool {
+        monitorLock.lock()
+        defer { monitorLock.unlock() }
+        guard let m = monitors[surfaceKey] else { return false }
+        if m.sawPromptMark { return true }
+        return m.sawOutput && Date().timeIntervalSince(m.lastOutput) >= 0.25
+    }
+
+    private func scheduleResumeWrite(surfaceKey: String, pty: RealPty, command: String) {
+        let timeout = shellReadinessTimeout
+        let writer = customResumeWriter
+        DispatchQueue.global(qos: .utility).async { [weak self, weak pty] in
+            let deadline = Date().addingTimeInterval(timeout)
+            while Date() < deadline {
+                guard let self, pty != nil else { return }
+                if self.isShellReadyForResume(surfaceKey: surfaceKey) { break }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            guard let self, let pty else { return }
+            self.lock.lock()
+            let stillActive = self.sessions[surfaceKey] === pty
+            self.lock.unlock()
+            guard stillActive else { return }
+            if let writer {
+                writer(surfaceKey, command)
+            } else {
+                pty.write(command + "\r")
+            }
         }
     }
 

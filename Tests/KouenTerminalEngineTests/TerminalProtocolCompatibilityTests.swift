@@ -226,4 +226,16 @@ final class TerminalProtocolCompatibilityTests: XCTestCase {
         XCTAssertEqual(codepoint(term, row: 0, col: 0), 0x2500)
         XCTAssertEqual(codepoint(term, row: 0, col: 1), UInt32(UnicodeScalar("q").value))
     }
+
+    func testFeedReplayingSuppressesTerminalQueryResponses() {
+        let term = TerminalEmulator(cols: 80, rows: 24)
+        var replies: [String] = []
+        term.onResponse = { replies.append(String(decoding: $0, as: UTF8.self)) }
+
+        term.feedReplaying("\u{1b}[c\u{1b}[>q\u{1b}[?1016$p\u{1b}]11;?\u{07}")
+        XCTAssertTrue(replies.isEmpty, "Replaying scrollback must not emit terminal query replies: \(replies)")
+
+        term.feed("\u{1b}[c")
+        XCTAssertFalse(replies.isEmpty, "Live feed after replay must still emit terminal query replies")
+    }
 }

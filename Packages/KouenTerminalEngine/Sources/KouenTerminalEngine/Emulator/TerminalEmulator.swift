@@ -42,6 +42,9 @@ public final class TerminalEmulator: VTParserHandler {
     public var onSetClipboard: ((String) -> Void)?
     /// Bytes the terminal must write back to the PTY (DSR cursor report, DA, etc.).
     public var onResponse: ((Data) -> Void)?
+    /// Suppresses `onResponse` while replaying persisted scrollback so historical terminal
+    /// queries (XTVERSION/DA1/DECRQM/OSC color) never inject stale replies into a live shell.
+    private var suppressResponses = false
 
     // MARK: Terminal identity (XTVERSION / secondary DA)
     //
@@ -162,6 +165,19 @@ public final class TerminalEmulator: VTParserHandler {
     public func feed(_ data: Data) { parser.feed(data) }
     public func feed(_ bytes: [UInt8]) { parser.feed(bytes) }
     public func feed(_ text: String) { parser.feed(Array(text.utf8)) }
+
+    /// Feed historical scrollback bytes with terminal query responses suppressed.
+    public func feedReplaying(_ data: Data) {
+        let previous = suppressResponses
+        suppressResponses = true
+        defer { suppressResponses = previous }
+        parser.feed(data)
+    }
+
+    /// Feed historical scrollback text with terminal query responses suppressed.
+    public func feedReplaying(_ text: String) {
+        feedReplaying(Data(text.utf8))
+    }
 
     /// Reference seam: feed bytes one at a time through the per-byte scalar path, bypassing the
     /// printable-ASCII run fast path that `feed` uses. Public so the (non-`@testable`) benchmark
@@ -933,6 +949,7 @@ public final class TerminalEmulator: VTParserHandler {
     }
 
     private func respond(_ s: String) {
+        guard !suppressResponses else { return }
         onResponse?(Data(s.utf8))
     }
 
