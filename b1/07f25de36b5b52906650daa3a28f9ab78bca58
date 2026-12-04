@@ -1,0 +1,26 @@
+Apps/Kouen/Sources/KouenApp/Services/ExternalAppHandoffService.swift
+  h_d82339d8725694 4-5,8,11-47,50
+Apps/Kouen/Sources/KouenApp/UI/Chrome/ContentAreaViewController.swift
+  h_d82339d8725694 652-663
+Apps/Kouen/Sources/KouenApp/UI/History/AgentSessionHistoryModel.swift
+  h_d82339d8725694 141-142,194,199-221,227
+Apps/Kouen/Sources/KouenApp/UI/History/AgentSessionHistoryView.swift
+  h_d82339d8725694 694-697,747-749,847,851
+Apps/Kouen/Sources/KouenApp/UI/Terminal/TerminalTabBarView.swift
+  h_d82339d8725694 698-701
+Packages/KouenCore/Sources/KouenCore/Agents/ExternalAppHandoff.swift
+  h_d82339d8725694 45
+Packages/KouenTerminalKit/Sources/KouenTerminalKit/KouenTerminalSurfaceView+Find.swift
+  h_d82339d8725694 390-392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b107f25de36b5b52906650daa3a28f9ab78bca58",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
