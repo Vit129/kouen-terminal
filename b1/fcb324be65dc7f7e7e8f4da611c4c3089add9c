@@ -1,0 +1,27 @@
+Apps/Kouen/Sources/KouenApp/UI/History/AgentSessionHistoryView.swift
+  s_83884958c9c3f9::t_d8fd5837610a5a 834,836,838-839
+  s_83884958c9c3f9::t_c8481189eb53ea 642,701,745-749
+  s_83884958c9c3f9::t_ec674ba70afa86 750
+Packages/KouenCore/Sources/KouenCore/Agents/AgentAvailabilityChecker.swift
+  s_83884958c9c3f9::t_d8fd5837610a5a 34-38,49-55
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarQuotaView.swift
+  s_83884958c9c3f9::t_22cc88161bebf4 52-60
+Apps/Kouen/Sources/KouenApp/Services/AgentQuotaPoller.swift
+  s_83884958c9c3f9::t_22cc88161bebf4 52-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b1fcb324be65dc7f7e7e8f4da611c4c3089add9c",
+  "prompts": {},
+  "sessions": {
+    "s_83884958c9c3f9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cf091cba-8d4e-46ed-8b94-e476964209eb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
