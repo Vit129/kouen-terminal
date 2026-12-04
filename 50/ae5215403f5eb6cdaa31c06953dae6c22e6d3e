@@ -1,0 +1,16 @@
+Apps/Kouen/Sources/KouenApp/Services/ExternalAppHandoffService.swift
+  h_d82339d8725694 16-21,25,39-54
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarSessionListView.swift
+  h_d82339d8725694 927-931
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "50ae5215403f5eb6cdaa31c06953dae6c22e6d3e",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
