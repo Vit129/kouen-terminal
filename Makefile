@@ -1,4 +1,4 @@
-.PHONY: run debug prod start install-graceful install-graceful-no-build build bench preview preview-stop preview-clean clean-state release release-notes package dmg smoke-dmg sign appcast finalize icon clean video-skills video-dev video-check video-render video-doctor
+.PHONY: run debug prod start install-graceful install-graceful-no-build build bench preview preview-stop preview-clean clean-state worktree-clean release release-notes package dmg smoke-dmg sign appcast finalize icon clean video-skills video-dev video-check video-render video-doctor
 
 run:
 	./Scripts/run.sh run
@@ -11,6 +11,9 @@ prod:
 
 start:
 	./Scripts/start.sh $(filter-out $@,$(MAKECMDGOALS)) $(if $(msg),--message "$(msg)",$(if $(message),--message "$(message)",$(if $(m),--message "$(m)",))) $(if $(y),--yes,$(if $(yes),--yes,))
+
+worktree-clean:
+	./Scripts/worktree-clean.sh $(if $(y),--yes,)
 
 # Clear persisted session/scrollback state for debug builds (KouenDebug home only —
 # never touches the production app's real session state).
