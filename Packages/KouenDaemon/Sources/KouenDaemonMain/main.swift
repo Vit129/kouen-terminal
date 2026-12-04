@@ -153,7 +153,7 @@ daemonLog("KouenDaemon starting (KOUEN_HOME=\(KouenPaths.applicationSupport.path
 // PTY masters (which can't use that option) and is the only protection on Linux.
 ignoreSIGPIPE()
 
-let server = DaemonServer(enableVersionBanner: true)
+let server = DaemonServer(enableVersionBanner: true, log: daemonLog)
 nonisolated(unsafe) var hasShutDown = false
 let shutdownLock = NSLock()
 

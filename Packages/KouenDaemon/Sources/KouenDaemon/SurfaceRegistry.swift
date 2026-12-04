@@ -29,6 +29,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
     private let asyncOrphanReaper: (@Sendable (AgentKind, Int32?, String?, Date?) -> Void)?
     private let customResumeWriter: ResumeWriter?
     private let shellReadinessTimeout: TimeInterval
+    private let log: @Sendable (String) -> Void
     /// One-shot first-run / post-update banner, consumed by the first freshly created
     /// surface (see `injectVersionBannerIfPending`). nil when disabled (tests, embedded
     /// registries) or once shown for this build.
@@ -191,7 +192,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
         sessionIDResolver: @escaping SessionIDResolver = SurfaceRegistry.defaultSessionIDResolver,
         orphanReaper: OrphanReaper? = nil,
         resumeWriter: ResumeWriter? = nil,
-        shellReadinessTimeout: TimeInterval = 3.0
+        shellReadinessTimeout: TimeInterval = 3.0,
+        log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.init(
             enableVersionBanner: enableVersionBanner,
@@ -199,7 +201,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
             orphanReaper: orphanReaper,
             asyncOrphanReaper: nil,
             resumeWriter: resumeWriter,
-            shellReadinessTimeout: shellReadinessTimeout
+            shellReadinessTimeout: shellReadinessTimeout,
+            log: log
         )
     }
 
@@ -209,13 +212,15 @@ public final class SurfaceRegistry: @unchecked Sendable {
         orphanReaper: OrphanReaper? = nil,
         asyncOrphanReaper: (@Sendable (AgentKind, Int32?, String?, Date?) -> Void)? = nil,
         resumeWriter: ResumeWriter? = nil,
-        shellReadinessTimeout: TimeInterval = 3.0
+        shellReadinessTimeout: TimeInterval = 3.0,
+        log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.sessionIDResolver = sessionIDResolver
         self.customOrphanReaper = orphanReaper
         self.asyncOrphanReaper = asyncOrphanReaper
         self.customResumeWriter = resumeWriter
         self.shellReadinessTimeout = shellReadinessTimeout
+        self.log = log
         self.hookExecutionHelper = HookExecutor(hookRegistry: hookRegistry, hookQueue: hookQueue)
         let defaultShell = KouenSettings.load().defaultShell
         let trimmedDefaultShell = defaultShell.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2685,7 +2690,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
                 )
                 rec.state = decision.state
                 rec.lastUpdatedAt = now
+                var scheduledCommand: String?
                 if let cmd = decision.resumeCommand, let pty = sessions[key] {
+                    scheduledCommand = cmd
                     let priorAgent = tab.paneAgents?[key]
                     let priorPID = priorAgent?.pid
                     let pidRecordedAt = priorAgent?.lastActivityAt
@@ -2714,6 +2721,13 @@ public final class SurfaceRegistry: @unchecked Sendable {
                     } : nil
                     scheduleResumeWrite(surfaceKey: key, pty: pty, command: cmd, beforeWait: reaperWork)
                 }
+                log(Self.formatRestoreLogLine(
+                    surfaceID: key,
+                    agentKind: rec.agentKind,
+                    sessionID: rec.agentSessionID,
+                    state: decision.state,
+                    resumeCommand: scheduledCommand
+                ))
                 editor.setSurfaceRecovery(rec, forSurfaceKey: key)
                 didUpdateRecovery = true
             }
@@ -2721,6 +2735,42 @@ public final class SurfaceRegistry: @unchecked Sendable {
         if didUpdateRecovery {
             commit(immediate: false)
         }
+    }
+
+    /// Format a single-line diagnostic summary for a restored pane's recovery decision.
+    /// Never emits the full session ID (uses at most the first 8 characters, or `yes`/`no`).
+    public static func formatRestoreLogLine(
+        surfaceID: String,
+        agentKind: AgentKind,
+        sessionID: String?,
+        state: AgentRecoveryState,
+        resumeCommand: String?
+    ) -> String {
+        let trimmedSID = sessionID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let sidField: String
+        if trimmedSID.isEmpty {
+            sidField = "no"
+        } else if trimmedSID.count > 8 {
+            sidField = String(trimmedSID.prefix(8))
+        } else {
+            sidField = "yes"
+        }
+
+        let cmdField: String
+        if let resumeCommand, !resumeCommand.isEmpty {
+            let redacted: String
+            if !trimmedSID.isEmpty {
+                let replacement = trimmedSID.count > 8 ? "\(trimmedSID.prefix(8))…" : "…"
+                redacted = resumeCommand.replacingOccurrences(of: trimmedSID, with: replacement)
+            } else {
+                redacted = resumeCommand
+            }
+            cmdField = "\"\(redacted)\""
+        } else {
+            cmdField = "none"
+        }
+
+        return "restore surface=\(surfaceID) kind=\(agentKind.rawValue) sid=\(sidField) state=\(state.rawValue) cmd=\(cmdField)"
     }
 
     public static let defaultSessionIDResolver: SessionIDResolver = { kind, pid, cwd in
