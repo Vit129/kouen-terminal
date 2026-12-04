@@ -496,4 +496,100 @@ final class DaemonAgentRecoveryTests: XCTestCase {
         invalidUTF8Chunk.append(contentsOf: "\u{1b}]133;A\u{07}".utf8)
         XCTAssertTrue(SurfaceRegistry.scanForPromptMark(invalidUTF8Chunk, matchedCount: &state3))
     }
+
+    func testFormatRestoreLogLineIncludesExpectedFieldsAndNeverPrintsFullSessionID() {
+        let fullSID = "cf091cba-1234-5678-90ab-cdef12345678"
+        let recoveredLine = SurfaceRegistry.formatRestoreLogLine(
+            surfaceID: "8BEDD251-0000-0000-0000-000000000000",
+            agentKind: .claudeCode,
+            sessionID: fullSID,
+            state: .recovered,
+            resumeCommand: "claude --resume \(fullSID)"
+        )
+        XCTAssertTrue(recoveredLine.hasPrefix("restore "))
+        XCTAssertTrue(recoveredLine.contains("surface=8BEDD251-0000-0000-0000-000000000000"))
+        XCTAssertTrue(recoveredLine.contains("kind=claude-code"))
+        XCTAssertTrue(recoveredLine.contains("sid=cf091cba"))
+        XCTAssertTrue(recoveredLine.contains("state=recovered"))
+        XCTAssertTrue(recoveredLine.contains("cmd=\"claude --resume cf091cba…\""))
+        XCTAssertFalse(recoveredLine.contains(fullSID))
+
+        let missingLine = SurfaceRegistry.formatRestoreLogLine(
+            surfaceID: "11111111-2222-3333-4444-555555555555",
+            agentKind: .claudeCode,
+            sessionID: nil,
+            state: .unresolved,
+            resumeCommand: nil
+        )
+        XCTAssertTrue(missingLine.contains("sid=no"))
+        XCTAssertTrue(missingLine.contains("state=unresolved"))
+        XCTAssertTrue(missingLine.contains("cmd=none"))
+
+        let shortSID = "abc123"
+        let shortLine = SurfaceRegistry.formatRestoreLogLine(
+            surfaceID: "22222222-2222-3333-4444-555555555555",
+            agentKind: .claudeCode,
+            sessionID: shortSID,
+            state: .retryable,
+            resumeCommand: nil
+        )
+        XCTAssertTrue(shortLine.contains("sid=yes"))
+        XCTAssertFalse(shortLine.contains(shortSID))
+        XCTAssertTrue(shortLine.contains("state=retryable"))
+        XCTAssertTrue(shortLine.contains("cmd=none"))
+    }
+
+    func testDaemonRestartEmitsRestoreLogLineForClaudeRecoveryRecord() throws {
+        let surfaceID = UUID()
+        let fullSID = "cf091cba-1234-5678-90ab-cdef12345678"
+        let surface = PaneSurface(
+            id: surfaceID,
+            title: "Claude",
+            recovery: PaneRecoveryInfo(
+                agentKind: .claudeCode,
+                agentSessionID: fullSID,
+                cwd: root.path,
+                preCrashActivity: .working,
+                state: .exited,
+                lastUpdatedAt: Date()
+            )
+        )
+        let leaf = PaneLeaf(id: UUID(), surfaceID: surfaceID, surfaces: [surface], activeSurfaceID: surfaceID)
+        let tab = Tab(id: UUID(), title: "Recovery", cwd: root.path, rootPane: .leaf(leaf), activePaneID: leaf.id)
+        let session = SessionGroup(id: UUID(), name: "main", tabs: [tab], activeTabID: tab.id)
+        let workspace = Workspace(id: UUID(), name: "Main", sessions: [session], activeSessionID: session.id)
+        let persisted = SessionSnapshot(workspaces: [workspace], activeWorkspaceID: workspace.id)
+        try SessionStore().saveImmediately(persisted)
+
+        let captured = LockedStrings()
+        let reg = SurfaceRegistry(
+            enableVersionBanner: false,
+            resumeWriter: { _, _ in },
+            log: { line in captured.append(line) }
+        )
+        self.registry = reg
+
+        let restoreLines = captured.all().filter { $0.hasPrefix("restore ") }
+        XCTAssertEqual(restoreLines.count, 1)
+        let line = try XCTUnwrap(restoreLines.first)
+        XCTAssertTrue(line.contains("surface=\(surfaceID.uuidString)"))
+        XCTAssertTrue(line.contains("kind=claude-code"))
+        XCTAssertTrue(line.contains("sid=cf091cba"))
+        XCTAssertTrue(line.contains("state=recovered"))
+        XCTAssertTrue(line.contains("cmd=\"claude --resume cf091cba…"))
+        XCTAssertFalse(line.contains(fullSID))
+    }
+}
+
+private final class LockedStrings: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String] = []
+    func append(_ s: String) {
+        lock.lock(); defer { lock.unlock() }
+        items.append(s)
+    }
+    func all() -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        return items
+    }
 }

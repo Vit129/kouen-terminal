@@ -95,13 +95,20 @@ public final class DaemonServer: @unchecked Sendable {
     /// `enableVersionBanner` is passed by the real daemon entry point only (`main.swift`):
     /// the first-run / what's-new banner is daemon policy, not something every embedded or
     /// test registry should emit into freshly spawned PTYs.
-    public convenience init(enableVersionBanner: Bool = false) {
-        self.init(enableVersionBanner: enableVersionBanner, claudeCodeHarness: ClaudeCodeHarness())
+    public convenience init(
+        enableVersionBanner: Bool = false,
+        log: @escaping @Sendable (String) -> Void = { _ in }
+    ) {
+        self.init(enableVersionBanner: enableVersionBanner, claudeCodeHarness: ClaudeCodeHarness(), log: log)
     }
 
-    init(enableVersionBanner: Bool, claudeCodeHarness: ClaudeCodeHarness) {
+    init(
+        enableVersionBanner: Bool,
+        claudeCodeHarness: ClaudeCodeHarness,
+        log: @escaping @Sendable (String) -> Void = { _ in }
+    ) {
         self.claudeCodeHarness = claudeCodeHarness
-        registry = SurfaceRegistry(enableVersionBanner: enableVersionBanner)
+        registry = SurfaceRegistry(enableVersionBanner: enableVersionBanner, log: log)
 
         // Built before `registry.onSnapshotCommitted` below: that closure captures `self`
         // (even weakly), which a class initializer cannot allow until every stored property —
