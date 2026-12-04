@@ -9,39 +9,11 @@ import KouenDaemonCore
 
 // MARK: - Logging
 
-/// Serializes the size-check→rotate→append sequence below. `daemonLog` is called from
-/// four signal `DispatchSource`s on the `.global()` *concurrent* queue, so without this
-/// gate parallel handlers could double-rotate or clobber each other's non-`O_APPEND`
-/// writes. No reentrancy: `daemonLog` never calls itself, so `.sync` can't deadlock.
-private let daemonLogQueue = DispatchQueue(label: "com.vit129.kouen.daemonLog")
-
 /// Append a line to `~/Library/Application Support/Kouen/logs/daemon.log` and
-/// (best-effort) duplicate to stderr so `launchctl print` shows recent output.
-/// The log file is bounded — rotated to `daemon.log.1` when it crosses 4 MiB.
+/// (best-effort) duplicate to stderr when stderr is not already redirected to `daemon.log`.
 @Sendable
 func daemonLog(_ message: String) {
-    let line = "[\(ISO8601DateFormatter().string(from: Date())) pid=\(getpid())] \(message)\n"
-    fputs(line, kouenStderr)
-    daemonLogQueue.sync {
-        let url = KouenPaths.daemonLogURL
-        try? KouenPaths.ensureDirectories()
-        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-        let size = (attrs?[.size] as? NSNumber)?.intValue ?? 0
-        if size > 4 * 1024 * 1024 {
-            let rotated = url.deletingLastPathComponent().appendingPathComponent("daemon.log.1")
-            try? FileManager.default.removeItem(at: rotated)
-            try? FileManager.default.moveItem(at: url, to: rotated)
-        }
-        if let data = line.data(using: .utf8) {
-            if let handle = try? FileHandle(forWritingTo: url) {
-                _ = try? handle.seekToEnd()
-                try? handle.write(contentsOf: data)
-                try? handle.close()
-            } else {
-                try? data.write(to: url)
-            }
-        }
-    }
+    DaemonLogger.shared.log(message)
 }
 
 // MARK: - PID file
