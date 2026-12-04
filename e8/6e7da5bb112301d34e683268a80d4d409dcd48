@@ -1,0 +1,21 @@
+Scripts/full-cycle.sh
+  s_429435faeb8faa::t_4cd66036c67e63 56-82,232,236-238,373-375
+Scripts/tests/full-cycle-test.sh
+  s_429435faeb8faa::t_4c057b418cd829 56-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e86e7da5bb112301d34e683268a80d4d409dcd48",
+  "prompts": {},
+  "sessions": {
+    "s_429435faeb8faa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-affaf075cab0a55d8",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
