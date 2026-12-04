@@ -13,10 +13,16 @@ enum ExternalAppHandoffService {
     static func handoffTab(_ tab: Tab, surfaceID: UUID? = nil) {
         let cwd = (tab.worktreePath?.isEmpty == false ? tab.worktreePath : nil) ?? tab.cwd
         let agentKind = surfaceID.flatMap { tab.paneAgents?[$0.uuidString]?.kind } ?? tab.agent?.kind
+        handoffDirectory(cwd: cwd, fallbackCwd: tab.cwd, agentKind: agentKind)
+    }
+
+    /// Resolves a workspace/session directory and optional agent kind to its latest matching
+    /// resume command (if available), then prompts the user to pick an app.
+    static func handoffDirectory(cwd: String, fallbackCwd: String? = nil, agentKind: AgentKind? = nil) {
         Task { @MainActor in
             let records = await AgentHistoryScanner.shared.getOrScan(force: false)
             let matched = records.first { rec in
-                let samePath = rec.projectPath == cwd || rec.projectPath == tab.cwd
+                let samePath = rec.projectPath == cwd || (fallbackCwd != nil && rec.projectPath == fallbackCwd)
                 if let agentKind {
                     return samePath && rec.agentKind == agentKind
                 }
@@ -30,21 +36,23 @@ enum ExternalAppHandoffService {
         }
     }
 
-    /// Prompts the user to pick any `.app` bundle and hands off the session to it.
-    @discardableResult
-    static func chooseAndHandoff(cwd: String?, resumeCommand: String?) -> Bool {
-        let panel = NSOpenPanel()
-        panel.title = "Open Session in External App"
-        panel.prompt = "Open"
-        panel.allowedContentTypes = [.application]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
-        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
-        guard panel.runModal() == .OK, let appURL = panel.url else {
-            return false
+    /// Prompts the user to pick any `.app` bundle (non-blocking after menu dismissal) and hands off the session to it.
+    static func chooseAndHandoff(cwd: String?, resumeCommand: String?) {
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+            let panel = NSOpenPanel()
+            panel.title = "Open Session in External App"
+            panel.prompt = "Open"
+            panel.allowedContentTypes = [.application]
+            panel.allowsMultipleSelection = false
+            panel.canChooseDirectories = false
+            panel.canChooseFiles = true
+            panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+            panel.begin { response in
+                guard response == .OK, let appURL = panel.url else { return }
+                handoff(appName: appURL.path, cwd: cwd, resumeCommand: resumeCommand)
+            }
         }
-        return handoff(appName: appURL.path, cwd: cwd, resumeCommand: resumeCommand)
     }
 
     /// Hands off a workspace and optional resume command to any macOS app by `appName` or `.app` path.
