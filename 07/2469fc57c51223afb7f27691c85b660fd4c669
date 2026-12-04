@@ -1,0 +1,19 @@
+Scripts/commit-push-merge.sh
+  s_9081116cb6d7a0::t_a3d5463bb78d07 76-81,85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "072469fc57c51223afb7f27691c85b660fd4c669",
+  "prompts": {},
+  "sessions": {
+    "s_9081116cb6d7a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b197f592-da92-45fd-a9b0-74e38339d685",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
