@@ -1378,6 +1378,7 @@ public final class RealPty: @unchecked Sendable {
         let resolvedActivity = AgentActivity(rawValue: status == "waiting_input" ? "awaiting" : status) ?? .idle
         let kind = identityRaw.flatMap { AgentKind(rawValue: $0) }
         AgentDetector.setActivity(resolvedActivity, kind: kind, forSurfaceKey: id)
+        AgentScanner.shared.nudgeScan()
     }
 
     private func watchForExit(pid: pid_t, generation gen: UInt64) {

@@ -33,7 +33,7 @@ final class AgentRecoveryPolicyTests: XCTestCase {
             mode: .local,
             now: now
         )
-        XCTAssertEqual(resumed.state, .recovered)
+        XCTAssertEqual(resumed.state, .resuming)
         XCTAssertEqual(resumed.resumeCommand, "claude --resume sess-123")
 
         idleWithID.attemptCount = AgentRecoveryPolicy.maxAutoAttempts
@@ -117,7 +117,7 @@ final class AgentRecoveryPolicyTests: XCTestCase {
             mode: .local,
             now: now
         )
-        XCTAssertEqual(first.state, .recovered)
+        XCTAssertEqual(first.state, .resuming)
         XCTAssertEqual(first.resumeCommand, "claude --resume sess-abc")
 
         // Within 30s throttle -> retryable, no auto-resume
@@ -173,5 +173,68 @@ final class AgentRecoveryPolicyTests: XCTestCase {
         XCTAssertNil(decoded.recovery)
         XCTAssertNil(decoded.pid)
         XCTAssertEqual(decoded.title, "Shell")
+    }
+
+    // MARK: Expired-session recovery
+
+    private func info(_ kind: AgentKind = .claudeCode, sid: String? = "sess-1", activity: AgentActivity = .working) -> PaneRecoveryInfo {
+        PaneRecoveryInfo(agentKind: kind, agentSessionID: sid, cwd: "/tmp/repo", preCrashActivity: activity)
+    }
+
+    func testInactiveAgentNeverResumes() {
+        var i = info()
+        i.wasAgentActive = false
+        let d = AgentRecoveryPolicy.classifyOnRestore(info: i, isAlreadyLive: false)
+        XCTAssertEqual(d.state, .exited)
+        XCTAssertNil(d.resumeCommand)
+    }
+
+    func testMissingSessionIsExpiredWithReasonAndNoCommand() {
+        let d = AgentRecoveryPolicy.classifyOnRestore(
+            info: info(), isAlreadyLive: false, sessionExistence: .missing(reason: "gone"))
+        XCTAssertEqual(d.state, .expired)
+        XCTAssertNil(d.resumeCommand)
+        XCTAssertEqual(d.failureReason, "gone")
+    }
+
+    func testUnknownExistenceStillResumes() {
+        let d = AgentRecoveryPolicy.classifyOnRestore(
+            info: info(), isAlreadyLive: false, sessionExistence: .unknown)
+        XCTAssertEqual(d.state, .resuming)
+        XCTAssertEqual(d.resumeCommand, "claude --resume sess-1")
+    }
+
+    func testManualRetryRefusesExpiredAndFreshLaunchBuilds() {
+        var i = info()
+        i.state = .expired
+        XCTAssertNil(AgentRecoveryPolicy.manualRetryCommand(info: i))
+        XCTAssertNotNil(AgentRecoveryPolicy.freshLaunchCommand(info: i))
+        XCTAssertNil(AgentRecoveryPolicy.freshLaunchCommand(info: info(.generic)))
+    }
+
+    func testClassifyRuntimeResumeFailure() {
+        for text in ["No conversation found with session ID: abc", "Error: Session not found", "Conversation 1234 not found", "session expired"] {
+            guard case .sessionExpired = AgentRecoveryPolicy.classifyRuntimeResumeFailure(outputTail: text, exitCode: 1, kind: .claudeCode) else {
+                return XCTFail("expected expired for \(text)")
+            }
+        }
+        for (text, code) in [("getaddrinfo ENOTFOUND api.anthropic.com", Int32(1)), ("zsh: command not found: claude", 127)] {
+            guard case .transientFailure = AgentRecoveryPolicy.classifyRuntimeResumeFailure(outputTail: text, exitCode: code, kind: .claudeCode) else {
+                return XCTFail("expected transient for \(text)")
+            }
+        }
+    }
+
+    func testLegacyV20RecoveryJSONDecodesWithDefaults() throws {
+        let json = #"{"agentKind":"claude-code","agentSessionID":"s","cwd":"/x","preCrashActivity":"working","state":"retryable","lastUpdatedAt":0,"attemptCount":2}"#
+        let dec = JSONDecoder()
+        let rec = try dec.decode(PaneRecoveryInfo.self, from: Data(json.utf8))
+        XCTAssertTrue(rec.wasAgentActive)
+        XCTAssertNil(rec.failureReason)
+        XCTAssertEqual(rec.attemptCount, 2)
+        let exited = try dec.decode(PaneRecoveryInfo.self, from: Data(json.replacingOccurrences(of: "retryable", with: "exited").utf8))
+        XCTAssertFalse(exited.wasAgentActive)
+        let round = try JSONDecoder().decode(PaneRecoveryInfo.self, from: JSONEncoder().encode(rec))
+        XCTAssertEqual(round, rec)
     }
 }

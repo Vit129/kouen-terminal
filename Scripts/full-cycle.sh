@@ -32,16 +32,33 @@ summarize_daemon_restore() {
     /\] restore surface=/ {
       total++
       if ($0 ~ / state=recovered( |$)/) recovered++
+      else if ($0 ~ / state=resuming( |$)/) resuming++
+      else if ($0 ~ / state=retryable( |$)/) retryable++
+      else if ($0 ~ / state=expired( |$)/) expired++
+      else if ($0 ~ / state=unresolved( |$)/) unresolved++
       if ($0 ~ / sid=no( |$)/) no_sid++
     }
+    /restore-failed surface=/ {
+      failed++
+      if ($0 ~ / state=expired( |$)/) f_expired++
+      else if ($0 ~ / state=retryable( |$)/) f_retryable++
+    }
     END {
-      if (total == 0) {
+      # restore-failed lines supersede an earlier resuming line for the same pane.
+      ex = (expired > f_expired ? expired : f_expired) + 0
+      rt = (retryable > f_retryable ? retryable : f_retryable) + 0
+      if (total == 0 && failed == 0) {
         print "none"
-      } else if (no_sid > 0) {
-        printf "restored %d/%d agent panes; %d without session ID\n", recovered + 0, total, no_sid
-      } else {
-        printf "restored %d/%d agent panes\n", recovered + 0, total
+        exit
       }
+      line = sprintf("%d/%d agent panes recovered", recovered + 0, total)
+      if (resuming > 0) line = line sprintf("; %d still resuming", resuming)
+      if (rt > 0) line = line sprintf("; %d retryable", rt)
+      if (ex > 0) line = line sprintf("; %d expired", ex)
+      if (unresolved > 0) line = line sprintf("; %d unresolved", unresolved)
+      if (no_sid > 0) line = line sprintf("; %d without session ID", no_sid)
+      if (failed > 0 && rt == 0 && ex == 0) line = line sprintf("; %d restore-failed", failed)
+      print line
     }
   ')"
 

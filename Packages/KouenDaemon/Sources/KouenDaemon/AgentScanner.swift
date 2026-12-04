@@ -76,12 +76,30 @@ public final class AgentScanner: @unchecked Sendable {
         portScanTimer = nil
     }
 
+    private var nudgePending = false
+
+    /// Debounced (0.5s) out-of-band scan, triggered by OSC 26 agent hooks so a freshly launched
+    /// agent is recorded within ~1s instead of waiting for the next periodic tick (RC-2).
+    public func nudgeScan() {
+        queue.async { [weak self] in
+            guard let self, !self.nudgePending, self.registry != nil else { return }
+            self.nudgePending = true
+            self.queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let self else { return }
+                self.nudgePending = false
+                self.scanAgents()
+            }
+        }
+    }
+
     private func scanAgents() {
         let table = AgentTable.loadFromDisk()
         let changes = AgentDetector.scan(table: table)
         if !changes.isEmpty, let registry {
             registry.applyAgentChanges(changes)
         }
+        // RC-2: keep re-resolving session IDs for live agents that still lack one.
+        registry?.retryUnresolvedSessionIDs()
         adjustScanCadence(hasActiveAgent: registry?.hasAnyPrimaryAgent() ?? false)
     }
 

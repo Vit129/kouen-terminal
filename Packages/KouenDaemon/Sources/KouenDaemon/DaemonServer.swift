@@ -1046,9 +1046,13 @@ public final class DaemonServer: @unchecked Sendable {
         AgentScanner.shared.stop()
         AutomationScheduler.shared.stop()
         registry.stopMonitoring()
+        // Final agent scan + synchronous layout save (a debounced save would be lost on SIGTERM).
+        registry.prepareForShutdown()
         // Persist any buffered scrollback before tearing down, so a graceful restart replays the
         // most recent output instead of losing the last debounce window.
         registry.flushAllScrollback()
+        // Close PTYs + signal shell process groups so shells/agents don't leak as orphans.
+        registry.terminateAllSurfacesForShutdown()
         queue.sync {
             listener?.cancel() // cancel handler closes the listener fd
             listener = nil

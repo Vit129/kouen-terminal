@@ -100,6 +100,7 @@ struct SidebarSessionCardItem: Identifiable, Sendable {
     var prRepoPath: String? = nil
     var recoveryState: AgentRecoveryState? = nil
     var recoverySurfaceID: SurfaceID? = nil
+    var recoveryFailureReason: String? = nil
     var activeAgentKinds: [AgentKind] = []
 }
 
@@ -558,6 +559,7 @@ final class SidebarListModel {
                 prRepoPath: prDir,
                 recoveryState: recovery?.state,
                 recoverySurfaceID: recovery?.surfaceID,
+                recoveryFailureReason: recovery?.failureReason,
                 activeAgentKinds: Self.activeAgentKinds(in: sess)
             )
             result.append(.sessionItem(cardItem))
@@ -692,15 +694,15 @@ final class SidebarListModel {
         return kinds
     }
 
-    private static func primaryRecovery(in session: SessionGroup) -> (surfaceID: SurfaceID, state: AgentRecoveryState)? {
-        let priority: [AgentRecoveryState: Int] = [.retryable: 0, .unresolved: 1]
+    private static func primaryRecovery(in session: SessionGroup) -> (surfaceID: SurfaceID, state: AgentRecoveryState, failureReason: String?)? {
+        let priority: [AgentRecoveryState: Int] = [.expired: 0, .retryable: 1, .unresolved: 2]
         let actionable: [(surfaceID: SurfaceID, recovery: PaneRecoveryInfo)] = session.tabs
             .flatMap { $0.rootPane.allSurfaceRecoveries() }
-            .filter { $0.recovery.state == .retryable || $0.recovery.state == .unresolved }
+            .filter { $0.recovery.state == .expired || $0.recovery.state == .retryable || $0.recovery.state == .unresolved }
         guard let best = actionable.min(by: { (priority[$0.recovery.state] ?? 9) < (priority[$1.recovery.state] ?? 9) }) else {
             return nil
         }
-        return (best.surfaceID, best.recovery.state)
+        return (best.surfaceID, best.recovery.state, best.recovery.failureReason)
     }
 
     // MARK: - Helpers

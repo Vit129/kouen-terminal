@@ -825,16 +825,52 @@ private struct SidebarSessionCardRow: View {
                                     .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 4))
                             }
                             .buttonStyle(.plain)
-                            .help("Retry resuming agent session")
+                            .help(card.recoveryFailureReason ?? "Auto-resume paused after repeated attempts")
+                        }
+                    case .expired:
+                        if let sid = card.recoverySurfaceID {
+                            Button {
+                                Task { await SessionCoordinator.shared.requestDaemon(.startFreshSurfaceRecovery(surfaceID: sid.uuidString)) }
+                            } label: {
+                                Text("Session Expired · New")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(.red)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(Color.red.opacity(0.16), in: RoundedRectangle(cornerRadius: 4))
+                            }
+                            .buttonStyle(.plain)
+                            .help(card.recoveryFailureReason ?? "Saved agent session expired; start a fresh agent here")
+                            .contextMenu {
+                                Button("Dismiss") {
+                                    Task { await SessionCoordinator.shared.requestDaemon(.dismissSurfaceRecovery(surfaceID: sid.uuidString)) }
+                                }
+                            }
                         }
                     case .unresolved:
-                        Text("Unresolved")
+                        if let sid = card.recoverySurfaceID {
+                            Button {
+                                Task { await SessionCoordinator.shared.requestDaemon(.startFreshSurfaceRecovery(surfaceID: sid.uuidString)) }
+                            } label: {
+                                Text("Start Fresh")
+                                    .font(.system(size: 9, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 4.5)
+                                    .padding(.vertical, 1.5)
+                                    .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                            }
+                            .buttonStyle(.plain)
+                            .help("Agent was active before restart, but no session ID was found")
+                            .contextMenu {
+                                Button("Dismiss") {
+                                    Task { await SessionCoordinator.shared.requestDaemon(.dismissSurfaceRecovery(surfaceID: sid.uuidString)) }
+                                }
+                            }
+                        }
+                    case .resuming:
+                        Text("Resuming…")
                             .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 4.5)
-                            .padding(.vertical, 1.5)
-                            .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
-                            .help("Agent was active before restart, but no resumable session ID was recorded")
+                            .foregroundStyle(.secondary)
                     case .recovered, .exited:
                         EmptyView()
                     }

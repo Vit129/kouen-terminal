@@ -109,6 +109,7 @@ final class SessionCoordinator: NSObject {
 
     @objc private func snapshotChangedNotification(_ note: Notification) {
         updateDockAttentionBadge()
+        refreshRecoveryBars()
         let revision = note.snapshotPayload.revision
         guard revision != daemonSyncService.lastRevision,
               revision != daemonSyncService.pendingSnapshotRevision else { return }
@@ -118,6 +119,16 @@ final class SessionCoordinator: NSObject {
         // always reads the latest value so no revision is silently dropped.
         snapshotCoalescer.signal { [weak self] in
             self?.daemonSyncService.scheduleSnapshotRefresh()
+        }
+    }
+
+    /// Show/hide the in-pane recovery bar on every live terminal host from the latest snapshot.
+    func refreshRecoveryBars() {
+        let recoveries = snapshot.workspaces.flatMap(\.sessions).flatMap(\.tabs)
+            .flatMap { $0.rootPane.allSurfaceRecoveries() }
+        for host in terminalHosts.allHosts() {
+            let info = recoveries.first { $0.surfaceID == host.surfaceID }?.recovery
+            AgentRecoveryBar.sync(on: host, recovery: info)
         }
     }
 

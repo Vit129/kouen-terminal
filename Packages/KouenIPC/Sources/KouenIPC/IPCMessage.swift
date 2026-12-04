@@ -81,7 +81,9 @@ import Foundation
 /// Version 19 populates transient `PaneSurface.pid` in `.getSnapshot` so per-pane resource polling works for every pane.
 /// Version 20 adds optional `cwd: String? = nil` to `.newSplit` (split-into-chosen-worktree). Additive on the wire, but the daemon's
 /// split behavior changes, so the bump makes `install-graceful.sh` restart into a daemon that honors it.
-public let ipcProtocolVersion: Int = 20
+/// Version 21 adds `AgentRecoveryState.resuming/.expired`, `PaneRecoveryInfo.failureReason/wasAgentActive/agentPIDAtSave/shellPIDAtSave`, and
+/// `.startFreshSurfaceRecovery` / `.dismissSurfaceRecovery` requests (expired-session recovery).
+public let ipcProtocolVersion: Int = 21
 
 /// Who initiated a write to a surface's PTY. Lets the daemon serialize concurrent writers
 /// instead of interleaving keystrokes into one broken command (P46 Pillar 6 gap 3) — a human
@@ -265,6 +267,8 @@ public enum IPCRequest: Codable, Sendable {
     case joinPane(sourcePaneID: UUID, destPaneID: UUID, direction: SplitDirection, before: Bool = false)
     case respawnPane(surfaceID: String, keepHistory: Bool)
     case retrySurfaceRecovery(surfaceID: String)
+    case startFreshSurfaceRecovery(surfaceID: String)
+    case dismissSurfaceRecovery(surfaceID: String)
     case clearHistory(surfaceID: String)
     case resizeWindow(tabID: UUID, rows: UInt16, cols: UInt16)
     // Phase 6: options + hooks + display

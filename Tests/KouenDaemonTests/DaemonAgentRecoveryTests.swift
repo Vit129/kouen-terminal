@@ -114,7 +114,7 @@ final class DaemonAgentRecoveryTests: XCTestCase {
         let store = SessionStore()
         try store.saveImmediately(persisted)
 
-        let freshRegistry = SurfaceRegistry(enableVersionBanner: false)
+        let freshRegistry = SurfaceRegistry(enableVersionBanner: false, sessionValidator: { _, _, _, _ in .unknown })
         self.registry = freshRegistry
 
         guard case let .snapshot(restored) = freshRegistry.handle(.getSnapshot) else {
@@ -135,12 +135,12 @@ final class DaemonAgentRecoveryTests: XCTestCase {
         }
 
         let workingRec = restoredSurfaces[workingID]?.recovery
-        XCTAssertEqual(workingRec?.state, .recovered)
+        XCTAssertEqual(workingRec?.state, .resuming)
         XCTAssertEqual(workingRec?.attemptCount, 1)
         XCTAssertNotNil(workingRec?.lastRespawnAttemptAt)
 
         let idleRec = restoredSurfaces[idleWithID]?.recovery
-        XCTAssertEqual(idleRec?.state, .recovered)
+        XCTAssertEqual(idleRec?.state, .resuming)
         XCTAssertEqual(idleRec?.attemptCount, 1)
         XCTAssertNotNil(idleRec?.lastRespawnAttemptAt)
 
@@ -199,6 +199,7 @@ final class DaemonAgentRecoveryTests: XCTestCase {
 
         let reg = SurfaceRegistry(
             enableVersionBanner: false,
+            sessionValidator: { _, _, _, _ in .unknown },
             sessionIDResolver: { kind, pid, _ in
                 switch kind {
                 case .claudeCode: return "claude-sid-\(pid)"
@@ -287,6 +288,7 @@ final class DaemonAgentRecoveryTests: XCTestCase {
 
         let reg = SurfaceRegistry(
             enableVersionBanner: false,
+            sessionValidator: { _, _, _, _ in .unknown },
             orphanReaper: { kind, pid, sessionID in
                 box.recordReap(kind, pid, sessionID)
             },
@@ -451,6 +453,7 @@ final class DaemonAgentRecoveryTests: XCTestCase {
         let initStart = Date()
         let reg = SurfaceRegistry(
             enableVersionBanner: false,
+            sessionValidator: { _, _, _, _ in .unknown },
             asyncOrphanReaper: { _, _, _, _ in
                 order.append("reap-start")
                 Thread.sleep(forTimeInterval: 0.25)
@@ -564,6 +567,7 @@ final class DaemonAgentRecoveryTests: XCTestCase {
         let captured = LockedStrings()
         let reg = SurfaceRegistry(
             enableVersionBanner: false,
+            sessionValidator: { _, _, _, _ in .unknown },
             resumeWriter: { _, _ in },
             log: { line in captured.append(line) }
         )
@@ -575,7 +579,7 @@ final class DaemonAgentRecoveryTests: XCTestCase {
         XCTAssertTrue(line.contains("surface=\(surfaceID.uuidString)"))
         XCTAssertTrue(line.contains("kind=claude-code"))
         XCTAssertTrue(line.contains("sid=cf091cba"))
-        XCTAssertTrue(line.contains("state=recovered"))
+        XCTAssertTrue(line.contains("state=resuming"))
         XCTAssertTrue(line.contains("cmd=\"claude --resume cf091cba…"))
         XCTAssertFalse(line.contains(fullSID))
     }
@@ -623,6 +627,7 @@ final class DaemonAgentRecoveryTests: XCTestCase {
 
         let reg = SurfaceRegistry(
             enableVersionBanner: false,
+            sessionValidator: { _, _, _, _ in .unknown },
             resumeWriter: { surfaceKey, _ in
                 resumedSurfaces.append(surfaceKey)
                 resumeExp.fulfill()
@@ -643,12 +648,12 @@ final class DaemonAgentRecoveryTests: XCTestCase {
             return XCTFail("Expected restored snapshot")
         }
         XCTAssertEqual(restoredTab.rootPane.surfaceRecovery(originalID)?.agentSessionID, sharedSID)
-        XCTAssertEqual(restoredTab.rootPane.surfaceRecovery(originalID)?.state, .recovered)
+        XCTAssertEqual(restoredTab.rootPane.surfaceRecovery(originalID)?.state, .resuming)
         XCTAssertNil(restoredTab.rootPane.surfaceRecovery(dup1ID)?.agentSessionID)
         XCTAssertNil(restoredTab.rootPane.surfaceRecovery(dup2ID)?.agentSessionID)
     }
 
-    func testDaemonRestartDoesNotStealResumeToNewerSurfaceWhenOriginalIsRetryable() throws {
+    func testExhaustedRetryablePaneDoesNotPoisonClaimsSoEligiblePaneResumes() throws {
         let originalID = UUID()
         let dup1ID = UUID()
         let dup2ID = UUID()
@@ -711,6 +716,7 @@ final class DaemonAgentRecoveryTests: XCTestCase {
         let resumedSurfaces = LockedStrings()
         let reg = SurfaceRegistry(
             enableVersionBanner: false,
+            sessionValidator: { _, _, _, _ in .unknown },
             resumeWriter: { surfaceKey, _ in
                 resumedSurfaces.append(surfaceKey)
             },
@@ -723,15 +729,16 @@ final class DaemonAgentRecoveryTests: XCTestCase {
         }
         Thread.sleep(forTimeInterval: 0.3)
 
-        XCTAssertTrue(resumedSurfaces.all().isEmpty, "Newer duplicate surfaces must not steal resume when original is retryable")
+        // The exhausted .retryable pane must not claim the SID: the first eligible pane resumes it.
+        XCTAssertEqual(resumedSurfaces.all(), [dup1ID.uuidString])
 
         guard case let .snapshot(restored) = reg.handle(.getSnapshot),
               let restoredTab = restored.workspaces.first?.sessions.first?.tabs.first else {
             return XCTFail("Expected restored snapshot")
         }
-        XCTAssertEqual(restoredTab.rootPane.surfaceRecovery(originalID)?.state, .retryable)
-        XCTAssertEqual(restoredTab.rootPane.surfaceRecovery(originalID)?.agentSessionID, sharedSID)
-        XCTAssertNil(restoredTab.rootPane.surfaceRecovery(dup1ID)?.agentSessionID)
+        XCTAssertEqual(restoredTab.rootPane.surfaceRecovery(dup1ID)?.agentSessionID, sharedSID)
+        XCTAssertEqual(restoredTab.rootPane.surfaceRecovery(dup1ID)?.state, .resuming)
+        XCTAssertNil(restoredTab.rootPane.surfaceRecovery(originalID)?.agentSessionID)
         XCTAssertNil(restoredTab.rootPane.surfaceRecovery(dup2ID)?.agentSessionID)
     }
 
@@ -770,6 +777,7 @@ final class DaemonAgentRecoveryTests: XCTestCase {
 
         let reg = SurfaceRegistry(
             enableVersionBanner: false,
+            sessionValidator: { _, _, _, _ in .unknown },
             sessionIDResolver: { _, _, _ in sharedSID },
             resumeWriter: { _, _ in }
         )
@@ -821,6 +829,7 @@ final class DaemonAgentRecoveryTests: XCTestCase {
 
         let reg = SurfaceRegistry(
             enableVersionBanner: false,
+            sessionValidator: { _, _, _, _ in .unknown },
             sessionIDResolver: { _, _, _ in sid },
             resumeWriter: { _, _ in }
         )
@@ -839,6 +848,249 @@ final class DaemonAgentRecoveryTests: XCTestCase {
         }
         XCTAssertEqual(rec.attemptCount, 0)
         XCTAssertTrue(AgentRecoveryPolicy.canAutoResume(rec), "pane must be able to auto-resume on the next restart")
+    }
+
+    // MARK: Expired-session recovery regressions
+
+    private func saveSingleSurface(_ surface: UUID, rec: PaneRecoveryInfo, staleAgent: AgentSnapshot? = nil) throws {
+        let leaf = PaneLeaf(
+            id: UUID(), surfaceID: surface,
+            surfaces: [PaneSurface(id: surface, title: "A", recovery: rec)],
+            activeSurfaceID: surface
+        )
+        var tab = Tab(id: UUID(), title: "T", cwd: root.path, rootPane: .leaf(leaf), activePaneID: leaf.id)
+        if let staleAgent {
+            tab.agent = staleAgent
+            tab.paneAgents = [surface.uuidString: staleAgent]
+            tab.subagents = [staleAgent]
+        }
+        let session = SessionGroup(id: UUID(), name: "main", tabs: [tab], activeTabID: tab.id)
+        let workspace = Workspace(id: UUID(), name: "Main", sessions: [session], activeSessionID: session.id)
+        try SessionStore().saveImmediately(SessionSnapshot(workspaces: [workspace], activeWorkspaceID: workspace.id))
+    }
+
+    private func firstTab(_ reg: SurfaceRegistry) -> Tab? {
+        guard case let .snapshot(snap) = reg.handle(.getSnapshot) else { return nil }
+        return snap.workspaces.first?.sessions.first?.tabs.first
+    }
+
+    /// RC-5 + expiry pre-flight: a saved session confirmed missing lands in .expired (no resume typed) and
+    /// stale pre-restart agent chips are cleared for every non-resumed pane.
+    func testMissingSessionRestoresAsExpiredAndClearsStaleAgentChips() throws {
+        let surface = UUID()
+        let stale = AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 66105, activity: .working)
+        try saveSingleSurface(surface, rec: PaneRecoveryInfo(
+            agentKind: .claudeCode, agentSessionID: "sess-gone", cwd: root.path,
+            preCrashActivity: .working, state: .exited
+        ), staleAgent: stale)
+        let writes = LockedStrings()
+        let reg = SurfaceRegistry(
+            enableVersionBanner: false,
+            sessionValidator: { _, _, _, _ in .missing(reason: "transcript gone") },
+            resumeWriter: { _, cmd in writes.append(cmd) },
+            shellReadinessTimeout: 0.2
+        )
+        self.registry = reg
+        Thread.sleep(forTimeInterval: 0.4)
+        let tab = try XCTUnwrap(firstTab(reg))
+        let rec = try XCTUnwrap(tab.rootPane.surfaceRecovery(surface))
+        XCTAssertEqual(rec.state, .expired)
+        XCTAssertEqual(rec.failureReason, "transcript gone")
+        XCTAssertTrue(writes.all().isEmpty, "expired sessions are never auto-resumed or replaced with a fresh spawn")
+        XCTAssertNil(tab.agent)
+        XCTAssertNil(tab.paneAgents)
+        XCTAssertNil(tab.subagents)
+    }
+
+    func testRetryableAndUnresolvedPanesHaveNoStaleAgentChips() throws {
+        let surface = UUID()
+        let stale = AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 57590, activity: .working)
+        try saveSingleSurface(surface, rec: PaneRecoveryInfo(
+            agentKind: .claudeCode, agentSessionID: nil, cwd: root.path,
+            preCrashActivity: .working, state: .exited
+        ), staleAgent: stale)
+        let reg = SurfaceRegistry(enableVersionBanner: false, sessionValidator: { _, _, _, _ in .unknown }, resumeWriter: { _, _ in })
+        self.registry = reg
+        let tab = try XCTUnwrap(firstTab(reg))
+        XCTAssertEqual(tab.rootPane.surfaceRecovery(surface)?.state, .unresolved)
+        XCTAssertNil(tab.agent)
+        XCTAssertNil(tab.paneAgents)
+    }
+
+    /// RC-6: an agent that disappears while its shell is alive was exited by the user.
+    func testAgentExitingToShellMarksWasAgentActiveFalse() throws {
+        let surface = UUID()
+        try saveSingleSurface(surface, rec: PaneRecoveryInfo(
+            agentKind: .claudeCode, agentSessionID: "sid-live", cwd: root.path,
+            preCrashActivity: .working, state: .exited
+        ))
+        let reg = SurfaceRegistry(
+            enableVersionBanner: false,
+            sessionValidator: { _, _, _, _ in .unknown },
+            sessionIDResolver: { _, _, _ in "sid-live" },
+            resumeWriter: { _, _ in }
+        )
+        self.registry = reg
+        let key = surface.uuidString
+        reg.applyAgentChanges([key: AgentDetector.AgentDetection(
+            primary: AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 7001, activity: .working), subagents: [])])
+        XCTAssertEqual(firstTab(reg)?.rootPane.surfaceRecovery(surface)?.wasAgentActive, true)
+        XCTAssertEqual(firstTab(reg)?.rootPane.surfaceRecovery(surface)?.agentPIDAtSave, 7001)
+        reg.applyAgentChanges([key: AgentDetector.AgentDetection(primary: nil, subagents: [])])
+        let rec = try XCTUnwrap(firstTab(reg)?.rootPane.surfaceRecovery(surface))
+        XCTAssertFalse(rec.wasAgentActive)
+        XCTAssertEqual(rec.state, .exited)
+        XCTAssertEqual(AgentRecoveryPolicy.classifyOnRestore(info: rec, isAlreadyLive: false).state, .exited)
+    }
+
+    /// Part 2 runtime expiry: resume typed, CLI printed "No conversation found" and the shell is back.
+    func testRuntimeResumeFailureBecomesExpiredThenStartFreshAndDismiss() throws {
+        let surface = UUID()
+        try saveSingleSurface(surface, rec: PaneRecoveryInfo(
+            agentKind: .claudeCode, agentSessionID: "sess-x", cwd: root.path,
+            preCrashActivity: .working, state: .resuming
+        ))
+        let reg = SurfaceRegistry(enableVersionBanner: false, sessionValidator: { _, _, _, _ in .unknown }, resumeWriter: { _, _ in })
+        self.registry = reg
+        let key = surface.uuidString
+        // Restore re-classifies on startup; force the resuming state for this unit.
+        var seeded = try XCTUnwrap(firstTab(reg)?.rootPane.surfaceRecovery(surface))
+        seeded.state = .resuming
+        seeded.agentSessionID = "sess-x"
+        reg.testSetRecovery(seeded, forSurfaceKey: key)
+
+        reg.noteSurfaceOutput(surfaceKey: key, data: Data("\u{1b}]133;D;1\u{07}".utf8))
+        let pending = reg.evaluateResumeVerification(
+            surfaceKey: key, pty: nil, outputTail: "", exitCode: nil, shellInForeground: false, isFinalCheck: false)
+        XCTAssertEqual(pending, .pending)
+        let outcome = reg.evaluateResumeVerification(
+            surfaceKey: key, pty: nil, outputTail: "Error: No conversation found with session ID: sess-x",
+            exitCode: 1, shellInForeground: true, isFinalCheck: false)
+        XCTAssertEqual(outcome, .expired)
+        var rec = try XCTUnwrap(firstTab(reg)?.rootPane.surfaceRecovery(surface))
+        XCTAssertEqual(rec.state, .expired)
+        XCTAssertNotNil(rec.failureReason)
+
+        // Manual retry is refused for an expired session.
+        guard case .error = reg.handle(.retrySurfaceRecovery(surfaceID: key)) else { return XCTFail("retry must be refused") }
+
+        guard case .ok = reg.handle(.startFreshSurfaceRecovery(surfaceID: key)) else { return XCTFail("start fresh failed") }
+        rec = try XCTUnwrap(firstTab(reg)?.rootPane.surfaceRecovery(surface))
+        XCTAssertNil(rec.agentSessionID)
+        XCTAssertNil(rec.failureReason)
+        XCTAssertEqual(rec.state, .exited)
+
+        guard case .ok = reg.handle(.dismissSurfaceRecovery(surfaceID: key)) else { return XCTFail("dismiss failed") }
+        XCTAssertFalse(try XCTUnwrap(firstTab(reg)?.rootPane.surfaceRecovery(surface)).wasAgentActive)
+    }
+
+    func testTransientResumeFailureBecomesRetryable() throws {
+        let surface = UUID()
+        try saveSingleSurface(surface, rec: PaneRecoveryInfo(
+            agentKind: .claudeCode, agentSessionID: "sess-y", cwd: root.path, preCrashActivity: .working, state: .exited))
+        let reg = SurfaceRegistry(enableVersionBanner: false, sessionValidator: { _, _, _, _ in .unknown }, resumeWriter: { _, _ in })
+        self.registry = reg
+        var seeded = try XCTUnwrap(firstTab(reg)?.rootPane.surfaceRecovery(surface))
+        seeded.state = .resuming
+        reg.testSetRecovery(seeded, forSurfaceKey: surface.uuidString)
+        let outcome = reg.evaluateResumeVerification(
+            surfaceKey: surface.uuidString, pty: nil, outputTail: "network unreachable", exitCode: 1,
+            shellInForeground: true, isFinalCheck: false)
+        XCTAssertEqual(outcome, .retryable)
+        XCTAssertEqual(firstTab(reg)?.rootPane.surfaceRecovery(surface)?.state, .retryable)
+    }
+
+    /// RC-2: session ID file appears after first detection; a later retry (no activity flip) fills it in.
+    func testRetryUnresolvedSessionIDsFillsLateSessionID() throws {
+        let surface = UUID()
+        let key = surface.uuidString
+        try saveSingleSurface(surface, rec: PaneRecoveryInfo(
+            agentKind: .claudeCode, agentSessionID: nil, cwd: root.path, preCrashActivity: .idle, state: .exited))
+        final class Box: @unchecked Sendable { let l = NSLock(); var v: String?
+            func get() -> String? { l.lock(); defer { l.unlock() }; return v }
+            func set(_ x: String?) { l.lock(); v = x; l.unlock() } }
+        let box = Box()
+        let reg = SurfaceRegistry(
+            enableVersionBanner: false,
+            sessionValidator: { _, _, _, _ in .unknown },
+            sessionIDResolver: { _, _, _ in box.get() },
+            resumeWriter: { _, _ in }
+        )
+        self.registry = reg
+        AgentDetector.setActivity(.working, kind: .claudeCode, forSurfaceKey: key)
+        defer { AgentDetector.setActivity(.idle, kind: .claudeCode, forSurfaceKey: key) }
+        guard AgentDetector.snapshot(forSurfaceKey: key) != nil else {
+            throw XCTSkip("detector hint did not yield a snapshot in this environment")
+        }
+        reg.retryUnresolvedSessionIDs()
+        XCTAssertNil(firstTab(reg)?.rootPane.surfaceRecovery(surface)?.agentSessionID)
+        box.set("late-sid-1234")
+        reg.retryUnresolvedSessionIDs()
+        XCTAssertEqual(firstTab(reg)?.rootPane.surfaceRecovery(surface)?.agentSessionID, "late-sid-1234")
+        reg.prepareForShutdown()
+        let persisted = try XCTUnwrap(SessionStore().load())
+        XCTAssertEqual(persisted.workspaces.first?.sessions.first?.tabs.first?.rootPane.surfaceRecovery(surface)?.agentSessionID, "late-sid-1234")
+    }
+
+    /// RC-4: an idle pane keeps its bound session; a heuristic resolver hit for a sibling is ignored.
+    func testIdlePaneKeepsBoundSessionAgainstSiblingConversation() throws {
+        let surface = UUID()
+        try saveSingleSurface(surface, rec: PaneRecoveryInfo(
+            agentKind: .antigravity, agentSessionID: "af6f2b3b-own", cwd: root.path, preCrashActivity: .idle, state: .exited))
+        let reg = SurfaceRegistry(
+            enableVersionBanner: false,
+            sessionValidator: { _, _, _, _ in .unknown },
+            sessionIDResolver: { _, _, _ in "7a33fb23-sibling" },
+            resumeWriter: { _, _ in }
+        )
+        self.registry = reg
+        reg.applyAgentChanges([surface.uuidString: AgentDetector.AgentDetection(
+            primary: AgentSnapshot(kind: .antigravity, executable: "agy", pid: 9100, activity: .idle), subagents: [])])
+        XCTAssertEqual(firstTab(reg)?.rootPane.surfaceRecovery(surface)?.agentSessionID, "af6f2b3b-own")
+    }
+
+    func test_antigravityOpenFilesRegexMatchesPresenceLock() {
+        let out = "n/Users/x/.gemini/antigravity-cli/presence/986754e3-1111-2222-3333-444455556666.lock\n"
+        XCTAssertEqual(AntigravitySessionLocator.conversationIDFromOpenFiles(out), "986754e3-1111-2222-3333-444455556666")
+    }
+
+    /// RC-1: an agent still parented by its (orphaned) login shell is reaped along with that shell.
+    func testOrphanReaperKillsAgentParentedByOrphanedShell() {
+        final class Rec: @unchecked Sendable { let l = NSLock(); var s: [(Int32, Int32)] = []
+            func add(_ p: Int32, _ g: Int32) { l.lock(); s.append((p, g)); l.unlock() }
+            func all() -> [(Int32, Int32)] { l.lock(); defer { l.unlock() }; return s } }
+        let rec = Rec()
+        let recordedAt = Date(timeIntervalSince1970: 1_000)
+        let seam = SurfaceRegistry.OrphanProcessSeam(
+            isAlive: { pid in !rec.all().contains { $0.0 == pid && $0.1 == SIGTERM } },
+            inspect: { pid in
+                pid == 57591
+                    ? SurfaceRegistry.OrphanProcessInfo(ppid: 56486, startTime: recordedAt.addingTimeInterval(-5), execName: "agy")
+                    : SurfaceRegistry.OrphanProcessInfo(ppid: 1, startTime: recordedAt.addingTimeInterval(-50), execName: "zsh")
+            },
+            claudeSessionID: { _ in nil },
+            sendSignal: { pid, sig in rec.add(pid, sig); return 0 },
+            sleepMicroseconds: { _ in }
+        )
+        SurfaceRegistry.terminateIfOrphanedAgent(pid: 57591, kind: .antigravity, pidRecordedAt: recordedAt, seam: seam)
+        XCTAssertTrue(rec.all().contains { $0.0 == 57591 && $0.1 == SIGTERM })
+        XCTAssertTrue(rec.all().contains { $0.0 == 56486 && $0.1 == SIGHUP })
+
+        // A non-orphan parent (live shell owned by someone else) is never touched.
+        let live = Rec()
+        let liveSeam = SurfaceRegistry.OrphanProcessSeam(
+            isAlive: { _ in true },
+            inspect: { pid in
+                pid == 60001
+                    ? SurfaceRegistry.OrphanProcessInfo(ppid: 500, startTime: recordedAt.addingTimeInterval(-5), execName: "agy")
+                    : SurfaceRegistry.OrphanProcessInfo(ppid: 400, startTime: recordedAt.addingTimeInterval(-50), execName: "zsh")
+            },
+            claudeSessionID: { _ in nil },
+            sendSignal: { pid, sig in live.add(pid, sig); return 0 },
+            sleepMicroseconds: { _ in }
+        )
+        SurfaceRegistry.terminateIfOrphanedAgent(pid: 60001, kind: .antigravity, pidRecordedAt: recordedAt, seam: liveSeam)
+        XCTAssertTrue(live.all().isEmpty)
     }
 }
 

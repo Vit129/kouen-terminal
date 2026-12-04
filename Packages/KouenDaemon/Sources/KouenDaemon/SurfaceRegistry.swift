@@ -23,12 +23,21 @@ public final class SurfaceRegistry: @unchecked Sendable {
     public typealias SessionIDResolver = @Sendable (AgentKind, Int32, String) -> String?
     public typealias OrphanReaper = @Sendable (AgentKind, Int32?, String?) -> Void
     public typealias ResumeWriter = @Sendable (String, String) -> Void
+    public typealias SessionValidator = @Sendable (AgentKind, String, String, AgentSessionMode) -> AgentSessionExistence
+    public typealias AgentScan = @Sendable () -> [String: AgentDetector.AgentDetection]
 
     private let sessionIDResolver: SessionIDResolver
     private let customOrphanReaper: OrphanReaper?
     private let asyncOrphanReaper: (@Sendable (AgentKind, Int32?, String?, Date?) -> Void)?
     private let customResumeWriter: ResumeWriter?
     private let shellReadinessTimeout: TimeInterval
+    private let sessionValidator: SessionValidator
+    private let agentScan: AgentScan
+    /// Post-resume verification polls (seconds after the resume command is typed).
+    private let resumeVerificationDelays: [TimeInterval]
+    /// Set by `prepareForShutdown()`: PTY teardown during an orderly shutdown must not rewrite
+    /// recovery metadata (a dying child is not the user exiting the agent). Guarded by `lock`.
+    private var isShuttingDown = false
     private let log: @Sendable (String) -> Void
     /// One-shot first-run / post-update banner, consumed by the first freshly created
     /// surface (see `injectVersionBannerIfPending`). nil when disabled (tests, embedded
@@ -70,6 +79,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
         var scannedGeneration: UInt64 = 0
         var sawOutput = false
         var sawPromptMark = false
+        /// Exit status from the most recent `OSC 133;D;<code>` (command finished).
+        var lastCommandExitCode: Int32?
         var promptMarkMatchCount = 0
         var sawBell = false
         var lastOutput = Date()
@@ -105,6 +116,23 @@ public final class SurfaceRegistry: @unchecked Sendable {
             }
         }
         return false
+    }
+
+    /// Extract the exit status of the last `ESC ] 133 ; D ; <code>` in `data` (nil if none).
+    static func scanForCommandExit(_ data: Data) -> Int32? {
+        let needle = Data([0x1B, 0x5D, 0x31, 0x33, 0x33, 0x3B, 0x44, 0x3B]) // ESC ] 133;D;
+        var result: Int32?
+        var from = data.startIndex
+        while let r = data.range(of: needle, in: from..<data.endIndex) {
+            var digits = ""
+            var i = r.upperBound
+            while i < data.endIndex, data[i] >= 0x30, data[i] <= 0x39, digits.count < 4 {
+                digits.append(Character(UnicodeScalar(data[i]))); i += 1
+            }
+            if let v = Int32(digits) { result = v }
+            from = r.upperBound
+        }
+        return result
     }
 
     /// State for the lightweight bell scan in `noteSurfaceOutput`. A BEL (0x07) is a real terminal
@@ -189,32 +217,44 @@ public final class SurfaceRegistry: @unchecked Sendable {
 
     public convenience init(
         enableVersionBanner: Bool = false,
+        sessionValidator: SessionValidator? = nil,
         sessionIDResolver: @escaping SessionIDResolver = SurfaceRegistry.defaultSessionIDResolver,
         orphanReaper: OrphanReaper? = nil,
         resumeWriter: ResumeWriter? = nil,
-        shellReadinessTimeout: TimeInterval = 3.0,
+        shellReadinessTimeout: TimeInterval = 8.0,
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.init(
             enableVersionBanner: enableVersionBanner,
+            sessionValidator: sessionValidator,
             sessionIDResolver: sessionIDResolver,
             orphanReaper: orphanReaper,
             asyncOrphanReaper: nil,
             resumeWriter: resumeWriter,
             shellReadinessTimeout: shellReadinessTimeout,
+            agentScan: nil,
+            resumeVerificationDelays: [2, 5, 12],
             log: log
         )
     }
 
     init(
         enableVersionBanner: Bool = false,
+        sessionValidator: SessionValidator? = nil,
         sessionIDResolver: @escaping SessionIDResolver = SurfaceRegistry.defaultSessionIDResolver,
         orphanReaper: OrphanReaper? = nil,
         asyncOrphanReaper: (@Sendable (AgentKind, Int32?, String?, Date?) -> Void)? = nil,
         resumeWriter: ResumeWriter? = nil,
-        shellReadinessTimeout: TimeInterval = 3.0,
+        shellReadinessTimeout: TimeInterval = 8.0,
+        agentScan: AgentScan? = nil,
+        resumeVerificationDelays: [TimeInterval] = [2, 5, 12],
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
+        self.sessionValidator = sessionValidator ?? { kind, sid, cwd, mode in
+            AgentSessionValidator.existence(kind: kind, sessionID: sid, cwd: cwd, mode: mode)
+        }
+        self.agentScan = agentScan ?? { AgentDetector.scan(table: AgentTable.loadFromDisk()) }
+        self.resumeVerificationDelays = resumeVerificationDelays
         self.sessionIDResolver = sessionIDResolver
         self.customOrphanReaper = orphanReaper
         self.asyncOrphanReaper = asyncOrphanReaper
@@ -309,6 +349,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
                matchedCount: &monitors[surfaceKey, default: SurfaceMonitor()].promptMarkMatchCount
            ) {
             monitors[surfaceKey, default: SurfaceMonitor()].sawPromptMark = true
+        }
+        if let code = Self.scanForCommandExit(data) {
+            monitors[surfaceKey, default: SurfaceMonitor()].lastCommandExitCode = code
         }
         // Parser-aware bell: a raw `data.contains(0x07)` mistakes the OSC-terminator BEL that shell
         // integration emits on every prompt (OSC 133) for a real terminal bell. The scan threads
@@ -1707,6 +1750,10 @@ public final class SurfaceRegistry: @unchecked Sendable {
             return .ok
         case let .retrySurfaceRecovery(surfaceID):
             return retrySurfaceRecoveryLocked(surfaceID: surfaceID)
+        case let .startFreshSurfaceRecovery(surfaceID):
+            return startFreshSurfaceRecoveryLocked(surfaceID: surfaceID)
+        case let .dismissSurfaceRecovery(surfaceID):
+            return dismissSurfaceRecoveryLocked(surfaceID: surfaceID)
         case let .clearHistory(surfaceID):
             if let session = sessions[surfaceID] {
                 session.clearHistory()
@@ -1787,6 +1834,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
             // Synchronous write, bypassing the normal debounce — see the request's own doc
             // comment. Runs under the registry lock like every other case here, so it can't
             // race a concurrent layout mutation into `editor.snapshot`.
+            applyAgentChangesLocked(agentScan())
+            retryUnresolvedSessionIDsLocked()
             try? store.saveImmediately(editor.snapshot)
             return .ok
         case let .displayMessage(format):
@@ -1848,6 +1897,67 @@ public final class SurfaceRegistry: @unchecked Sendable {
     public func applyAgentChanges(_ changes: [String: AgentDetector.AgentDetection]) {
         lock.lock()
         defer { lock.unlock() }
+        applyAgentChangesLocked(changes)
+    }
+
+    private func currentCwdLocked(forSurfaceKey surfaceKey: String) -> String {
+        sessions[surfaceKey]?.currentWorkingDirectory()
+            ?? editor.tab(forSurfaceKey: surfaceKey).flatMap { m in
+                editor.snapshot.workspaces.first(where: { $0.id == m.workspaceID })?
+                    .sessions.flatMap { $0.tabs }
+                    .first(where: { $0.id == m.tabID })?.cwd
+            }
+            ?? ""
+    }
+
+    /// Update (or create) the persisted recovery record for a live agent. Returns true if changed.
+    private func updateRecoveryForLiveAgentLocked(surfaceKey: String, snapshot: AgentSnapshot) {
+        let cwd = currentCwdLocked(forSurfaceKey: surfaceKey)
+        var info = editor.surfaceRecovery(forSurfaceKey: surfaceKey) ?? PaneRecoveryInfo(
+            agentKind: snapshot.kind,
+            cwd: cwd,
+            preCrashActivity: snapshot.activity
+        )
+        let previousState = info.state
+        let previousKind = info.agentKind
+        let previousPID = info.agentPIDAtSave
+        info.agentKind = snapshot.kind
+        if previousKind != snapshot.kind {
+            info.agentSessionID = nil
+        }
+        if !cwd.isEmpty { info.cwd = cwd }
+        if let resolvedID = sessionIDResolver(snapshot.kind, snapshot.pid, cwd) {
+            let trimmedID = resolvedID.trimmingCharacters(in: .whitespacesAndNewlines)
+            let existing = info.agentSessionID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            // RC-4: an idle pane already bound to the same live process keeps its session ID —
+            // a heuristic resolver hit (e.g. a sibling conversation in the same cwd) must not overwrite it.
+            let sameLiveProcess = previousKind == snapshot.kind && (previousPID == nil || snapshot.pid <= 0 || previousPID == snapshot.pid)
+            let keepExisting = sameLiveProcess && !existing.isEmpty && existing != trimmedID && snapshot.activity == .idle
+            if !trimmedID.isEmpty, !keepExisting {
+                info.agentSessionID = trimmedID
+                // The agent is live with its session again, so the last resume worked:
+                // only consecutive failed resumes may count toward maxAutoAttempts.
+                info.attemptCount = 0
+                clearDuplicateSessionIDLocked(trimmedID, keepingSurfaceKey: surfaceKey)
+            }
+        }
+        info.preCrashActivity = snapshot.activity
+        info.lastUpdatedAt = Date()
+        info.wasAgentActive = true
+        info.failureReason = nil
+        if snapshot.pid > 0 { info.agentPIDAtSave = snapshot.pid }
+        if let shellPID = sessions[surfaceKey]?.currentChildPID, shellPID > 0 { info.shellPIDAtSave = Int32(shellPID) }
+        // A live agent clears any recovery banner; a verified resume is `.recovered`.
+        if previousState == .resuming {
+            info.state = .recovered
+            info.attemptCount = 0
+        } else {
+            info.state = .exited
+        }
+        editor.setSurfaceRecovery(info, forSurfaceKey: surfaceKey)
+    }
+
+    func applyAgentChangesLocked(_ changes: [String: AgentDetector.AgentDetection]) {
         // Fire agent-state-changed only on an actual activity transition, so a steady
         // "working" stream of scans doesn't spam the hook.
         var transitioned: [String] = []
@@ -1857,35 +1967,16 @@ public final class SurfaceRegistry: @unchecked Sendable {
             editor.setAgent(snapshot, forSurfaceKey: surfaceKey)
             editor.setSubagents(detection.subagents, forSurfaceKey: surfaceKey)
             if let snapshot {
-                let cwd = sessions[surfaceKey]?.currentWorkingDirectory()
-                    ?? editor.tab(forSurfaceKey: surfaceKey).flatMap { m in
-                        editor.snapshot.workspaces.first(where: { $0.id == m.workspaceID })?
-                            .sessions.flatMap { $0.tabs }
-                            .first(where: { $0.id == m.tabID })?.cwd
-                    }
-                    ?? ""
-                var info = editor.surfaceRecovery(forSurfaceKey: surfaceKey) ?? PaneRecoveryInfo(
-                    agentKind: snapshot.kind,
-                    cwd: cwd,
-                    preCrashActivity: snapshot.activity
-                )
-                info.agentKind = snapshot.kind
-                if !cwd.isEmpty { info.cwd = cwd }
-                if let resolvedID = sessionIDResolver(snapshot.kind, snapshot.pid, cwd) {
-                    let trimmedID = resolvedID.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !trimmedID.isEmpty {
-                        info.agentSessionID = trimmedID
-                        // The agent is live with its session again, so the last resume worked:
-                        // only consecutive failed resumes may count toward maxAutoAttempts.
-                        info.attemptCount = 0
-                        clearDuplicateSessionIDLocked(trimmedID, keepingSurfaceKey: surfaceKey)
-                    }
-                }
-                info.preCrashActivity = snapshot.activity
+                updateRecoveryForLiveAgentLocked(surfaceKey: surfaceKey, snapshot: snapshot)
+            } else if !isShuttingDown, sessions[surfaceKey] != nil,
+                      var info = editor.surfaceRecovery(forSurfaceKey: surfaceKey),
+                      info.state != .resuming, info.wasAgentActive,
+                      info.state == .exited || info.state == .recovered {
+                // RC-6: the agent went away while its shell is still alive — the user exited
+                // it. Never auto-resume it on the next restart.
+                info.wasAgentActive = false
+                info.state = .exited
                 info.lastUpdatedAt = Date()
-                if snapshot.activity == .working || snapshot.activity == .awaiting {
-                    info.state = .exited
-                }
                 editor.setSurfaceRecovery(info, forSurfaceKey: surfaceKey)
             }
             if before != snapshot?.activity.rawValue { transitioned.append(surfaceKey) }
@@ -1903,6 +1994,56 @@ public final class SurfaceRegistry: @unchecked Sendable {
         }
         commit(immediate: false)
         for surfaceKey in transitioned { fireHookLocked(.agentStateChanged, surfaceKey: surfaceKey) }
+    }
+
+    /// RC-2: re-resolve the session ID for live agents whose record still lacks one, even when the
+    /// detector reports no change (the CLI may write its session file after first detection).
+    public func retryUnresolvedSessionIDs() {
+        lock.lock()
+        defer { lock.unlock() }
+        retryUnresolvedSessionIDsLocked()
+    }
+
+    func retryUnresolvedSessionIDsLocked() {
+        var changed = false
+        for tab in editor.snapshot.workspaces.flatMap({ $0.sessions.flatMap(\.tabs) }) {
+            for surfaceID in tab.rootPane.allSurfaceIDs() {
+                let key = surfaceID.uuidString
+                guard sessions[key] != nil, let snapshot = AgentDetector.snapshot(forSurfaceKey: key) else { continue }
+                let sid = editor.surfaceRecovery(forSurfaceKey: key)?.agentSessionID?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard sid.isEmpty else { continue }
+                updateRecoveryForLiveAgentLocked(surfaceKey: key, snapshot: snapshot)
+                changed = true
+            }
+        }
+        if changed { commit(immediate: false) }
+    }
+
+    /// Orderly shutdown, step 1: final agent scan + SID resolution, then a synchronous save, then
+    /// freeze recovery metadata so PTY teardown cannot rewrite it.
+    public func prepareForShutdown() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !isShuttingDown else { return }
+        applyAgentChangesLocked(agentScan())
+        retryUnresolvedSessionIDsLocked()
+        try? store.saveImmediately(editor.snapshot)
+        isShuttingDown = true
+    }
+
+    /// Orderly shutdown, step 2 (RC-1): SIGHUP each shell's process group and close the PTYs so
+    /// shells/agents/MCP children do not leak as orphans across daemon restarts.
+    public func terminateAllSurfacesForShutdown() {
+        lock.lock()
+        isShuttingDown = true
+        let all = Array(sessions.values)
+        lock.unlock()
+        for pty in all {
+            let pid = pty.currentChildPID
+            if pid > 1 { _ = kill(-pid, SIGHUP) }
+            pty.close()
+        }
     }
 
     /// True if any tab currently has a detected primary agent — drives `AgentScanner`'s
@@ -2661,24 +2802,38 @@ public final class SurfaceRegistry: @unchecked Sendable {
     private func ensureAllSnapshotSurfaces() {
         let now = Date()
         let settings = KouenSettings.load()
+        let allTabs = editor.snapshot.workspaces.flatMap({ workspace in workspace.sessions.flatMap { $0.tabs } })
+        // Owner of each claimed session ID (surface key). Live panes own their session outright;
+        // among restorable panes the first *eligible* one (layout order) owns it. Stale/exhausted
+        // panes (.retryable/.expired/inactive) never claim, so they cannot wipe a live or eligible
+        // pane's session ID.
         var liveSessionIDs = Set<String>()
-        for tab in editor.snapshot.workspaces.flatMap({ workspace in workspace.sessions.flatMap { $0.tabs } }) {
+        var owners: [String: String] = [:]
+        for tab in allTabs {
             for (sid, rec) in tab.rootPane.allSurfaceRecoveries() {
-                if sessions[sid.uuidString] != nil,
-                   AgentDetector.snapshot(forSurfaceKey: sid.uuidString) != nil,
-                   let agentSID = rec.agentSessionID?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   !agentSID.isEmpty {
+                let key = sid.uuidString
+                guard let agentSID = rec.agentSessionID?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !agentSID.isEmpty else { continue }
+                if sessions[key] != nil, AgentDetector.snapshot(forSurfaceKey: key) != nil {
                     liveSessionIDs.insert(agentSID)
+                    owners[agentSID] = key
                 }
             }
         }
-        // Track every claimed session ID in snapshot layout order (oldest/first surface first)
-        // so duplicate bindings on newer panes cannot steal a resume (even when the original
-        // is retryable) and are cleared so they do not accumulate across daemon restarts.
-        var claimedSessionIDs = liveSessionIDs
+        for tab in allTabs {
+            for (sid, rec) in tab.rootPane.allSurfaceRecoveries() {
+                let key = sid.uuidString
+                guard sessions[key] == nil,
+                      let agentSID = rec.agentSessionID?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !agentSID.isEmpty, owners[agentSID] == nil,
+                      rec.wasAgentActive, rec.state != .expired,
+                      AgentRecoveryPolicy.canAutoResume(rec, now: now) else { continue }
+                owners[agentSID] = key
+            }
+        }
 
         var didUpdateRecovery = false
-        for tab in editor.snapshot.workspaces.flatMap({ workspace in workspace.sessions.flatMap { $0.tabs } }) {
+        for tab in allTabs {
             for surfaceID in tab.rootPane.allSurfaceIDs() {
                 let key = surfaceID.uuidString
                 let wasMissing = sessions[key] == nil
@@ -2690,32 +2845,44 @@ public final class SurfaceRegistry: @unchecked Sendable {
                     cols: 80,
                     scrollbackBytes: nil
                 )
-                guard wasMissing, var rec = tab.rootPane.surfaceRecovery(surfaceID) else { continue }
+                guard wasMissing else { continue }
+                // RC-5: the pre-restart agent/subagent chips describe a process that no longer
+                // exists; clear them so non-resumed panes never masquerade as "working".
+                let priorAgent = tab.paneAgents?[key]
+                if AgentDetector.snapshot(forSurfaceKey: key) == nil {
+                    editor.setAgent(nil, forSurfaceKey: key)
+                    editor.setSubagents([], forSurfaceKey: key)
+                    didUpdateRecovery = true
+                }
+                guard var rec = tab.rootPane.surfaceRecovery(surfaceID) else { continue }
                 let trimmedSID = rec.agentSessionID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if !trimmedSID.isEmpty {
-                    if claimedSessionIDs.contains(trimmedSID) {
-                        rec.agentSessionID = nil
-                    } else {
-                        claimedSessionIDs.insert(trimmedSID)
-                    }
+                if !trimmedSID.isEmpty, let owner = owners[trimmedSID], owner != key {
+                    rec.agentSessionID = nil
                 }
                 let isLive = AgentDetector.snapshot(forSurfaceKey: key) != nil
                 let mode = settings.sessionMode(for: rec.agentKind)
+                let sidNow = rec.agentSessionID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                var existence = AgentSessionExistence.unknown
+                if !isLive, rec.wasAgentActive, !sidNow.isEmpty, AgentRecoveryPolicy.supportsResume(kind: rec.agentKind) {
+                    existence = sessionValidator(rec.agentKind, sidNow, rec.cwd, mode)
+                }
                 let decision = AgentRecoveryPolicy.classifyOnRestore(
                     info: rec,
                     isAlreadyLive: isLive,
                     liveSessionIDs: liveSessionIDs,
                     mode: mode,
+                    sessionExistence: existence,
                     now: now
                 )
                 rec.state = decision.state
+                rec.failureReason = decision.failureReason
                 rec.lastUpdatedAt = now
                 var scheduledCommand: String?
                 if let cmd = decision.resumeCommand, let pty = sessions[key] {
                     scheduledCommand = cmd
-                    let priorAgent = tab.paneAgents?[key]
-                    let priorPID = priorAgent?.pid
-                    let pidRecordedAt = priorAgent?.lastActivityAt
+                    let priorPID = priorAgent?.pid ?? rec.agentPIDAtSave
+                    let pidRecordedAt = priorAgent?.lastActivityAt ?? rec.lastUpdatedAt
+                    let priorShellPID = rec.shellPIDAtSave
                     if let customOrphanReaper {
                         customOrphanReaper(rec.agentKind, priorPID, rec.agentSessionID)
                     }
@@ -2737,9 +2904,14 @@ public final class SurfaceRegistry: @unchecked Sendable {
                                 sessionID: agentSessionID,
                                 pidRecordedAt: pidRecordedAt
                             )
+                            if let priorShellPID {
+                                Self.reapOrphanedShell(pid: priorShellPID, pidRecordedAt: pidRecordedAt)
+                            }
                         }
                     } : nil
                     scheduleResumeWrite(surfaceKey: key, pty: pty, command: cmd, beforeWait: reaperWork)
+                } else if decision.state == .expired, let pty = sessions[key] {
+                    pty.injectSyntheticOutput(Self.expiredNotice(kind: rec.agentKind, sessionID: rec.agentSessionID))
                 }
                 log(Self.formatRestoreLogLine(
                     surfaceID: key,
@@ -2755,6 +2927,20 @@ public final class SurfaceRegistry: @unchecked Sendable {
         if didUpdateRecovery {
             commit(immediate: false)
         }
+    }
+
+    /// Test seam: overwrite a surface's persisted recovery record.
+    func testSetRecovery(_ rec: PaneRecoveryInfo, forSurfaceKey key: String) {
+        lock.lock(); defer { lock.unlock() }
+        editor.setSurfaceRecovery(rec, forSurfaceKey: key)
+    }
+
+    /// One-line synthetic terminal notice for an expired/missing session (no unsolicited respawn).
+    static func expiredNotice(kind: AgentKind, sessionID: String?) -> Data {
+        let sid = sessionID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let short = sid.isEmpty ? "" : " \(sid.prefix(8))…"
+        let text = "\r\n\u{1B}[33m[Kouen] Previous \(kind.displayName) session\(short) expired or was not found — use Start Fresh or Dismiss.\u{1B}[0m\r\n"
+        return Data(text.utf8)
     }
 
     private func clearDuplicateSessionIDLocked(_ sessionID: String, keepingSurfaceKey ownerKey: String) {
@@ -2811,6 +2997,10 @@ public final class SurfaceRegistry: @unchecked Sendable {
             return ClaudeSessionLocator.sessionID(pid: pid)
         case .antigravity:
             return AntigravitySessionLocator.sessionID(pid: pid, surfaceCwd: cwd.isEmpty ? nil : cwd)
+        case .codex:
+            return CodexSessionLocator.sessionID(pid: pid, surfaceCwd: cwd.isEmpty ? nil : cwd)
+        case .copilot:
+            return CopilotSessionLocator.sessionID(pid: pid, surfaceCwd: cwd.isEmpty ? nil : cwd)
         default:
             return nil
         }
@@ -2909,7 +3099,16 @@ public final class SurfaceRegistry: @unchecked Sendable {
         seam: OrphanProcessSeam = .live
     ) {
         guard pid > 1, seam.isAlive(pid) else { return }
-        guard let proc = seam.inspect(pid), proc.ppid == 1 else { return }
+        guard let proc = seam.inspect(pid) else { return }
+        // RC-1: after a daemon crash the agent either reparented to launchd (ppid == 1) or is still
+        // parented by its prior login shell, which itself was orphaned to launchd.
+        var orphanedParentShell: Int32?
+        if proc.ppid != 1 {
+            let parentPID = Int32(truncatingIfNeeded: proc.ppid)
+            guard parentPID > 1, let parent = seam.inspect(parentPID), parent.ppid == 1,
+                  Self.shellExecNames.contains(parent.execName) else { return }
+            orphanedParentShell = parentPID
+        }
 
         let matchesKind: Bool
         switch kind {
@@ -2938,11 +3137,30 @@ public final class SurfaceRegistry: @unchecked Sendable {
         guard claudeSessionMatches || startTimeMatches else { return }
 
         _ = seam.sendSignal(pid, SIGTERM)
+        var gone = false
         for _ in 0..<6 {
             seam.sleepMicroseconds(50_000)
-            if !seam.isAlive(pid) { return }
+            if !seam.isAlive(pid) { gone = true; break }
         }
-        _ = seam.sendSignal(pid, SIGKILL)
+        if !gone { _ = seam.sendSignal(pid, SIGKILL) }
+        if let shell = orphanedParentShell {
+            _ = seam.sendSignal(shell, SIGHUP)
+        }
+    }
+
+    static let shellExecNames: Set<String> = ["zsh", "bash", "fish", "sh", "-zsh", "-bash"]
+
+    /// Reap a leaked login shell from a previous daemon: only an orphan (ppid == 1), a known shell,
+    /// started no later than the moment its PID was recorded.
+    static func reapOrphanedShell(
+        pid: Int32,
+        pidRecordedAt: Date?,
+        seam: OrphanProcessSeam = .live
+    ) {
+        guard pid > 1, seam.isAlive(pid), let proc = seam.inspect(pid), proc.ppid == 1,
+              shellExecNames.contains(proc.execName),
+              let recordedAt = pidRecordedAt, proc.startTime <= recordedAt else { return }
+        _ = seam.sendSignal(pid, SIGHUP)
     }
 
     private func isShellReadyForResume(surfaceKey: String) -> Bool {
@@ -2974,11 +3192,103 @@ public final class SurfaceRegistry: @unchecked Sendable {
             let stillActive = self.sessions[surfaceKey] === pty
             self.lock.unlock()
             guard stillActive else { return }
+            let startSequence = pty.replayWithEndSequence(fromSequence: nil).endSequence
             if let writer {
                 writer(surfaceKey, command)
             } else {
                 pty.write(command + "\r")
             }
+            self.scheduleResumeVerification(surfaceKey: surfaceKey, pty: pty, startSequence: startSequence)
+        }
+    }
+
+    // MARK: Post-resume verification
+
+    private static func stripTerminalEscapes(_ text: String) -> String {
+        text.replacingOccurrences(of: "\u{1B}\\][^\u{07}\u{1B}]*(\u{07}|\u{1B}\\\\)", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\u{1B}\\[[0-9;?]*[ -/]*[@-~]", with: "", options: .regularExpression)
+    }
+
+    /// Poll after a resume command was typed: confirm a live agent, or classify the failure.
+    private func scheduleResumeVerification(surfaceKey: String, pty: RealPty, startSequence: UInt64) {
+        let delays = resumeVerificationDelays
+        guard !delays.isEmpty else { return }
+        DispatchQueue.global(qos: .utility).async { [weak self, weak pty] in
+            var elapsed: TimeInterval = 0
+            for (i, delay) in delays.enumerated() {
+                Thread.sleep(forTimeInterval: max(0, delay - elapsed))
+                elapsed = delay
+                guard let self, let pty else { return }
+                let changes = self.agentScan()
+                if !changes.isEmpty { self.applyAgentChanges(changes) }
+                let tail = Self.stripTerminalEscapes(pty.replay(fromSequence: startSequence))
+                self.monitorLock.lock()
+                let exitCode = self.monitors[surfaceKey]?.lastCommandExitCode
+                self.monitorLock.unlock()
+                let outcome = self.evaluateResumeVerification(
+                    surfaceKey: surfaceKey,
+                    pty: pty,
+                    outputTail: tail,
+                    exitCode: exitCode,
+                    shellInForeground: pty.isShellInForeground(),
+                    isFinalCheck: i == delays.count - 1
+                )
+                if outcome != .pending { return }
+            }
+        }
+    }
+
+    enum ResumeVerificationOutcome: Equatable { case pending, verified, expired, retryable }
+
+    /// Single verification step (internal so tests can drive it without a real CLI/timers).
+    @discardableResult
+    func evaluateResumeVerification(
+        surfaceKey: String,
+        pty: RealPty?,
+        outputTail: String,
+        exitCode: Int32?,
+        shellInForeground: Bool,
+        isFinalCheck: Bool
+    ) -> ResumeVerificationOutcome {
+        lock.lock()
+        defer { lock.unlock() }
+        guard var rec = editor.surfaceRecovery(forSurfaceKey: surfaceKey), rec.state == .resuming else {
+            return .verified // already settled (e.g. applyAgentChanges promoted it)
+        }
+        let now = Date()
+        if AgentDetector.snapshot(forSurfaceKey: surfaceKey) != nil {
+            rec.state = .recovered
+            rec.attemptCount = 0
+            rec.failureReason = nil
+            rec.lastUpdatedAt = now
+            editor.setSurfaceRecovery(rec, forSurfaceKey: surfaceKey)
+            commit(immediate: false)
+            log("restore-verified surface=\(surfaceKey) state=recovered")
+            return .verified
+        }
+        let failedExit = (exitCode ?? 0) != 0
+        guard shellInForeground || failedExit || isFinalCheck else { return .pending }
+        guard shellInForeground || failedExit else {
+            return .pending
+        }
+        switch AgentRecoveryPolicy.classifyRuntimeResumeFailure(outputTail: outputTail, exitCode: exitCode, kind: rec.agentKind) {
+        case let .sessionExpired(reason):
+            rec.state = .expired
+            rec.failureReason = reason
+            rec.lastUpdatedAt = now
+            editor.setSurfaceRecovery(rec, forSurfaceKey: surfaceKey)
+            commit(immediate: false)
+            pty?.injectSyntheticOutput(Self.expiredNotice(kind: rec.agentKind, sessionID: rec.agentSessionID))
+            log("restore-failed surface=\(surfaceKey) state=expired reason=\"\(reason)\"")
+            return .expired
+        case let .transientFailure(reason):
+            rec.state = .retryable
+            rec.failureReason = reason
+            rec.lastUpdatedAt = now
+            editor.setSurfaceRecovery(rec, forSurfaceKey: surfaceKey)
+            commit(immediate: false)
+            log("restore-failed surface=\(surfaceKey) state=retryable reason=\"\(reason)\"")
+            return .retryable
         }
     }
 
@@ -3002,6 +3312,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
         guard var rec = editor.surfaceRecovery(forSurfaceKey: surfaceID) else {
             return .error("No recovery info for surface")
         }
+        if rec.state == .expired {
+            return .error("Session expired; use Start Fresh or Dismiss")
+        }
         let settings = KouenSettings.load()
         let mode = settings.sessionMode(for: rec.agentKind)
         guard let cmd = AgentRecoveryPolicy.manualRetryCommand(info: rec, mode: mode) else {
@@ -3022,13 +3335,56 @@ public final class SurfaceRegistry: @unchecked Sendable {
         }
         guard let session = sessions[surfaceID] else { return .error("Could not open surface") }
         let now = Date()
-        rec.state = .recovered
+        rec.state = .resuming
+        rec.wasAgentActive = true
+        rec.failureReason = nil
         rec.attemptCount += 1
         rec.lastRespawnAttemptAt = now
         rec.lastUpdatedAt = now
         editor.setSurfaceRecovery(rec, forSurfaceKey: surfaceID)
         commit(immediate: false)
+        let startSequence = session.replayWithEndSequence(fromSequence: nil).endSequence
         session.write(cmd + "\r")
+        scheduleResumeVerification(surfaceKey: surfaceID, pty: session, startSequence: startSequence)
+        return .ok
+    }
+
+    /// Start Fresh: drop the stale session ID and launch a brand-new agent in the pane.
+    private func startFreshSurfaceRecoveryLocked(surfaceID: String) -> IPCResponse {
+        guard var rec = editor.surfaceRecovery(forSurfaceKey: surfaceID) else {
+            return .error("No recovery info for surface")
+        }
+        let mode = KouenSettings.load().sessionMode(for: rec.agentKind)
+        guard let cmd = AgentRecoveryPolicy.freshLaunchCommand(info: rec, mode: mode) else {
+            return .error("Cannot start a fresh \(rec.agentKind.displayName) session")
+        }
+        if sessions[surfaceID] == nil {
+            _ = createOrEnsureSurface(surfaceID: surfaceID, cwd: rec.cwd, shell: nil, rows: 24, cols: 80, scrollbackBytes: nil)
+        }
+        guard let session = sessions[surfaceID] else { return .error("Could not open surface") }
+        rec.agentSessionID = nil
+        rec.failureReason = nil
+        rec.attemptCount = 0
+        rec.state = .exited
+        rec.wasAgentActive = true
+        rec.lastUpdatedAt = Date()
+        editor.setSurfaceRecovery(rec, forSurfaceKey: surfaceID)
+        commit(immediate: false)
+        session.write(cmd + "\r")
+        return .ok
+    }
+
+    /// Dismiss: clear the recovery banner/badge without typing anything into the shell.
+    private func dismissSurfaceRecoveryLocked(surfaceID: String) -> IPCResponse {
+        guard var rec = editor.surfaceRecovery(forSurfaceKey: surfaceID) else {
+            return .error("No recovery info for surface")
+        }
+        rec.state = .exited
+        rec.wasAgentActive = false
+        rec.failureReason = nil
+        rec.lastUpdatedAt = Date()
+        editor.setSurfaceRecovery(rec, forSurfaceKey: surfaceID)
+        commit(immediate: false)
         return .ok
     }
 
@@ -3284,6 +3640,13 @@ public final class SurfaceRegistry: @unchecked Sendable {
         pruneSurfaceStateLocked(surfaceID: surfaceID)
         pruneStaleDirtyTreeCacheLocked()
         monitorLock.unlock()
+        // Orderly shutdown: layout/recovery metadata is already saved and frozen.
+        if isShuttingDown {
+            stopPipe(surfaceID: surfaceID)
+            AgentDetector.unregisterRootPID(forSurfaceKey: surfaceID)
+            lock.unlock()
+            return
+        }
         // Natural shell exit must also tear down an active pipe-pane tap, else its `/bin/sh`
         // consumer + write-FD leak (every other close path already calls stopPipe).
         stopPipe(surfaceID: surfaceID)

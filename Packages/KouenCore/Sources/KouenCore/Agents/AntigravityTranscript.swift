@@ -114,11 +114,30 @@ public enum AntigravitySessionLocator {
             if let liveID = conversationIDForLivePID(pid), !liveID.isEmpty {
                 return liveID
             }
+            // RC-4: a live PID with no provable conversation must not adopt a sibling pane's
+            // newer conversation in the same cwd; only accept one created after this process started.
+            return newerConversationSinceStart(pid: pid, surfaceCwd: surfaceCwd, home: home)
         }
         for (brainDir, dbURL) in candidateBases(home: home) {
             guard FileManager.default.fileExists(atPath: brainDir.path) else { continue }
             if let convID = resolveActiveConversationID(surfaceCwd: surfaceCwd, dbURL: dbURL, brainDir: brainDir),
                !convID.isEmpty {
+                return convID
+            }
+        }
+        return nil
+    }
+
+    /// cwd-matched conversation whose brain directory was created at/after `pid` started.
+    static func newerConversationSinceStart(pid: Int32, surfaceCwd: String?, home: URL) -> String? {
+        guard let start = AgentProcessProbe.startTime(pid: pid) else { return nil }
+        for (brainDir, dbURL) in candidateBases(home: home) {
+            guard FileManager.default.fileExists(atPath: brainDir.path),
+                  let convID = resolveActiveConversationID(surfaceCwd: surfaceCwd, dbURL: dbURL, brainDir: brainDir),
+                  !convID.isEmpty else { continue }
+            let dir = brainDir.appendingPathComponent(convID)
+            if let created = (try? dir.resourceValues(forKeys: [.creationDateKey]))?.creationDate,
+               created >= start.addingTimeInterval(-5) {
                 return convID
             }
         }
@@ -135,7 +154,7 @@ public enum AntigravitySessionLocator {
     }
 
     static func conversationIDFromOpenFiles(_ lsofOutput: String) -> String? {
-        let pattern = #"/\.gemini/antigravity(?:-cli)?/(?:conversations|brain)/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:[./\s]|$)"#
+        let pattern = #"/\.gemini/antigravity(?:-cli)?/(?:conversations|brain|presence)/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:[./\s]|$)"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
         for line in lsofOutput.split(separator: "\n") where line.hasPrefix("n") {
             let path = String(line.dropFirst())
