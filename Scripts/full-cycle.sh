@@ -234,7 +234,11 @@ if [[ -z "$COMMIT_MSG" ]]; then
   COMMIT_MSG="chore(release): bump version (v${ver:-unknown})"
 fi
 if [[ -n "$ver" ]]; then
-  check_commit_subject_version "$COMMIT_MSG" "$ver"
+  # The bump already ran: a mismatch must undo it, not leave version files half-released.
+  if ! check_commit_subject_version "$COMMIT_MSG" "$ver"; then
+    rollback_version_bump
+    exit 1
+  fi
 fi
 cpm_args+=("-m" "$COMMIT_MSG")
 if [[ "$AUTO_YES" -eq 1 ]]; then
