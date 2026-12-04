@@ -1,0 +1,14 @@
+AGENTS.md
+  h_d82339d8725694 50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8e785ff968265b9045a461e04331f07cf1fe9ab8",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
