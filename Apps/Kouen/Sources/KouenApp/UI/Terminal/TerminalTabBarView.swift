@@ -695,10 +695,6 @@ private struct TabPillView: View {
             Button("Open Lazygit on Bottom (⇧⌘G)") {
                 SessionCoordinator.shared.openLazygit(direction: .vertical)
             }
-            Divider()
-            Button("Open in App…") {
-                ExternalAppHandoffService.handoffTab(tab)
-            }
         }
         .gesture(dragGesture)
         .task(id: tab.lastMCPControlAt) {

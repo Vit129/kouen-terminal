@@ -650,17 +650,6 @@ private final class PaneSplitButtonsView: NSView {
     }
     @objc private func closePane() { SessionCoordinator.shared.killPane(paneID: paneID) }
 
-    @objc private func openPaneInExternalApp(_ sender: Any?) {
-        let snap = SessionCoordinator.shared.snapshot
-        for ws in snap.workspaces {
-            for session in ws.sessions {
-                if let tab = session.tabs.first(where: { $0.rootPane.allPaneIDs().contains(paneID) }) {
-                    ExternalAppHandoffService.handoffTab(tab, surfaceID: tab.rootPane.surfaceID)
-                    return
-                }
-            }
-        }
-    }
 }
 
 private final class PaneHoverButton: NSButton {

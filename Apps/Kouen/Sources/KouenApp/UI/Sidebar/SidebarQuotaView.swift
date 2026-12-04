@@ -49,7 +49,15 @@ private struct QuotaPillButton: View {
         let color = statusColor(palette: palette)
 
         Button(action: onOpenDashboard) {
-            Text(provider.pillText)
+            HStack(spacing: 3) {
+                if let kind = provider.agentKind {
+                    Image(nsImage: AgentIconRenderer.templateOrMonogramImage(for: kind, size: 11))
+                        .renderingMode(.template)
+                    Text(provider.percentText)
+                } else {
+                    Text(provider.pillText)
+                }
+            }
                 .font(KouenDesign.Typography.SUI.caption2.weight(.semibold).monospacedDigit())
                 .foregroundStyle(color)
                 .lineLimit(1)

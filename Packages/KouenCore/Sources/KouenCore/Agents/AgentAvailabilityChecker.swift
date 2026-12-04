@@ -31,6 +31,11 @@ public enum AgentAvailabilityChecker {
         return check(entry: entry)
     }
 
+    /// True when any known executable for `kind` resolves on PATH (or a common install dir).
+    public static func isInstalled(_ kind: AgentKind, table: AgentTable = .default) -> Bool {
+        check(kind: kind, table: table) != .notInstalled
+    }
+
     private static func check(entry: AgentTableEntry) -> Availability {
         guard let path = resolveOnPath(entry.executables) else { return .notInstalled }
         return hasNativeConfig(for: entry.kind) ? .installedAuthenticated(path: path) : .installedNeedsKey(path: path)
@@ -41,7 +46,13 @@ public enum AgentAvailabilityChecker {
     private static func resolveOnPath(_ names: [String]) -> String? {
         guard !names.isEmpty else { return nil }
         let pathVar = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin:/usr/local/bin"
-        let directories = pathVar.split(separator: ":").map(String.init)
+        // A Finder-launched app gets a bare PATH (/usr/bin:/bin:...), so also look in the
+        // usual per-user and Homebrew install dirs where agent CLIs live.
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let extra = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(home)/.bun/bin",
+                     "\(home)/.npm-global/bin", "\(home)/.cargo/bin", "\(home)/.antigravity/bin"]
+        var seen = Set<String>()
+        let directories = (pathVar.split(separator: ":").map(String.init) + extra).filter { seen.insert($0).inserted }
         for directory in directories {
             for name in names {
                 let candidate = (directory as NSString).appendingPathComponent(name)
