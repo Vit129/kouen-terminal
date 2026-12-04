@@ -5,6 +5,14 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.28.3] - 2026-12-04
+
+### Fixed
+- Resume a shared session id in its original pane only ([`4e59bec`](https://github.com/Vit129/kouen-terminal/commit/4e59bec13c21c791413e7758a20b19f44631574a))
+- Reset resume attempts once the agent is live again ([`4dbe10e`](https://github.com/Vit129/kouen-terminal/commit/4dbe10eab6ae40f4fa83260b3b1ef80cabd2ddf1))
+- Harden restart/restore (full-cycle poll, Antigravity PID SID, DaemonLauncher fallback) ([`0d10570`](https://github.com/Vit129/kouen-terminal/commit/0d10570f557072d9e36bb94f2dfb2602eb728b02))
+
+
 ## [4.28.2] - 2026-12-04
 
 ### Added
