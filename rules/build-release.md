@@ -38,6 +38,12 @@ Full cycle: verify → bump → commit+push → prod → CHANGELOG → tag → G
 
 `dmg`/`sign`/`finalize` operate on existing `Kouen.app` — wrong order rebuilds away signature.
 
+## Release cadence
+
+- At most one release per day except hotfixes.
+- Ship the next release only after the previous one was tried in the real app.
+- Daemon-affecting work restarts the daemon and checks the restore summary.
+
 ## Daemon restart & restore
 
 The first restart after an upgrade restores from the layout the old daemon wrote; panes it saved without a session ID cannot auto-resume.
