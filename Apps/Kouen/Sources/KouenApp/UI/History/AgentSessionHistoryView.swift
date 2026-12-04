@@ -690,6 +690,19 @@ public struct AgentSessionHistoryView: View {
         } label: {
             Label("Copy session ID", systemImage: "number")
         }
+
+        let externalApps = ExternalAppHandoffService.installedAppNames()
+        if !externalApps.isEmpty {
+            Menu {
+                ForEach(externalApps, id: \.self) { appName in
+                    Button("Open in \(appName)") {
+                        openInExternalApp(record, appName: appName)
+                    }
+                }
+            } label: {
+                Label("Open in External App", systemImage: "arrow.up.forward.app")
+            }
+        }
     }
 
     private func showOptionMenu(for record: AgentSessionRecord) {
@@ -737,6 +750,19 @@ public struct AgentSessionHistoryView: View {
         menu.addItem(makeMenuItem(title: "Copy session ID", systemImage: "number") { [self] in
             self.copyToPasteboard(record.id)
         })
+
+        let externalApps = ExternalAppHandoffService.installedAppNames()
+        if !externalApps.isEmpty {
+            let extItem = makeMenuItem(title: "Open in External App", systemImage: "arrow.up.forward.app") {}
+            let submenu = NSMenu(title: "Open in External App")
+            for appName in externalApps {
+                submenu.addItem(makeMenuItem(title: "Open in \(appName)") { [self] in
+                    self.openInExternalApp(record, appName: appName)
+                })
+            }
+            extItem.submenu = submenu
+            menu.addItem(extItem)
+        }
 
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
@@ -832,6 +858,17 @@ public struct AgentSessionHistoryView: View {
             cmd = baseCmd
         }
         copyToPasteboard(cmd)
+    }
+
+    private func openInExternalApp(_ record: AgentSessionRecord, appName: String) {
+        let settings = KouenSettings.load()
+        let mode = settings.sessionMode(for: record.agentKind)
+        let resumeCmd = record.effectiveResumeCommand(mode: mode)
+        ExternalAppHandoffService.handoff(
+            appName: appName,
+            cwd: record.projectPath,
+            resumeCommand: resumeCmd
+        )
     }
 
     private func copyToPasteboard(_ text: String) {
