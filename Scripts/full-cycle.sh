@@ -9,6 +9,54 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# Print a one-line restore summary from daemon.log lines written after start_line.
+# Never fails the release (always returns 0).
+summarize_daemon_restore() {
+  local log_path="${1:-$HOME/Library/Application Support/Kouen/logs/daemon.log}"
+  local start_line="${2:-0}"
+
+  if [[ ! -f "$log_path" ]]; then
+    echo "   ℹ️  Restore summary: no daemon.log found at $log_path"
+    return 0
+  fi
+
+  local total_lines
+  total_lines="$(wc -l < "$log_path" | tr -d ' ')"
+  if [[ "$total_lines" -lt "$start_line" ]]; then
+    # Log rotated during restart; scan from line 1.
+    start_line=0
+  fi
+
+  local summary
+  summary="$(tail -n +"$((start_line + 1))" "$log_path" | awk '
+    /\] restore surface=/ {
+      total++
+      if ($0 ~ / state=recovered( |$)/) recovered++
+      if ($0 ~ / sid=no( |$)/) no_sid++
+    }
+    END {
+      if (total == 0) {
+        print "none"
+      } else if (no_sid > 0) {
+        printf "restored %d/%d agent panes; %d without session ID\n", recovered + 0, total, no_sid
+      } else {
+        printf "restored %d/%d agent panes\n", recovered + 0, total
+      }
+    }
+  ')"
+
+  if [[ "$summary" == "none" ]]; then
+    echo "   ℹ️  Restore summary: no agent panes restored since restart."
+  else
+    echo "   ℹ️  Restore summary: $summary"
+  fi
+  return 0
+}
+
+if [[ "${KOUEN_FULL_CYCLE_LIB_ONLY:-0}" == "1" ]]; then
+  return 0 2>/dev/null || exit 0
+fi
+
 usage() {
   cat <<'USAGE'
 Usage:
@@ -346,13 +394,23 @@ if [[ -x "$CLI_BIN" ]]; then
       echo ""
       # `kouen-cli install` only copies the binaries; launchd must restart the daemon to load them.
       restart_daemon() {
+        local daemon_log="$HOME/Library/Application Support/Kouen/logs/daemon.log"
+        local log_start_line=0
+        if [[ -f "$daemon_log" ]]; then
+          log_start_line="$(wc -l < "$daemon_log" | tr -d ' ')"
+        fi
         "$CLI_BIN" install >/dev/null
         "$CLI_BIN" flush-session-state >/dev/null 2>&1 || sleep 1
         launchctl kickstart -k "gui/$(id -u)/com.vit129.kouen.daemon"
         for _ in $(seq 1 20); do
           sleep 0.5
           NOW=$("$CLI_BIN" version --json 2>/dev/null | grep -o '"daemonBuild":[0-9]*' | cut -d: -f2)
-          if [[ "$NOW" == "$CLI_BUILD" ]]; then echo "   ✅ Daemon restarted on v${CLI_VER} (build ${CLI_BUILD})."; return 0; fi
+          if [[ "$NOW" == "$CLI_BUILD" ]]; then
+            echo "   ✅ Daemon restarted on v${CLI_VER} (build ${CLI_BUILD})."
+            sleep 3
+            summarize_daemon_restore "$daemon_log" "$log_start_line" || true
+            return 0
+          fi
         done
         echo "   ❌ Daemon did not come back on build ${CLI_BUILD}; check: $CLI_BIN version"
         return 1
