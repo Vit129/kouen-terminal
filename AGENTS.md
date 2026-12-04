@@ -47,6 +47,7 @@ Per-project memory lives centrally in `~/Git/Personal/unified-memory-vault/memor
 When unsure between two sizes, pick the smaller (token overuse is the known failure mode).
 
 - Big new features (500+ lines) go behind a flag or stay on a personal branch ~1 week before merge.
+- In areas fixed 13+ times (daemon, history, black screen), the next fix starts with a regression test reproducing the bug.
 
 ## Human as a Judge / Boss Mode
 
