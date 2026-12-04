@@ -5,6 +5,23 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.28.1] - 2026-12-04
+
+### Added
+- Pick a worktree when splitting a pane ([`24cf640`](https://github.com/Vit129/kouen-terminal/commit/24cf64081842d29c379bef4ae493424cc916df57))
+
+### Documentation
+- Document first-restart layout inheritance after daemon upgrade ([`f7dc371`](https://github.com/Vit129/kouen-terminal/commit/f7dc371ff902c92b17e4f304bf3b14fc863453e1))
+- Cap release cadence and require live check before next release ([`ddeed34`](https://github.com/Vit129/kouen-terminal/commit/ddeed347cefa13fc384f2e6135be505fab64fdfa))
+- Gate 500+ line features behind flag or personal branch ([`86f0c30`](https://github.com/Vit129/kouen-terminal/commit/86f0c30bbaff8de769e2424c6a744012aee5a31a))
+- Require regression test first in high-churn areas ([`8e785ff`](https://github.com/Vit129/kouen-terminal/commit/8e785ff968265b9045a461e04331f07cf1fe9ab8))
+
+### Fixed
+- Installed-only hand off, cd in copied resume command, remove Open in App, agent icons in quota pills ([`b1fcb32`](https://github.com/Vit129/kouen-terminal/commit/b1fcb324be65dc7f7e7e8f4da611c4c3089add9c))
+- Log one line per restored pane with its recovery decision ([`753b2b5`](https://github.com/Vit129/kouen-terminal/commit/753b2b51dd9ac9da390c8cfec011c044fc21a159))
+- Roll back the version bump when the commit subject cites another version ([`937e73e`](https://github.com/Vit129/kouen-terminal/commit/937e73e0ccc5798374cfffa183fe5d2a189c1cc8))
+
+
 ## [4.28.0] - 2026-12-04
 
 ### Added
