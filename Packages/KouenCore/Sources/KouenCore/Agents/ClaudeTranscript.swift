@@ -133,20 +133,37 @@ public enum ClaudeTranscriptLine {
 /// (`{pid, sessionId, cwd, …}`) for each live session and rewrites it on `/clear` / `/resume`, so
 /// callers re-resolve on every poll instead of caching the answer.
 public enum ClaudeSessionLocator {
-    public static func transcriptURL(
+    /// Returns the active Claude session ID for `pid` from `~/.claude/sessions/<pid>.json`.
+    public static func sessionID(
         pid: Int32,
-        sessionsDir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/sessions"),
-        projectsDir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
-    ) -> URL? {
+        sessionsDir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/sessions")
+    ) -> String? {
+        guard let info = sessionMetadata(pid: pid, sessionsDir: sessionsDir) else { return nil }
+        return info.sessionID
+    }
+
+    private static func sessionMetadata(
+        pid: Int32,
+        sessionsDir: URL
+    ) -> (sessionID: String, cwd: String?)? {
         guard pid > 0,
               let data = try? Data(contentsOf: sessionsDir.appendingPathComponent("\(pid).json")),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let sessionID = json["sessionId"] as? String, !sessionID.isEmpty,
               !sessionID.contains("/") else { return nil }
-        let name = "\(sessionID).jsonl"
+        return (sessionID, json["cwd"] as? String)
+    }
+
+    public static func transcriptURL(
+        pid: Int32,
+        sessionsDir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/sessions"),
+        projectsDir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
+    ) -> URL? {
+        guard let meta = sessionMetadata(pid: pid, sessionsDir: sessionsDir) else { return nil }
+        let name = "\(meta.sessionID).jsonl"
         // Claude's project dir is the cwd with every non-alphanumeric char turned into "-"; try it
         // directly first (this runs once a second per watching phone), walk the tree only as a fallback.
-        if let cwd = json["cwd"] as? String {
+        if let cwd = meta.cwd {
             let dir = String(cwd.map { $0.isLetter || $0.isNumber ? $0 : "-" })
             let direct = projectsDir.appendingPathComponent(dir).appendingPathComponent(name)
             if FileManager.default.fileExists(atPath: direct.path) { return direct }

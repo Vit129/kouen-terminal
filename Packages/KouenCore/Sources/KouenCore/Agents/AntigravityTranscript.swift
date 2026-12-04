@@ -104,14 +104,24 @@ public enum AntigravityTranscriptLine {
 
 /// Resolves an active Antigravity session and its transcript file across CLI, IDE, and Desktop surfaces.
 public enum AntigravitySessionLocator {
-    /// Maps a running surface / PID to its active Antigravity session transcript file.
-    public static func transcriptURL(
+    /// Resolves the active Antigravity conversation ID for `surfaceCwd`.
+    public static func sessionID(
         pid: Int32,
         surfaceCwd: String? = nil,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
-    ) -> URL? {
-        // Search candidates: CLI/IDE first, Desktop 2.0 second
-        let candidateBases: [(brain: URL, db: URL)] = [
+    ) -> String? {
+        for (brainDir, dbURL) in candidateBases(home: home) {
+            guard FileManager.default.fileExists(atPath: brainDir.path) else { continue }
+            if let convID = resolveActiveConversationID(surfaceCwd: surfaceCwd, dbURL: dbURL, brainDir: brainDir),
+               !convID.isEmpty {
+                return convID
+            }
+        }
+        return nil
+    }
+
+    private static func candidateBases(home: URL) -> [(brain: URL, db: URL)] {
+        [
             (
                 home.appendingPathComponent(".gemini/antigravity-cli/brain"),
                 home.appendingPathComponent(".gemini/antigravity-cli/conversation_summaries.db")
@@ -121,8 +131,15 @@ public enum AntigravitySessionLocator {
                 home.appendingPathComponent(".gemini/antigravity/conversation_summaries.db")
             )
         ]
+    }
 
-        for (brainDir, dbURL) in candidateBases {
+    /// Maps a running surface / PID to its active Antigravity session transcript file.
+    public static func transcriptURL(
+        pid: Int32,
+        surfaceCwd: String? = nil,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL? {
+        for (brainDir, dbURL) in candidateBases(home: home) {
             guard FileManager.default.fileExists(atPath: brainDir.path) else { continue }
             if let convID = resolveActiveConversationID(surfaceCwd: surfaceCwd, dbURL: dbURL, brainDir: brainDir) {
                 let path1 = brainDir.appendingPathComponent(convID)

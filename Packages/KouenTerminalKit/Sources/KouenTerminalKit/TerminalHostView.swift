@@ -817,8 +817,8 @@ public final class TerminalHostView: NSView {
                     guard let self else { return }
                     // Reconnect/reattach: RIS first so the replay replaces stale pre-restart content
                     // instead of stacking on it. First connect: emulator empty, so RIS is a no-op.
-                    if reset { self.nativeView.receive("\u{1b}c") }
-                    if !text.isEmpty { self.nativeView.receive(text) }
+                    if reset { self.nativeView.replay("\u{1b}c") }
+                    if !text.isEmpty { self.nativeView.replay(text) }
                 }
             }
         }
@@ -1098,8 +1098,8 @@ public final class TerminalHostView: NSView {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self, !self.intentionallyDetached, self.outputSubscription == nil else { return }
-                    self.nativeView.receive("\u{1b}c")
-                    if !text.isEmpty { self.nativeView.receive(text) }
+                    self.nativeView.replay("\u{1b}c")
+                    if !text.isEmpty { self.nativeView.replay(text) }
                 }
             }
         }

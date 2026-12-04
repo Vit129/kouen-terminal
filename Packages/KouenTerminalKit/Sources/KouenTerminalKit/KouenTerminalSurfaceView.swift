@@ -674,14 +674,27 @@ public final class KouenTerminalSurfaceView: NSView {
 
     /// Feed PTY output bytes into the emulator and schedule a redraw.
     public func receive(_ data: Data) {
+        receive(data, replaying: false)
+    }
+
+    /// Feed persisted scrollback bytes into the emulator with terminal query responses suppressed.
+    public func replay(_ data: Data) {
+        receive(data, replaying: true)
+    }
+
+    private func receive(_ data: Data, replaying: Bool) {
         onRawOutput?(data)
         if offMainParserFramePipelineEnabled {
             scanOutputTriggers(data)
-            receiveOffMain(data)
+            receiveOffMain(data, replaying: replaying)
             return
         }
         let beforeHistory = emulatorState.emulator.historyCount
-        emulatorState.emulator.feed(data)
+        if replaying {
+            emulatorState.emulator.feedReplaying(data)
+        } else {
+            emulatorState.emulator.feed(data)
+        }
         scanOutputTriggers(data)
         // If the user is scrolled up, stay anchored on the same content as new lines push
         // into history; at the bottom (offset 0) we naturally follow new output.
@@ -708,11 +721,17 @@ public final class KouenTerminalSurfaceView: NSView {
         }
     }
 
-    private func receiveOffMain(_ data: Data) {
+    private func receiveOffMain(_ data: Data, replaying: Bool) {
         emulatorState.async { [weak self] emulator in
             guard let self else { return }
             let beforeHistory = emulator.historyCount
-            FrameSignposter.shared.interval("parse") { emulator.feed(data) }
+            FrameSignposter.shared.interval("parse") {
+                if replaying {
+                    emulator.feedReplaying(data)
+                } else {
+                    emulator.feed(data)
+                }
+            }
             let afterHistory = emulator.historyCount
             let needsHop = self.emulatorState.stageMainHop(
                 addedHistory: max(0, afterHistory - beforeHistory),
@@ -763,6 +782,7 @@ public final class KouenTerminalSurfaceView: NSView {
     }
 
     public func receive(_ text: String) { receive(Data(text.utf8)) }
+    public func replay(_ text: String) { replay(Data(text.utf8)) }
 
     /// Returns the last `maxLines` lines of visible terminal output as plain text.
     /// Joins soft-wrapped rows so each logical command/output line is one string.
