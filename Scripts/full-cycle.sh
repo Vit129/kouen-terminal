@@ -9,6 +9,81 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# Print a one-line restore summary from daemon.log lines written after start_line.
+# Never fails the release (always returns 0).
+summarize_daemon_restore() {
+  local log_path="${1:-$HOME/Library/Application Support/Kouen/logs/daemon.log}"
+  local start_line="${2:-0}"
+
+  if [[ ! -f "$log_path" ]]; then
+    echo "   ℹ️  Restore summary: no daemon.log found at $log_path"
+    return 0
+  fi
+
+  local total_lines
+  total_lines="$(wc -l < "$log_path" | tr -d ' ')"
+  if [[ "$total_lines" -lt "$start_line" ]]; then
+    # Log rotated during restart; scan from line 1.
+    start_line=0
+  fi
+
+  local summary
+  summary="$(tail -n +"$((start_line + 1))" "$log_path" | awk '
+    /\] restore surface=/ {
+      total++
+      if ($0 ~ / state=recovered( |$)/) recovered++
+      if ($0 ~ / sid=no( |$)/) no_sid++
+    }
+    END {
+      if (total == 0) {
+        print "none"
+      } else if (no_sid > 0) {
+        printf "restored %d/%d agent panes; %d without session ID\n", recovered + 0, total, no_sid
+      } else {
+        printf "restored %d/%d agent panes\n", recovered + 0, total
+      }
+    }
+  ')"
+
+  if [[ "$summary" == "none" ]]; then
+    echo "   ℹ️  Restore summary: no agent panes restored since restart."
+  else
+    echo "   ℹ️  Restore summary: $summary"
+  fi
+  return 0
+}
+
+# Fail if CHANGELOG.md is missing a heading for the release version.
+check_changelog_heading() {
+  local changelog_path="$1"
+  local ver="${2#v}"
+  local ver_re="${ver//./\\.}"
+
+  if [[ ! -f "$changelog_path" ]] || ! grep -qE "^## \[v?${ver_re}\]" "$changelog_path"; then
+    echo "❌ CHANGELOG.md has no heading for v${ver} (expected '## [${ver}]')." >&2
+    return 1
+  fi
+}
+
+# Fail if a release commit subject cites a semver that does not match the tag.
+check_commit_subject_version() {
+  local subject="$1"
+  local ver="${2#v}"
+  local found v
+
+  found="$(printf '%s\n' "$subject" | grep -oE '(^|[^0-9A-Za-z._-])v?[0-9]+\.[0-9]+\.[0-9]+' | sed -E 's/^[^0-9v]*v?//' || true)"
+  for v in $found; do
+    if [[ "$v" != "$ver" ]]; then
+      echo "❌ Release commit subject version (v${v}) does not match tag (v${ver}): $subject" >&2
+      return 1
+    fi
+  done
+}
+
+if [[ "${KOUEN_FULL_CYCLE_LIB_ONLY:-0}" == "1" ]]; then
+  return 0 2>/dev/null || exit 0
+fi
+
 usage() {
   cat <<'USAGE'
 Usage:
@@ -154,9 +229,16 @@ fi
 git_dir="$(git rev-parse --git-dir)"
 prior_branch="$(git branch --show-current)"
 cpm_args=()
+ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Apps/Kouen/Sources/KouenApp/Resources/Info.plist 2>/dev/null || true)"
 if [[ -z "$COMMIT_MSG" ]]; then
-  ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Apps/Kouen/Sources/KouenApp/Resources/Info.plist 2>/dev/null || true)"
   COMMIT_MSG="chore(release): bump version (v${ver:-unknown})"
+fi
+if [[ -n "$ver" ]]; then
+  # The bump already ran: a mismatch must undo it, not leave version files half-released.
+  if ! check_commit_subject_version "$COMMIT_MSG" "$ver"; then
+    rollback_version_bump
+    exit 1
+  fi
 fi
 cpm_args+=("-m" "$COMMIT_MSG")
 if [[ "$AUTO_YES" -eq 1 ]]; then
@@ -292,6 +374,9 @@ if ! git diff --cached --quiet; then
   git commit -m "chore(release): update CHANGELOG for ${TAG}"
 fi
 
+check_changelog_heading "$ROOT/CHANGELOG.md" "$NEW_VERSION"
+check_commit_subject_version "$(git log -1 --pretty=%s)" "$NEW_VERSION"
+
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   echo "❌ Tag $TAG already exists locally; refusing to move it." >&2
   exit 1
@@ -346,13 +431,23 @@ if [[ -x "$CLI_BIN" ]]; then
       echo ""
       # `kouen-cli install` only copies the binaries; launchd must restart the daemon to load them.
       restart_daemon() {
+        local daemon_log="$HOME/Library/Application Support/Kouen/logs/daemon.log"
+        local log_start_line=0
+        if [[ -f "$daemon_log" ]]; then
+          log_start_line="$(wc -l < "$daemon_log" | tr -d ' ')"
+        fi
         "$CLI_BIN" install >/dev/null
         "$CLI_BIN" flush-session-state >/dev/null 2>&1 || sleep 1
         launchctl kickstart -k "gui/$(id -u)/com.vit129.kouen.daemon"
         for _ in $(seq 1 20); do
           sleep 0.5
           NOW=$("$CLI_BIN" version --json 2>/dev/null | grep -o '"daemonBuild":[0-9]*' | cut -d: -f2)
-          if [[ "$NOW" == "$CLI_BUILD" ]]; then echo "   ✅ Daemon restarted on v${CLI_VER} (build ${CLI_BUILD})."; return 0; fi
+          if [[ "$NOW" == "$CLI_BUILD" ]]; then
+            echo "   ✅ Daemon restarted on v${CLI_VER} (build ${CLI_BUILD})."
+            sleep 3
+            summarize_daemon_restore "$daemon_log" "$log_start_line" || true
+            return 0
+          fi
         done
         echo "   ❌ Daemon did not come back on build ${CLI_BUILD}; check: $CLI_BIN version"
         return 1
