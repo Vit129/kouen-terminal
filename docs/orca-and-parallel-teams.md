@@ -20,13 +20,16 @@ Scripts/kouen-parallel-team.sh my-task
 #   .kouen-worktrees/bugfix-my-task  (branch bugfix/my-task)
 ```
 
-Or via `kouen-mcp`:
-1. `kouenWorktreeCreate(repoPath: "<repo>", branch: "feat/my-task")`
-2. `kouenWorktreeCreate(repoPath: "<repo>", branch: "bugfix/my-task")`
-3. `kouenSpawnWorker(agent: "claude", worktreePath: "<repo>/.kouen-worktrees/feat-my-task", parentRepoPath: "<repo>", prompt: "...")`
-4. `kouenSpawnWorker(agent: "agy", worktreePath: "<repo>/.kouen-worktrees/bugfix-my-task", parentRepoPath: "<repo>", prompt: "...")`
+Or via `kouen-mcp` (`kouenWorktreeCreate` requires `repoPath` and `sessionId`, creating `<repo>/.kouen-worktrees/<sessionId>` and running any `kouen.json` `setupScript`; pass `cwd` on `kouenSpawnWorker` so the shell starts inside the worktree rather than `$HOME`):
+1. `kouenWorktreeCreate(repoPath: "<repo>", sessionId: "feat-my-task", branch: "feat/my-task")`
+2. `kouenWorktreeCreate(repoPath: "<repo>", sessionId: "bugfix-my-task", branch: "bugfix/my-task")`
+3. `kouenSpawnWorker(agent: "claude", cwd: "<repo>/.kouen-worktrees/feat-my-task", worktreePath: "<repo>/.kouen-worktrees/feat-my-task", parentRepoPath: "<repo>", prompt: "...")`
+4. `kouenSpawnWorker(agent: "agy", cwd: "<repo>/.kouen-worktrees/bugfix-my-task", worktreePath: "<repo>/.kouen-worktrees/bugfix-my-task", parentRepoPath: "<repo>", prompt: "...")`
 
-For background/headless teams, pass `headless: true` and manage them with `kouenSwarmList`, `kouenSwarmInput`, and `kouenSwarmTerminate`.
+For background/headless teams, pass `headless: true` with `cwd` (headless workers use `cwd` directly and ignore `worktreePath`) and manage them with `kouenSwarmList`, `kouenSwarmInput`, and `kouenSwarmTerminate`:
+```text
+kouenSpawnWorker(agent: "claude", headless: true, cwd: "<repo>/.kouen-worktrees/bugfix-my-task", prompt: "...")
+```
 
 ---
 
@@ -35,12 +38,15 @@ For background/headless teams, pass `headless: true` and manage them with `kouen
 Because both Kouen and Orca own their own PTY daemon and worktree lifecycle, **do not share or splice their daemons directly**. Connect them at the **MCP / CLI** layer instead:
 
 ### A. Expose `kouen-mcp` to agents running inside Orca
-Add `kouen` to your agent's MCP configuration (for example `~/.claude.json` under `mcpServers`):
+Add `kouen` to your agent's MCP configuration (for example `~/.claude.json` under `mcpServers`). Mutating tools (`kouenSpawnWorker`, `kouenWorktreeCreate`, `kouenSwarm*`, `kouenBrowser*`) are gated by `ToolPolicy` unless `KOUEN_MCP_ALLOW_CONTROL=1` is set (or allowed in `~/Library/Application Support/Kouen/mcp-policy.json`):
 ```json
 {
   "mcpServers": {
     "kouen": {
-      "command": "/Applications/Kouen.app/Contents/MacOS/kouen-mcp"
+      "command": "/Applications/Kouen.app/Contents/MacOS/kouen-mcp",
+      "env": {
+        "KOUEN_MCP_ALLOW_CONTROL": "1"
+      }
     }
   }
 }
@@ -61,9 +67,9 @@ orca agent-context
 
 When returning to a task or switching between Kouen, Orca, or another terminal:
 
-- **Claude Code**:
+- **Claude Code** (scoped by working directory — `cd` into the worktree first):
   ```bash
-  claude --resume <session_id>
+  cd <worktree_path> && claude --resume <session_id>
   ```
 - **Antigravity (`agy`)**:
   ```bash
