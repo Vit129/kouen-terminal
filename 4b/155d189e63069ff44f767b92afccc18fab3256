@@ -1,0 +1,25 @@
+Apps/Kouen/Sources/KouenApp/Resources/Info.plist
+  s_9081116cb6d7a0::t_23411bbee71ffd 100,115
+CHANGELOG.md
+  s_9081116cb6d7a0::t_61a3c47684f1ca 8-24
+Packages/KouenCore/Sources/KouenCore/KouenVersion.swift
+  s_9081116cb6d7a0::t_9c3c1311b3a299 15,18
+Packages/KouenCore/Sources/KouenCore/ReleaseNotes/GeneratedReleaseNotes.swift
+  s_9081116cb6d7a0::t_a2ae37c09c18ac 1,8-9,12,15-18,21-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4b155d189e63069ff44f767b92afccc18fab3256",
+  "prompts": {},
+  "sessions": {
+    "s_9081116cb6d7a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b197f592-da92-45fd-a9b0-74e38339d685",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
