@@ -1,0 +1,18 @@
+Tests/KouenCLITests/KouenCLITests.swift
+  h_d82339d8725694 324-343
+Tools/kouen/Sources/KouenCLI/KouenCLI+Info.swift
+  h_d82339d8725694 233-234
+Tools/kouen/Sources/KouenCLI/KouenCLI+Session.swift
+  h_d82339d8725694 11-12,15,18-19,23,28,40,44,60,77,82-113,191-194,197-200
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8ff998277c360cab4bf3e66a113d8d37b6363f3f",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
