@@ -138,6 +138,8 @@ public final class AgentSessionHistoryModel: ObservableObject {
     private var repoRootCache: [String: String] = [:]
 
     private var filterTask: Task<Void, Never>?
+    private var liveRefreshTask: Task<Void, Never>?
+    private var lastLiveRefreshAt: Date = .distantPast
     private var snapshotCancellable: AnyCancellable?
     private var lastFilterContextSignature = ""
 
@@ -189,8 +191,32 @@ public final class AgentSessionHistoryModel: ObservableObject {
                     if self.selectedScope != .all {
                         self.scheduleFilter(debounceMs: 0)
                     }
+                    self.scheduleLiveRefresh(debounceMs: 2000)
                 }
             }
+    }
+
+    /// Triggers a non-intrusive background scan when workspace/agent state changes.
+    public func scheduleLiveRefresh(debounceMs: Int = 2000) {
+        liveRefreshTask?.cancel()
+        liveRefreshTask = Task { [weak self] in
+            if debounceMs > 0 {
+                try? await Task.sleep(for: .milliseconds(debounceMs))
+            }
+            guard !Task.isCancelled, let self else { return }
+            let scanned = await AgentHistoryScanner.shared.getOrScan(force: true)
+            guard !Task.isCancelled else { return }
+            self.lastLiveRefreshAt = Date()
+            if self.records != scanned {
+                self.records = scanned
+            }
+        }
+    }
+
+    /// Refreshes from disk if no scan has completed within `maxAge` seconds.
+    public func refreshIfStale(maxAge: TimeInterval = 5) {
+        guard Date().timeIntervalSince(lastLiveRefreshAt) >= maxAge else { return }
+        scheduleLiveRefresh(debounceMs: 0)
     }
 
     public func refresh(force: Bool = true) {
@@ -198,6 +224,7 @@ public final class AgentSessionHistoryModel: ObservableObject {
         Task { [weak self] in
             let scanned = await AgentHistoryScanner.shared.getOrScan(force: force)
             guard let self else { return }
+            self.lastLiveRefreshAt = Date()
             if force { self.repoRootCache.removeAll() }
             if self.records != scanned {
                 self.records = scanned

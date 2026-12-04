@@ -1,16 +1,53 @@
 import AppKit
 import Foundation
 import KouenCore
+import KouenIPC
+import UniformTypeIdentifiers
 
 /// Generic external-app handoff service: copies `cd '<cwd>' && <resumeCommand>` to the pasteboard
-/// and launches/focuses any target macOS app specified by `appName`.
+/// and launches/focuses any target macOS app specified by `appName` (or chosen by the user).
 @MainActor
 enum ExternalAppHandoffService {
-    static func installedAppNames() -> [String] {
-        ExternalAppHandoff.discoverInstalledApps()
+    /// Resolves a live `Tab` (and optional pane `surfaceID`) to its working directory and latest
+    /// matching agent resume command (if available), then prompts the user to pick an app.
+    static func handoffTab(_ tab: Tab, surfaceID: UUID? = nil) {
+        let cwd = (tab.worktreePath?.isEmpty == false ? tab.worktreePath : nil) ?? tab.cwd
+        let agentKind = surfaceID.flatMap { tab.paneAgents?[$0.uuidString]?.kind } ?? tab.agent?.kind
+        Task { @MainActor in
+            let records = await AgentHistoryScanner.shared.getOrScan(force: false)
+            let matched = records.first { rec in
+                let samePath = rec.projectPath == cwd || rec.projectPath == tab.cwd
+                if let agentKind {
+                    return samePath && rec.agentKind == agentKind
+                }
+                return samePath
+            }
+            let resumeCmd: String? = matched.map { rec in
+                let mode = KouenSettings.load().sessionMode(for: rec.agentKind)
+                return rec.effectiveResumeCommand(mode: mode)
+            }
+            chooseAndHandoff(cwd: cwd, resumeCommand: resumeCmd)
+        }
     }
 
-    /// Hands off a workspace and optional resume command to any macOS app by `appName`.
+    /// Prompts the user to pick any `.app` bundle and hands off the session to it.
+    @discardableResult
+    static func chooseAndHandoff(cwd: String?, resumeCommand: String?) -> Bool {
+        let panel = NSOpenPanel()
+        panel.title = "Open Session in External App"
+        panel.prompt = "Open"
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        guard panel.runModal() == .OK, let appURL = panel.url else {
+            return false
+        }
+        return handoff(appName: appURL.path, cwd: cwd, resumeCommand: resumeCommand)
+    }
+
+    /// Hands off a workspace and optional resume command to any macOS app by `appName` or `.app` path.
     @discardableResult
     static func handoff(appName: String, cwd: String?, resumeCommand: String?) -> Bool {
         if let command = ExternalAppHandoff.buildShellCommand(cwd: cwd, resumeCommand: resumeCommand) {
