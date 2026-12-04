@@ -1,0 +1,19 @@
+Scripts/full-cycle.sh
+  s_9081116cb6d7a0::t_868ee529c780a3 237-241
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "937e73e0ccc5798374cfffa183fe5d2a189c1cc8",
+  "prompts": {},
+  "sessions": {
+    "s_9081116cb6d7a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b197f592-da92-45fd-a9b0-74e38339d685",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
