@@ -5,6 +5,19 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.28.2] - 2026-12-04
+
+### Added
+- Default workspace and add --attach to new-tab and new-session ([`8ff9982`](https://github.com/Vit129/kouen-terminal/commit/8ff998277c360cab4bf3e66a113d8d37b6363f3f))
+
+### Documentation
+- Document mobile workflow and setup (Termius, Claude, Antigravity, Codex) ([`a27615a`](https://github.com/Vit129/kouen-terminal/commit/a27615a867255717719c08c4d7e1a9faf9fe4f33))
+
+### Fixed
+- Stop commit scripts sweeping stray untracked files into commits ([`072469f`](https://github.com/Vit129/kouen-terminal/commit/072469fc57c51223afb7f27691c85b660fd4c669))
+- Skip stderr echo when stderr is redirected to daemon.log ([`85ca8a2`](https://github.com/Vit129/kouen-terminal/commit/85ca8a2978dc4c7be4dad4e9052fa7da930e44e2))
+
+
 ## [4.28.1] - 2026-12-04
 
 ### Added
