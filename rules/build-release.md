@@ -38,6 +38,10 @@ Full cycle: verify → bump → commit+push → prod → CHANGELOG → tag → G
 
 `dmg`/`sign`/`finalize` operate on existing `Kouen.app` — wrong order rebuilds away signature.
 
+## Daemon restart & restore
+
+The first restart after an upgrade restores from the layout the old daemon wrote; panes it saved without a session ID cannot auto-resume.
+
 ## Worktree constraint
 
 No worktree nested inside `.kouen-worktrees/`: never `git worktree add` a path under an existing `.kouen-worktrees/<name>` checkout. Create new worktrees only from the main repo root (`~/Git/Personal/kouen-terminal/.kouen-worktrees/<new-name>`), never from inside another worktree.
