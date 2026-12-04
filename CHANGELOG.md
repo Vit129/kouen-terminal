@@ -17,7 +17,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Stop commit scripts sweeping stray untracked files into commits ([`072469f`](https://github.com/Vit129/kouen-terminal/commit/072469fc57c51223afb7f27691c85b660fd4c669))
 - Skip stderr echo when stderr is redirected to daemon.log ([`85ca8a2`](https://github.com/Vit129/kouen-terminal/commit/85ca8a2978dc4c7be4dad4e9052fa7da930e44e2))
 
-
 ## [4.28.1] - 2026-12-04
 
 ### Added
@@ -33,7 +32,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Installed-only hand off, cd in copied resume command, remove Open in App, agent icons in quota pills ([`b1fcb32`](https://github.com/Vit129/kouen-terminal/commit/b1fcb324be65dc7f7e7e8f4da611c4c3089add9c))
 - Log one line per restored pane with its recovery decision ([`753b2b5`](https://github.com/Vit129/kouen-terminal/commit/753b2b51dd9ac9da390c8cfec011c044fc21a159))
 - Roll back the version bump when the commit subject cites another version ([`937e73e`](https://github.com/Vit129/kouen-terminal/commit/937e73e0ccc5798374cfffa183fe5d2a189c1cc8))
-
 
 ## [4.28.0] - 2026-12-04
 
