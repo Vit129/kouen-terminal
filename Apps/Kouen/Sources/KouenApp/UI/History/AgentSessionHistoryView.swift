@@ -691,17 +691,10 @@ public struct AgentSessionHistoryView: View {
             Label("Copy session ID", systemImage: "number")
         }
 
-        let externalApps = ExternalAppHandoffService.installedAppNames()
-        if !externalApps.isEmpty {
-            Menu {
-                ForEach(externalApps, id: \.self) { appName in
-                    Button("Open in \(appName)") {
-                        openInExternalApp(record, appName: appName)
-                    }
-                }
-            } label: {
-                Label("Open in External App", systemImage: "arrow.up.forward.app")
-            }
+        Button {
+            openInExternalApp(record)
+        } label: {
+            Label("Open in App...", systemImage: "arrow.up.forward.app")
         }
     }
 
@@ -751,18 +744,9 @@ public struct AgentSessionHistoryView: View {
             self.copyToPasteboard(record.id)
         })
 
-        let externalApps = ExternalAppHandoffService.installedAppNames()
-        if !externalApps.isEmpty {
-            let extItem = makeMenuItem(title: "Open in External App", systemImage: "arrow.up.forward.app") {}
-            let submenu = NSMenu(title: "Open in External App")
-            for appName in externalApps {
-                submenu.addItem(makeMenuItem(title: "Open in \(appName)") { [self] in
-                    self.openInExternalApp(record, appName: appName)
-                })
-            }
-            extItem.submenu = submenu
-            menu.addItem(extItem)
-        }
+        menu.addItem(makeMenuItem(title: "Open in App...", systemImage: "arrow.up.forward.app") { [self] in
+            self.openInExternalApp(record)
+        })
 
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
@@ -860,12 +844,11 @@ public struct AgentSessionHistoryView: View {
         copyToPasteboard(cmd)
     }
 
-    private func openInExternalApp(_ record: AgentSessionRecord, appName: String) {
+    private func openInExternalApp(_ record: AgentSessionRecord) {
         let settings = KouenSettings.load()
         let mode = settings.sessionMode(for: record.agentKind)
         let resumeCmd = record.effectiveResumeCommand(mode: mode)
-        ExternalAppHandoffService.handoff(
-            appName: appName,
+        ExternalAppHandoffService.chooseAndHandoff(
             cwd: record.projectPath,
             resumeCommand: resumeCmd
         )

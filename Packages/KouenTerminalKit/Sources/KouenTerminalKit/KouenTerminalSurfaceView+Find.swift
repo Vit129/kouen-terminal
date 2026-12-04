@@ -387,6 +387,9 @@ extension KouenTerminalSurfaceView {
         let selectAllItem = NSMenuItem(title: "Select All", action: #selector(selectAll(_:)), keyEquivalent: "")
         selectAllItem.target = self
         menu.addItem(selectAllItem)
+        menu.addItem(.separator())
+        let openAppItem = NSMenuItem(title: "Open in App...", action: Selector(("openPaneInExternalApp:")), keyEquivalent: "")
+        menu.addItem(openAppItem)
         return menu
     }
 

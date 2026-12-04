@@ -3,15 +3,6 @@ import Foundation
 /// Pure helpers for handing off a session's working directory and resume command
 /// to any external macOS application specified by name.
 public enum ExternalAppHandoff: Sendable {
-    public static let defaultCandidateAppNames: [String] = [
-        "Orca",
-        "Cursor",
-        "Warp",
-        "Ghostty",
-        "iTerm",
-        "Terminal",
-    ]
-
     public static var defaultSearchDirectories: [URL] {
         [
             URL(fileURLWithPath: "/Applications", isDirectory: true),
@@ -51,7 +42,7 @@ public enum ExternalAppHandoff: Sendable {
 
     /// Returns installed app names from `candidates` found in `searchDirectories`, preserving order.
     public static func discoverInstalledApps(
-        candidates: [String] = defaultCandidateAppNames,
+        candidates: [String],
         searchDirectories: [URL] = defaultSearchDirectories,
         fileManager: FileManager = .default
     ) -> [String] {
