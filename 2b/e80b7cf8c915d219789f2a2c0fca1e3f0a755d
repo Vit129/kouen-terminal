@@ -1,0 +1,31 @@
+Apps/Kouen/Sources/KouenApp/Services/ExternalAppHandoffService.swift
+  s_83884958c9c3f9::t_4c71534954b128 18-23
+Apps/Kouen/Sources/KouenApp/UI/History/AgentSessionHistoryModel.swift
+  s_83884958c9c3f9::t_b9cd8dc7070a6f 136,156-159,163,207,213,230,232
+Packages/KouenCore/Sources/KouenCore/Agents/ExternalAppHandoff.swift
+  s_83884958c9c3f9::t_d0f249c7191acf 67-85
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  s_83884958c9c3f9::t_a8a8677db93d2b 28-29,72,87-108,189,192-210,215-216,302-305,2689-2694,2700-2715,2737-2779,2781-2791,2793-2799,2808-2815,2821-2830,2835,2837,2843-2858,2860-2861,2863,2874-2879,2883
+Tests/KouenAppTests/AgentSessionHistoryModelTests.swift
+  s_83884958c9c3f9::t_da9713050387bf 686-731
+Tests/KouenCoreTests/ExternalAppHandoffTests.swift
+  s_83884958c9c3f9::t_94f87cba6ef7ee 2,55-162
+Tests/KouenDaemonTests/DaemonAgentRecoveryTests.swift
+  s_83884958c9c3f9::t_f93bed97fb411a 316-498
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2be80b7cf8c915d219789f2a2c0fca1e3f0a755d",
+  "prompts": {},
+  "sessions": {
+    "s_83884958c9c3f9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cf091cba-8d4e-46ed-8b94-e476964209eb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
