@@ -8,16 +8,17 @@ This guide keeps **Kouen** and **Orca** cleanly decoupled while letting you run:
 
 ## 1. Parallel Agent Team (1 Worktree per 1 Agent)
 
-### Pattern
-- **Worktree 1 (`feat/<slug>`)**: Feature implementation agent.
-- **Worktree 2 (`bugfix/<slug>`)**: QA / test-runner / bug-find & fix agent (can run a cheaper model like Claude Haiku or Gemini Hydrogen to run tests and write a concise bug report, or fix bugs directly).
+### When NOT to fan out
+Skip parallel worktrees for **1–2 file tasks** or tightly coupled sequential edits: worktree creation, cold context reads, and merge reconciliation cost more tokens and time than one agent in a single checkout. Use parallel worktrees when you have **`>= 3` disjoint files** across non-overlapping ownership sets, or decoupled streams (e.g., Feature Dev + slow regression/E2E suite).
 
 ### Setup via `Scripts/kouen-parallel-team.sh`
 ```bash
 Scripts/kouen-parallel-team.sh my-task
 # Creates:
-#   .kouen-worktrees/feat-my-task    (branch feat/my-task)
-#   .kouen-worktrees/bugfix-my-task  (branch bugfix/my-task)
+#   .kouen-worktrees/feat-my-task     (branch feat/my-task)
+#   .kouen-worktrees/bugfix-my-task   (branch bugfix/my-task)
+#   .kouen-worktrees/.env-feat-my-task
+#   .kouen-worktrees/.env-bugfix-my-task
 ```
 
 Or via `kouen-mcp` (`kouenWorktreeCreate` requires `repoPath` and `sessionId`, creating `<repo>/.kouen-worktrees/<sessionId>` and running any `kouen.json` `setupScript`; pass `cwd` on `kouenSpawnWorker` so the shell starts inside the worktree rather than `$HOME`):
@@ -33,7 +34,37 @@ kouenSpawnWorker(agent: "claude", headless: true, cwd: "<repo>/.kouen-worktrees/
 
 ---
 
-## 2. Kouen ↔ Orca Bridge (MCP + CLI)
+## 2. Worktree Sync, Environment Isolation & Merge Preflight
+
+### A. Cross-worktree visibility (3-step sync)
+Linked git worktrees share `.git` objects and `refs/heads/*`, **not** uncommitted edits or the staging index:
+1. **Worktree 1 checkpoint commit:** commit the runnable slice on `feat/<slug>` (clean `git status` for tracked changes) and record `feat/<slug>@<short-sha>` in your handoff note.
+2. **Worktree 2 sync before testing:**
+   - If creating Worktree 2 after the checkpoint: `Scripts/kouen-parallel-team.sh <slug> --roles bugfix --base feat/<slug>`.
+   - If Worktree 2 already exists: verify `git -C <wt2> status --porcelain` is clean, run `git -C <wt2> fetch origin` if remote-backed, then `git -C <wt2> rebase feat/<slug>` (or `merge --ff-only` / `checkout --detach` for read-only test runners).
+3. Record `git -C <wt2> rev-parse --short HEAD` in the test/bug report.
+
+### B. Environment, Dependency & State Isolation
+`kouenSpawnWorker` has no `env` parameter, so source the generated per-worktree env file (stored under `.kouen-worktrees/.env-<role>-<slug>` outside the checkout so `git status` stays clean) at the start of worker commands:
+```bash
+set -a && source "<repo>/.kouen-worktrees/.env-<role>-<slug>" && set +a
+```
+- **Ports & Kouen daemon:** use `$PORT`, `$TEST_PORT`, `$KOUEN_HOME` (`/tmp/kouen-wt-<hash>`, safely under Darwin's 104-byte `sun_path` socket limit), and `$TMPDIR`; never hardcode `:3000`/`:8080` or share production `KOUEN_HOME`.
+- **SwiftPM / Xcode:** each worktree isolates `<wt>/.build` and `<wt>/.swiftpm`; never share `--scratch-path` or `DerivedData` (`xcodebuild -derivedDataPath "$WT_PATH/.derivedData"`). `Scripts/preview.sh` already isolates `PREVIEW_KOUEN_HOME` per checkout.
+- **Node / Python / Rust:** never symlink `node_modules` across worktrees (`CASE-041`); install per worktree (`npm ci`, `pnpm` store, or `kouen.json` `setupScript`). Isolate `.venv`, `PYTEST_BASETEMP="$TMPDIR/pytest"`, and `CARGO_TARGET_DIR="$WT_PATH/target"` if globally overridden.
+- **DBs & test outputs:** keep SQLite files under `$TMPDIR/`, scope Postgres/Redis/Docker by `${KOUEN_WORKTREE_SLUG}-${KOUEN_WORKTREE_ROLE}`, and set `PLAYWRIGHT_OUTPUT_DIR="$TMPDIR/pw-results"`.
+
+### C. Pre-Merge Preflight & Sequential Integration
+1. Freeze shared interfaces/seams on the base branch and keep shared barrels/registries (`Package.swift`, `ToolRegistry.swift`, `CHANGELOG.md`) single-writer post-merge.
+2. Before merging, run the non-destructive preflight check (dirty status, disjoint file diffs, and `git merge-tree --write-tree` dry-run):
+   ```bash
+   Scripts/kouen-parallel-team.sh <slug> --check
+   ```
+3. Merge branches sequentially into your integration/PR branch and run the full build + test suite after each merge (human-gated merge to `main` per `docs/orchestrator-contract.md`).
+
+---
+
+## 3. Kouen ↔ Orca Bridge (MCP + CLI)
 
 Because both Kouen and Orca own their own PTY daemon and worktree lifecycle, **do not share or splice their daemons directly**. Connect them at the **MCP / CLI** layer instead:
 
@@ -63,7 +94,7 @@ orca agent-context
 
 ---
 
-## 3. Resuming Sessions Anywhere (`claude --resume` / `agy --conversation`)
+## 4. Resuming Sessions Anywhere (`claude --resume` / `agy --conversation`)
 
 When returning to a task or switching between Kouen, Orca, or another terminal:
 
