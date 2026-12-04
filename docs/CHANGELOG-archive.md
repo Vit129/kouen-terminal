@@ -2,6 +2,33 @@
 
 Older releases. See [CHANGELOG.md](../CHANGELOG.md) for recent versions.
 
+## [4.26.1] - 2026-12-02
+
+### Fixed
+- New pane inherits the agent's worktree, not the shell's repo root ([`ddccf33`](https://github.com/Vit129/kouen-terminal/commit/ddccf33ad6fcce03d182d40ed3e2d3ebf10761ee))
+
+## [4.26.0] - 2026-12-02
+
+### Added
+- Launchd runner for scheduled jobs ([#184](https://github.com/Vit129/kouen-terminal/pull/184)) ([`3bf595a`](https://github.com/Vit129/kouen-terminal/commit/3bf595a7804ed13897ed1bcfaf58da5982cab414))
+- Fresh/Reuse session mode for scheduled jobs ([#185](https://github.com/Vit129/kouen-terminal/pull/185)) ([`8e46c4b`](https://github.com/Vit129/kouen-terminal/commit/8e46c4b67d1dcd9372b2a779972e99557a24891d))
+- Register launched Other project into matching sidebar category ([`3c8cff8`](https://github.com/Vit129/kouen-terminal/commit/3c8cff830397e931768a1c3af7fd35c1e9011d72))
+- Fix sidebar JOBS card wrapping and redesign New Automation sheet ([`c198e40`](https://github.com/Vit129/kouen-terminal/commit/c198e402247158e45bbf37a9fbca3076396dabff))
+- Reuse picker agents/models, prefill custom cron, and add info popovers ([`492b31e`](https://github.com/Vit129/kouen-terminal/commit/492b31e150e313e878dfb0a59b11bdf6f81762c0))
+- Allow New Folder in Browse and auto-match project category ([`9e8ea27`](https://github.com/Vit129/kouen-terminal/commit/9e8ea272a7f95d32cf8e5e9f05485e198be4c1ab))
+- Add PR badge, checks dot, and mergePR context menu to session cards ([`e4b3b3b`](https://github.com/Vit129/kouen-terminal/commit/e4b3b3b26482ab8ffb5ccadc7ae7ed744f14873f))
+- Add per-pane agent auto-recovery matrix, throttle, and retry UI ([`2081f7e`](https://github.com/Vit129/kouen-terminal/commit/2081f7e39a500869651882e7381f22ba76d3bc52))
+
+### Fixed
+- Auto-update compares the newest release tag ([#186](https://github.com/Vit129/kouen-terminal/pull/186)) ([`f5eb82e`](https://github.com/Vit129/kouen-terminal/commit/f5eb82ee780d97d52711cc636cbe3d4adbaa302a))
+- Other project button in the agent picker responds ([`f5f4953`](https://github.com/Vit129/kouen-terminal/commit/f5f4953ecd2980d721f15977ca4a3345cdf873fc))
+- Populate Other project from sidebar Session panel ([`463e375`](https://github.com/Vit129/kouen-terminal/commit/463e375632d0e0f9ac69b96ca72ec8ec54f1e23b))
+- Preserve draft selection across Browse panel and tighten tab bar buttons ([`072a40f`](https://github.com/Vit129/kouen-terminal/commit/072a40fd11a24b63734a1a297a35a9af12f78277))
+- Allow creating new folder in Browse panel ([`6a21d88`](https://github.com/Vit129/kouen-terminal/commit/6a21d88c46afcd6072bef5d02b636cb5271c46aa))
+- Infer sidebar category from existing projects when sourceFolder is nil ([`378cd9d`](https://github.com/Vit129/kouen-terminal/commit/378cd9dd8d1b37d9b780dd6728cce92733e6d0a5))
+- Disable worktree option for non-git Other project folders ([`9eb78aa`](https://github.com/Vit129/kouen-terminal/commit/9eb78aabc2a15b73a6a4b09f4bd18d246394c872))
+- Filter out vendor updaters and KeepAlive daemons from LaunchAgents ([`ce79630`](https://github.com/Vit129/kouen-terminal/commit/ce7963039b8f2d226c4ed7eea7ec2d77b3111df4))
+
 ## [4.25.1] - 2026-12-01
 
 ### Added

@@ -23,16 +23,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Use non-blocking NSOpenPanel and add Open in App to sidebar session cards ([`50ae521`](https://github.com/Vit129/kouen-terminal/commit/50ae5215403f5eb6cdaa31c06953dae6c22e6d3e))
 - Address review findings 1-5 (agy draft) ([`3301fa7`](https://github.com/Vit129/kouen-terminal/commit/3301fa7030d739be2a0000776328f6635e279717))
 
-
-## [4.27.5] - 2026-12-03
-
-### Added
-- Move CPU/RAM to tab bar, poll all panes via IPC pid, show AI icons, resume idle agents ([`5fb65ae`](https://github.com/Vit129/kouen-terminal/commit/5fb65aef34dce583bd0293add21c5f6bfd708367))
-
-### Fixed
-- Use ultraThinMaterial for pinned group headers ([`12ea463`](https://github.com/Vit129/kouen-terminal/commit/12ea4635ca2bf0adcf5f90d0c15118ec535135b3))
-
-
 ## [4.27.4] - 2026-12-03
 
 ### Added
