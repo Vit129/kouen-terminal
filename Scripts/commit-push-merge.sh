@@ -73,10 +73,16 @@ if [[ -n "$(git status --porcelain)" ]]; then
     echo "Empty commit message — aborting." >&2
     exit 1
   fi
+  untracked="$(git ls-files --others --exclude-standard)"
+  if [[ -n "$untracked" ]]; then
+    echo "Untracked files found; commit them yourself or remove/ignore them, then rerun:" >&2
+    echo "$untracked" >&2
+    exit 1
+  fi
   product=()
   while IFS= read -r -d '' file; do
     product+=("$file")
-  done < <(git ls-files -z --modified --deleted --others --exclude-standard)
+  done < <(git ls-files -z --modified --deleted)
   if ((${#product[@]})); then git add -- "${product[@]}"; fi
 
   # A release commit (full-cycle.sh's Step 2 stages Info.plist on every bump) needs a
