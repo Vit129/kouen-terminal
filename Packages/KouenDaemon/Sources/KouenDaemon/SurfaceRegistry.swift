@@ -25,7 +25,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
     public typealias ResumeWriter = @Sendable (String, String) -> Void
 
     private let sessionIDResolver: SessionIDResolver
-    private let orphanReaper: OrphanReaper
+    private let customOrphanReaper: OrphanReaper?
+    private let asyncOrphanReaper: (@Sendable (AgentKind, Int32?, String?, Date?) -> Void)?
     private let customResumeWriter: ResumeWriter?
     private let shellReadinessTimeout: TimeInterval
     /// One-shot first-run / post-update banner, consumed by the first freshly created
@@ -68,6 +69,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         var scannedGeneration: UInt64 = 0
         var sawOutput = false
         var sawPromptMark = false
+        var promptMarkMatchCount = 0
         var sawBell = false
         var lastOutput = Date()
         /// OSC-aware bell-scan state, carried across PTY chunks (a sequence can split over reads).
@@ -80,6 +82,28 @@ public final class SurfaceRegistry: @unchecked Sendable {
             scannedGeneration = outputGeneration
             return true
         }
+    }
+
+    private static let promptMarkBytes: [UInt8] = [0x1B, 0x5D, 0x31, 0x33, 0x33, 0x3B, 0x41] // ESC ] 1 3 3 ; A
+
+    /// Scan `data` for the OSC 133;A prompt mark (`ESC ] 1 3 3 ; A`), threading `matchedCount`
+    /// across calls so sequences split across PTY chunks or surrounded by incomplete UTF-8
+    /// sequences are still detected without allocating a `String`.
+    static func scanForPromptMark(_ data: Data, matchedCount: inout Int) -> Bool {
+        for byte in data {
+            if byte == promptMarkBytes[matchedCount] {
+                matchedCount += 1
+                if matchedCount == promptMarkBytes.count {
+                    matchedCount = 0
+                    return true
+                }
+            } else if byte == promptMarkBytes[0] {
+                matchedCount = 1
+            } else {
+                matchedCount = 0
+            }
+        }
+        return false
     }
 
     /// State for the lightweight bell scan in `noteSurfaceOutput`. A BEL (0x07) is a real terminal
@@ -162,15 +186,34 @@ public final class SurfaceRegistry: @unchecked Sendable {
 
     private let persistedDefaultShell: String?
 
-    public init(
+    public convenience init(
         enableVersionBanner: Bool = false,
         sessionIDResolver: @escaping SessionIDResolver = SurfaceRegistry.defaultSessionIDResolver,
-        orphanReaper: @escaping OrphanReaper = SurfaceRegistry.defaultOrphanReaper,
+        orphanReaper: OrphanReaper? = nil,
+        resumeWriter: ResumeWriter? = nil,
+        shellReadinessTimeout: TimeInterval = 3.0
+    ) {
+        self.init(
+            enableVersionBanner: enableVersionBanner,
+            sessionIDResolver: sessionIDResolver,
+            orphanReaper: orphanReaper,
+            asyncOrphanReaper: nil,
+            resumeWriter: resumeWriter,
+            shellReadinessTimeout: shellReadinessTimeout
+        )
+    }
+
+    init(
+        enableVersionBanner: Bool = false,
+        sessionIDResolver: @escaping SessionIDResolver = SurfaceRegistry.defaultSessionIDResolver,
+        orphanReaper: OrphanReaper? = nil,
+        asyncOrphanReaper: (@Sendable (AgentKind, Int32?, String?, Date?) -> Void)? = nil,
         resumeWriter: ResumeWriter? = nil,
         shellReadinessTimeout: TimeInterval = 3.0
     ) {
         self.sessionIDResolver = sessionIDResolver
-        self.orphanReaper = orphanReaper
+        self.customOrphanReaper = orphanReaper
+        self.asyncOrphanReaper = asyncOrphanReaper
         self.customResumeWriter = resumeWriter
         self.shellReadinessTimeout = shellReadinessTimeout
         self.hookExecutionHelper = HookExecutor(hookRegistry: hookRegistry, hookQueue: hookQueue)
@@ -256,8 +299,10 @@ public final class SurfaceRegistry: @unchecked Sendable {
         monitors[surfaceKey, default: SurfaceMonitor()].outputGeneration &+= 1
         monitors[surfaceKey, default: SurfaceMonitor()].lastOutput = Date()
         if !monitors[surfaceKey, default: SurfaceMonitor()].sawPromptMark,
-           let text = String(data: data, encoding: .utf8),
-           text.contains("\u{1b}]133;A") {
+           Self.scanForPromptMark(
+               data,
+               matchedCount: &monitors[surfaceKey, default: SurfaceMonitor()].promptMarkMatchCount
+           ) {
             monitors[surfaceKey, default: SurfaceMonitor()].sawPromptMark = true
         }
         // Parser-aware bell: a raw `data.contains(0x07)` mistakes the OSC-terminator BEL that shell
@@ -2641,14 +2686,33 @@ public final class SurfaceRegistry: @unchecked Sendable {
                 rec.state = decision.state
                 rec.lastUpdatedAt = now
                 if let cmd = decision.resumeCommand, let pty = sessions[key] {
-                    let priorPID = tab.paneAgents?[key]?.pid
-                    orphanReaper(rec.agentKind, priorPID, rec.agentSessionID)
+                    let priorAgent = tab.paneAgents?[key]
+                    let priorPID = priorAgent?.pid
+                    let pidRecordedAt = priorAgent?.lastActivityAt
+                    if let customOrphanReaper {
+                        customOrphanReaper(rec.agentKind, priorPID, rec.agentSessionID)
+                    }
                     rec.attemptCount += 1
                     rec.lastRespawnAttemptAt = now
                     if let sid = rec.agentSessionID, !sid.isEmpty {
                         liveSessionIDs.insert(sid)
                     }
-                    scheduleResumeWrite(surfaceKey: key, pty: pty, command: cmd)
+                    let customAsyncReaper = self.asyncOrphanReaper
+                    let agentKind = rec.agentKind
+                    let agentSessionID = rec.agentSessionID
+                    let reaperWork: (@Sendable () -> Void)? = customOrphanReaper == nil ? { @Sendable in
+                        if let customAsyncReaper {
+                            customAsyncReaper(agentKind, priorPID, agentSessionID, pidRecordedAt)
+                        } else {
+                            Self.reapOrphanedAgent(
+                                kind: agentKind,
+                                priorPID: priorPID,
+                                sessionID: agentSessionID,
+                                pidRecordedAt: pidRecordedAt
+                            )
+                        }
+                    } : nil
+                    scheduleResumeWrite(surfaceKey: key, pty: pty, command: cmd, beforeWait: reaperWork)
                 }
                 editor.setSurfaceRecovery(rec, forSurfaceKey: key)
                 didUpdateRecovery = true
@@ -2670,60 +2734,133 @@ public final class SurfaceRegistry: @unchecked Sendable {
         }
     }
 
+    struct OrphanProcessInfo: Sendable {
+        let ppid: UInt32
+        let startTime: Date
+        let execName: String
+    }
+
+    struct OrphanProcessSeam: Sendable {
+        var isAlive: @Sendable (Int32) -> Bool
+        var inspect: @Sendable (Int32) -> OrphanProcessInfo?
+        var claudeSessionID: @Sendable (Int32) -> String?
+        var sendSignal: @Sendable (Int32, Int32) -> Int32
+        var sleepMicroseconds: @Sendable (useconds_t) -> Void
+
+        static let live = OrphanProcessSeam(
+            isAlive: { pid in kill(pid, 0) == 0 },
+            inspect: { pid in
+                var info = proc_bsdinfo()
+                let size = MemoryLayout<proc_bsdinfo>.stride
+                let read = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(size))
+                guard read == size else { return nil }
+                let startTime = Date(
+                    timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec) + TimeInterval(info.pbi_start_tvusec) / 1_000_000
+                )
+                var pathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+                let pathLen = proc_pidpath(pid, &pathBuf, UInt32(pathBuf.count))
+                let execName: String
+                if pathLen > 0 {
+                    let bytes = pathBuf.prefix(Int(pathLen)).map { UInt8(bitPattern: $0) }
+                    execName = URL(fileURLWithPath: String(decoding: bytes, as: UTF8.self)).lastPathComponent.lowercased()
+                } else {
+                    execName = withUnsafeBytes(of: info.pbi_name) { raw in
+                        let cstr = raw.bindMemory(to: CChar.self)
+                        return String(cString: cstr.baseAddress!).lowercased()
+                    }
+                }
+                return OrphanProcessInfo(ppid: info.pbi_ppid, startTime: startTime, execName: execName)
+            },
+            claudeSessionID: { pid in ClaudeSessionLocator.sessionID(pid: pid) },
+            sendSignal: { pid, sig in kill(pid, sig) },
+            sleepMicroseconds: { usleep($0) }
+        )
+    }
+
     public static let defaultOrphanReaper: OrphanReaper = { kind, priorPID, sessionID in
+        reapOrphanedAgent(kind: kind, priorPID: priorPID, sessionID: sessionID, pidRecordedAt: nil)
+    }
+
+    static func reapOrphanedAgent(
+        kind: AgentKind,
+        priorPID: Int32?,
+        sessionID: String?,
+        pidRecordedAt: Date? = nil,
+        seam: OrphanProcessSeam = .live,
+        sessionsDir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/sessions")
+    ) {
         if let pid = priorPID, pid > 0 {
-            terminateIfOrphanedAgent(pid: pid, kind: kind)
+            terminateIfOrphanedAgent(
+                pid: pid,
+                kind: kind,
+                expectedSessionID: sessionID,
+                pidRecordedAt: pidRecordedAt,
+                seam: seam
+            )
         }
         if kind == .claudeCode, let sid = sessionID, !sid.isEmpty {
-            let sessionsDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/sessions")
             if let files = try? FileManager.default.contentsOfDirectory(at: sessionsDir, includingPropertiesForKeys: nil) {
                 for url in files where url.pathExtension == "json" {
                     let stem = url.deletingPathExtension().lastPathComponent
                     guard let pid = Int32(stem), pid > 0,
                           let foundSID = ClaudeSessionLocator.sessionID(pid: pid, sessionsDir: sessionsDir),
                           foundSID == sid else { continue }
-                    terminateIfOrphanedAgent(pid: pid, kind: kind)
+                    terminateIfOrphanedAgent(
+                        pid: pid,
+                        kind: kind,
+                        expectedSessionID: sid,
+                        pidRecordedAt: pidRecordedAt,
+                        sessionIDMatched: true,
+                        seam: seam
+                    )
                 }
             }
         }
     }
 
-    private static func terminateIfOrphanedAgent(pid: Int32, kind: AgentKind) {
-        guard pid > 1, kill(pid, 0) == 0 else { return }
-        var info = proc_bsdinfo()
-        let size = MemoryLayout<proc_bsdinfo>.stride
-        let read = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(size))
-        guard read == size, info.pbi_ppid == 1 else { return }
+    static func terminateIfOrphanedAgent(
+        pid: Int32,
+        kind: AgentKind,
+        expectedSessionID: String? = nil,
+        pidRecordedAt: Date? = nil,
+        sessionIDMatched: Bool = false,
+        seam: OrphanProcessSeam = .live
+    ) {
+        guard pid > 1, seam.isAlive(pid) else { return }
+        guard let proc = seam.inspect(pid), proc.ppid == 1 else { return }
 
-        var pathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
-        let pathLen = proc_pidpath(pid, &pathBuf, UInt32(pathBuf.count))
-        let execName: String
-        if pathLen > 0 {
-            let bytes = pathBuf.prefix(Int(pathLen)).map { UInt8(bitPattern: $0) }
-            execName = URL(fileURLWithPath: String(decoding: bytes, as: UTF8.self)).lastPathComponent.lowercased()
-        } else {
-            execName = withUnsafeBytes(of: info.pbi_name) { raw in
-                let cstr = raw.bindMemory(to: CChar.self)
-                return String(cString: cstr.baseAddress!).lowercased()
-            }
-        }
         let matchesKind: Bool
         switch kind {
         case .claudeCode:
-            matchesKind = execName.contains("claude") || execName == "node"
+            matchesKind = proc.execName.contains("claude") || proc.execName == "node"
         case .antigravity:
-            matchesKind = execName.contains("agy") || execName.contains("antigravity") || execName == "node"
+            matchesKind = proc.execName.contains("agy") || proc.execName.contains("antigravity") || proc.execName == "node"
         default:
             matchesKind = false
         }
         guard matchesKind else { return }
 
-        _ = kill(pid, SIGTERM)
+        // Prove process identity before killing: a stale saved PID can be recycled by the OS
+        // onto an unrelated orphaned process (e.g. a `node` dev server with ppid == 1).
+        let claudeSessionMatches: Bool = {
+            if sessionIDMatched { return true }
+            guard kind == .claudeCode, let expected = expectedSessionID, !expected.isEmpty else {
+                return false
+            }
+            return seam.claudeSessionID(pid) == expected
+        }()
+        let startTimeMatches: Bool = {
+            guard let recordedAt = pidRecordedAt else { return false }
+            return proc.startTime <= recordedAt
+        }()
+        guard claudeSessionMatches || startTimeMatches else { return }
+
+        _ = seam.sendSignal(pid, SIGTERM)
         for _ in 0..<6 {
-            usleep(50_000)
-            if kill(pid, 0) != 0 { return }
+            seam.sleepMicroseconds(50_000)
+            if !seam.isAlive(pid) { return }
         }
-        _ = kill(pid, SIGKILL)
+        _ = seam.sendSignal(pid, SIGKILL)
     }
 
     private func isShellReadyForResume(surfaceKey: String) -> Bool {
@@ -2734,10 +2871,16 @@ public final class SurfaceRegistry: @unchecked Sendable {
         return m.sawOutput && Date().timeIntervalSince(m.lastOutput) >= 0.25
     }
 
-    private func scheduleResumeWrite(surfaceKey: String, pty: RealPty, command: String) {
+    private func scheduleResumeWrite(
+        surfaceKey: String,
+        pty: RealPty,
+        command: String,
+        beforeWait: (@Sendable () -> Void)? = nil
+    ) {
         let timeout = shellReadinessTimeout
         let writer = customResumeWriter
         DispatchQueue.global(qos: .utility).async { [weak self, weak pty] in
+            beforeWait?()
             let deadline = Date().addingTimeInterval(timeout)
             while Date() < deadline {
                 guard let self, pty != nil else { return }
