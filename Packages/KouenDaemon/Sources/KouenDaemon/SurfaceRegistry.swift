@@ -118,18 +118,25 @@ public final class SurfaceRegistry: @unchecked Sendable {
         return false
     }
 
-    /// Extract the exit status of the last `ESC ] 133 ; D ; <code>` in `data` (nil if none).
-    static func scanForCommandExit(_ data: Data) -> Int32? {
-        let needle = Data([0x1B, 0x5D, 0x31, 0x33, 0x33, 0x3B, 0x44, 0x3B]) // ESC ] 133;D;
-        var result: Int32?
+    /// Scan `data` for the last `ESC ] 133 ; D [; <code>]`.
+    /// Returns `.some(code)` when an exit code is present, `.some(nil)` when `OSC 133;D` has no
+    /// exit code, or `nil` when `data` contains no `OSC 133;D` sequence.
+    static func scanForCommandExit(_ data: Data) -> Int32?? {
+        let needle = Data([0x1B, 0x5D, 0x31, 0x33, 0x33, 0x3B, 0x44]) // ESC ] 133;D
+        var result: Int32??
         var from = data.startIndex
         while let r = data.range(of: needle, in: from..<data.endIndex) {
-            var digits = ""
-            var i = r.upperBound
-            while i < data.endIndex, data[i] >= 0x30, data[i] <= 0x39, digits.count < 4 {
-                digits.append(Character(UnicodeScalar(data[i]))); i += 1
+            let i = r.upperBound
+            if i < data.endIndex, data[i] == 0x3B { // ';'
+                var digits = ""
+                var j = i + 1
+                while j < data.endIndex, data[j] >= 0x30, data[j] <= 0x39, digits.count < 4 {
+                    digits.append(Character(UnicodeScalar(data[j]))); j += 1
+                }
+                result = .some(Int32(digits))
+            } else if i < data.endIndex, data[i] == 0x07 || data[i] == 0x1B { // BEL or ST
+                result = .some(nil)
             }
-            if let v = Int32(digits) { result = v }
             from = r.upperBound
         }
         return result

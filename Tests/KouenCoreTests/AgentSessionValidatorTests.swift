@@ -40,6 +40,12 @@ final class AgentSessionValidatorTests: XCTestCase {
         XCTAssertEqual(exists(.antigravity, sid), .exists)
     }
 
+    func testAntigravityUnreadableDBIsUnknown() throws {
+        let sid = "986754e3-0000-0000-0000-000000000001"
+        try touch(".gemini/antigravity-cli/conversation_summaries.db")
+        XCTAssertEqual(exists(.antigravity, sid), .unknown)
+    }
+
     func testCodex() throws {
         XCTAssertEqual(exists(.codex, "019a-1"), .unknown)
         try touch(".codex/sessions/2026/12/04/rollout-2026-12-04T10-00-00-019a-1.jsonl")
