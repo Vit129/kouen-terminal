@@ -19,6 +19,7 @@ enum AgentProcessProbe {
         p.standardError = FileHandle.nullDevice
         defer { try? out.fileHandleForReading.close() }
         do { try p.run() } catch { try? out.fileHandleForWriting.close(); return nil }
+        try? out.fileHandleForWriting.close()
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         guard p.terminationStatus == 0 else { return nil }

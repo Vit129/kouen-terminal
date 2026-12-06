@@ -41,13 +41,17 @@ public enum AgentSessionValidator: Sendable {
             let bases = [".gemini/antigravity-cli", ".gemini/antigravity"].map { home.appendingPathComponent($0, isDirectory: true) }
             let present = bases.filter { FileManager.default.fileExists(atPath: $0.path) }
             guard !present.isEmpty else { return .unknown }
+            var hadUnreadableDB = false
             for base in present {
                 if FileManager.default.fileExists(atPath: base.appendingPathComponent("brain/\(sid)").path) { return .exists }
                 let db = base.appendingPathComponent("conversation_summaries.db")
                 if let found = rowExists(db: db, sql: "SELECT 1 FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", arg: sid) {
                     if found { return .exists }
+                } else if FileManager.default.fileExists(atPath: db.path) {
+                    hadUnreadableDB = true
                 }
             }
+            if hadUnreadableDB { return .unknown }
             return .missing(reason: "Antigravity conversation \(short)… not found on disk")
         case .codex:
             let root = home.appendingPathComponent(".codex", isDirectory: true)
