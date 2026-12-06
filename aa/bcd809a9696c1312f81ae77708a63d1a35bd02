@@ -1,0 +1,19 @@
+Packages/KouenCore/Sources/KouenCore/Recovery/AgentSessionValidator.swift
+  s_5acb165f943daa::t_61be251bd7d688 44,50-51,54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aabcd809a9696c1312f81ae77708a63d1a35bd02",
+  "prompts": {},
+  "sessions": {
+    "s_5acb165f943daa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9f2ee3fd-714f-4c87-bb21-f457aa746553",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
