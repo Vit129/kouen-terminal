@@ -3807,7 +3807,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         if let model = options?.model, !model.isEmpty, !AutomationOptions.isValidModel(model) {
             return "invalid model"
         }
-        if let effort = options?.effort, !effort.isEmpty, !AutomationOptions.allowedEfforts.contains(effort) {
+        if let effort = options?.effort, !effort.isEmpty, !AutomationOptions.isValidEffort(effort) {
             return "invalid effort"
         }
         if let cmd = options?.precheckCommand, cmd.count > 4096 {

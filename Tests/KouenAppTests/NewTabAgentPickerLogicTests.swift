@@ -158,6 +158,26 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
         XCTAssertTrue(claude.contains("claude-opus-5-5"))
     }
 
+    func testPickerEffortsUseDiscoveredListElseFallback() {
+        XCTAssertEqual(NewTabAgentPickerLogic.efforts(for: .claudeCode, agyCatalog: nil, claudeEfforts: ["low", "ultra"]), ["low", "ultra"])
+        XCTAssertEqual(NewTabAgentPickerLogic.efforts(for: .claudeCode, agyCatalog: nil, claudeEfforts: nil),
+                       AutomationFormChoices.efforts(for: .claudeCode))
+        let agy = AgyModelCatalog.parse("gemini-4-neon-high\tGemini 4 Neon (High)\n")
+        XCTAssertEqual(NewTabAgentPickerLogic.efforts(for: .antigravity, agyCatalog: agy, claudeEfforts: ["max"]), ["high"])
+    }
+
+    func testValidateEffortIsSafeTokenAndInDiscoveredList() {
+        let claude = choice(for: .claudeCode)
+        func check(_ effort: String, _ discovered: [String]?) -> String? {
+            NewTabAgentPickerLogic.validate(.init(agent: claude, effort: effort), repoRoot: nil, discoveredEfforts: discovered)
+        }
+        XCTAssertNil(check("ultra", ["low", "ultra"]))
+        XCTAssertNil(check("ultra", nil))
+        XCTAssertEqual(check("max", ["low", "ultra"]), "Invalid effort level")
+        XCTAssertEqual(check("rm -rf", nil), "Invalid effort level")
+        XCTAssertEqual(check("LOW", ["LOW"]), "Invalid effort level")
+    }
+
     func testDefaultsLoadFallsBackToFirstAgent() {
         let suiteName = "NewTabAgentPickerDefaultsTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

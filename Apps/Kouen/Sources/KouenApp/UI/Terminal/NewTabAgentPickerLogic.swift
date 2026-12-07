@@ -267,10 +267,35 @@ public enum NewTabAgentPickerLogic {
         }
     }
 
+    /// Effort levels the CLIs reported at runtime, nil when none were discovered (not installed, or
+    /// the other agent kinds, which keep their static catalog).
+    public static func discoveredEfforts(
+        for kind: AgentKind,
+        agyCatalog: AgyModelCatalog.Catalog?,
+        claudeEfforts: [String]?
+    ) -> [String]? {
+        switch kind {
+        case .claudeCode: return claudeEfforts
+        case .antigravity: return agyCatalog?.efforts.filter(AutomationOptions.isValidEffort)
+        default: return nil
+        }
+    }
+
+    /// Discovered levels when there are any, else the static catalog levels.
+    public static func efforts(
+        for kind: AgentKind,
+        agyCatalog: AgyModelCatalog.Catalog?,
+        claudeEfforts: [String]?
+    ) -> [String] {
+        discoveredEfforts(for: kind, agyCatalog: agyCatalog, claudeEfforts: claudeEfforts)
+            ?? AutomationFormChoices.efforts(for: kind)
+    }
+
     public static func validate(
         _ s: Selection,
         repoRoot: String?,
-        otherProjectIsGitRepo: Bool = true
+        otherProjectIsGitRepo: Bool = true,
+        discoveredEfforts: [String]? = nil
     ) -> String? {
         let trimmedPrompt = s.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let kind = s.agent?.kind else {
@@ -288,7 +313,10 @@ public enum NewTabAgentPickerLogic {
         }
 
         if AgentLaunchCommands.supportsEffort(kind: kind), let effort = s.effort {
-            if !AutomationOptions.allowedEfforts.contains(effort) {
+            if !AutomationOptions.isValidEffort(effort) {
+                return "Invalid effort level"
+            }
+            if let discoveredEfforts, !discoveredEfforts.isEmpty, !discoveredEfforts.contains(effort) {
                 return "Invalid effort level"
             }
         }

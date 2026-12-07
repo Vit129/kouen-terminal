@@ -68,6 +68,7 @@ struct NewTabAgentPickerView: View {
     @State private var otherProjectIsGitRepo = true
     @State private var agyCatalog: AgyModelCatalog.Catalog?
     @State private var claudeModels: [String]?
+    @State private var claudeEfforts: [String]?
 
     init(
         agents: [AutomationFormChoices.AgentChoice] = NewTabAgentPickerLogic.agentChoices(),
@@ -102,8 +103,21 @@ struct NewTabAgentPickerView: View {
         NewTabAgentPickerLogic.validate(
             selection,
             repoRoot: repoRoot,
-            otherProjectIsGitRepo: otherProjectIsGitRepo
+            otherProjectIsGitRepo: otherProjectIsGitRepo,
+            discoveredEfforts: selectedKind.flatMap {
+                NewTabAgentPickerLogic.discoveredEfforts(for: $0, agyCatalog: agyCatalog, claudeEfforts: claudeEfforts)
+            }
         )
+    }
+
+    /// `agy models` hits the network and `claude --help` spawns the CLI; keep both off the main thread.
+    private func loadCatalogs(force: Bool) async {
+        async let agy = Task.detached(priority: .userInitiated) { AgyModelCatalog.current(force: force) }.value
+        async let models = Task.detached(priority: .utility) { ClaudeModelCatalog.current(force: force) }.value
+        async let efforts = Task.detached(priority: .utility) { ClaudeModelCatalog.currentEfforts(force: force) }.value
+        agyCatalog = await agy
+        claudeModels = await models
+        claudeEfforts = await efforts
     }
 
     var body: some View {
@@ -140,7 +154,19 @@ struct NewTabAgentPickerView: View {
             if supportsModel, let kind = selectedKind {
                 let models = NewTabAgentPickerLogic.models(for: kind, agyCatalog: agyCatalog, claudeModels: claudeModels)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Model").font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Text("Model").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button {
+                            Task { await loadCatalogs(force: true) }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Refresh models and effort levels")
+                        .accessibilityLabel("Refresh models")
+                        .accessibilityIdentifier("newTabPicker.refreshModels")
+                    }
                     Picker("Model", selection: $selection.model) {
                         Text("Default").tag("")
                         ForEach(models, id: \.self) { m in
@@ -158,9 +184,7 @@ struct NewTabAgentPickerView: View {
 
             // Effort
             if supportsEffort, let kind = selectedKind {
-                let efforts = kind == .antigravity && agyCatalog != nil
-                    ? agyCatalog!.efforts.filter(AutomationOptions.allowedEfforts.contains)
-                    : AutomationFormChoices.efforts(for: kind)
+                let efforts = NewTabAgentPickerLogic.efforts(for: kind, agyCatalog: agyCatalog, claudeEfforts: claudeEfforts)
                 if !efforts.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Effort").font(.caption).foregroundStyle(.secondary)
@@ -226,13 +250,7 @@ struct NewTabAgentPickerView: View {
         }
         .padding(14)
         .frame(width: 380)
-        .task {
-            // `agy models` hits the network; keep it off the main thread.
-            agyCatalog = await Task.detached(priority: .userInitiated) { AgyModelCatalog.current() }.value
-        }
-        .task {
-            claudeModels = await Task.detached(priority: .utility) { ClaudeModelCatalog.current() }.value
-        }
+        .task { await loadCatalogs(force: false) }
         .task(id: selection.projectPath) {
             guard let path = selection.projectPath, !path.isEmpty else {
                 otherProjectIsGitRepo = true

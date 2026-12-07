@@ -157,13 +157,18 @@ public struct AutomationOptions: Codable, Sendable, Equatable {
         self.sessionMode = sessionMode
     }
 
-    public static let allowedEfforts = ["low", "medium", "high", "xhigh", "max"]
     public static let allowedWorkspaceModes = ["current", "worktree"]
     public static let allowedSessionModes = ["fresh", "reuse"]
     public static let defaultPrecheckTimeoutSeconds = 60
 
     public func clampedTimeout() -> Int {
         min(600, max(1, precheckTimeoutSeconds ?? Self.defaultPrecheckTimeoutSeconds))
+    }
+
+    /// Strict token `^[a-z]{1,16}$` because `effort` is typed into a PTY shell line. Which efforts
+    /// exist comes from the CLI at runtime (`claude --help`, `agy models`), so no fixed list here.
+    public static func isValidEffort(_ s: String) -> Bool {
+        (1...16).contains(s.utf8.count) && s.utf8.allSatisfy { $0 >= 0x61 && $0 <= 0x7A }
     }
 
     /// Strict allowlist `^[A-Za-z0-9._:/-]{1,64}$` because `model` is typed into a PTY shell line.

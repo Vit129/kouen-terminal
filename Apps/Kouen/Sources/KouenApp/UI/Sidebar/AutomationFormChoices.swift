@@ -121,7 +121,7 @@ public enum AutomationFormChoices {
     ) -> [String] {
         guard let kind, AgentLaunchCommands.supportsEffort(kind: kind) else { return [] }
         let levels = catalog[kind]?.effortLevels ?? []
-        return levels.filter { AutomationOptions.allowedEfforts.contains($0) }
+        return levels.filter(AutomationOptions.isValidEffort)
     }
 
     public static func effortLabel(_ level: String) -> String {

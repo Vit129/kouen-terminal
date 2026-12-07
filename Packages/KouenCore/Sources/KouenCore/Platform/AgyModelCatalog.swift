@@ -11,9 +11,12 @@ public enum AgyModelCatalog {
     }
 
     private static let effortOrder = ["low", "medium", "high", "xhigh", "max"]
+    /// Guards `cached` only, never held across the subprocess.
     private static let lock = NSLock()
+    /// Serializes refreshes so concurrent first calls share one `agy models` run.
+    private static let loadLock = NSLock()
     nonisolated(unsafe) private static var cached: (catalog: Catalog, at: Date)?
-    private static let ttl: TimeInterval = 6 * 3600
+    static let ttl: TimeInterval = 10 * 60
 
     /// `agy models` prints `gemini-3.8-flash-high<TAB>Gemini 3.8 Flash (High)` per model×effort.
     /// Folds those into base names (what `/model` takes) plus the set of efforts seen.
@@ -33,14 +36,26 @@ public enum AgyModelCatalog {
         return Catalog(models: models, efforts: effortOrder.filter(efforts.contains))
     }
 
-    /// The cached catalog, refreshed by running `agy models` when stale. Blocks (call off the
-    /// main thread); nil when agy isn't installed or prints nothing usable.
-    public static func current(resolveExecutable: (String) -> String? = defaultResolve) -> Catalog? {
-        lock.lock(); defer { lock.unlock() }
-        if let cached, Date().timeIntervalSince(cached.at) < ttl { return cached.catalog }
-        guard let bin = resolveExecutable("agy") else { return cached?.catalog }
-        guard let catalog = load(executable: bin) else { return cached?.catalog }
-        cached = (catalog, Date())
+    /// The cached catalog, refreshed by running `agy models` when stale or when `force` is set
+    /// (the picker's refresh button). Blocks (call off the main thread); nil when agy isn't
+    /// installed or prints nothing usable.
+    public static func current(force: Bool = false, resolveExecutable: (String) -> String? = defaultResolve) -> Catalog? {
+        func fresh() -> Catalog? {
+            lock.lock(); defer { lock.unlock() }
+            guard !force, let cached, Date().timeIntervalSince(cached.at) < ttl else { return nil }
+            return cached.catalog
+        }
+        if let hit = fresh() { return hit }
+        let started = Date()
+        loadLock.lock(); defer { loadLock.unlock() }
+        // A caller that waited on loadLock reuses the run that just finished, even when forcing.
+        lock.lock()
+        if let cached, cached.at >= started { lock.unlock(); return cached.catalog }
+        if !force, let cached, Date().timeIntervalSince(cached.at) < ttl { lock.unlock(); return cached.catalog }
+        let stale = cached?.catalog
+        lock.unlock()
+        guard let bin = resolveExecutable("agy"), let catalog = load(executable: bin) else { return stale }
+        lock.lock(); cached = (catalog, Date()); lock.unlock()
         return catalog
     }
 

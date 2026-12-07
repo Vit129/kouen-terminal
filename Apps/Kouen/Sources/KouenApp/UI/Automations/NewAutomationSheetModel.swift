@@ -71,6 +71,7 @@ final class NewAutomationSheetModel {
     }
     var agyCatalog: AgyModelCatalog.Catalog?
     var claudeModels: [String]?
+    var claudeEfforts: [String]?
     var model = ""
     var effort: String?
     var reuseSession = false
@@ -133,17 +134,16 @@ final class NewAutomationSheetModel {
 
     var availableEfforts: [String] {
         guard let kind = selectedAgent.kind else { return [] }
-        if kind == .antigravity, let agyCatalog {
-            return agyCatalog.efforts.filter(AutomationOptions.allowedEfforts.contains)
-        }
-        return AutomationFormChoices.efforts(for: kind)
+        return NewTabAgentPickerLogic.efforts(for: kind, agyCatalog: agyCatalog, claudeEfforts: claudeEfforts)
     }
 
     func loadAgentCatalogs() async {
         async let agy = Task.detached(priority: .userInitiated) { AgyModelCatalog.current() }.value
         async let claude = Task.detached(priority: .utility) { ClaudeModelCatalog.current() }.value
+        async let efforts = Task.detached(priority: .utility) { ClaudeModelCatalog.currentEfforts() }.value
         agyCatalog = await agy
         claudeModels = await claude
+        claudeEfforts = await efforts
     }
 
     var supportsModel: Bool {
