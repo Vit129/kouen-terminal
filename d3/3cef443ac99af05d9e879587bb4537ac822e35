@@ -1,0 +1,43 @@
+ARCHITECTURE.md
+  s_12ee173e6fd342::t_e9b9bc5dc3ca1e 118
+Apps/Kouen/Sources/KouenApp/UI/Automations/NewAutomationSheetModel.swift
+  s_12ee173e6fd342::t_7a7f0d92122da1 74,137,143,146
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/AutomationFormChoices.swift
+  s_12ee173e6fd342::t_8999767a8b4718 124
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerLogic.swift
+  s_12ee173e6fd342::t_0efdf3fb8d649d 270-293,297-298,316-319
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerView.swift
+  s_12ee173e6fd342::t_99697f567708ff 71,106-109,113-122,157-169,187,253
+Packages/KouenCore/Sources/KouenCore/Platform/AgyModelCatalog.swift
+  s_12ee173e6fd342::t_44864090a4a85b 14,16-17,19,39-58
+Packages/KouenCore/Sources/KouenCore/Platform/ClaudeModelCatalog.swift
+  s_12ee173e6fd342::t_6801455b70f1b9 2,13,58,62,69-103
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  s_12ee173e6fd342::t_ab2cf7eb0f2302 3810
+Packages/KouenIPC/Sources/KouenIPC/AutomationSchedule.swift
+  s_12ee173e6fd342::t_e8d0494c9ccec0 168-173
+Tests/KouenAppTests/AutomationFormChoicesTests.swift
+  s_12ee173e6fd342::t_e2cb3e727042a9 51
+Tests/KouenAppTests/NewTabAgentPickerLogicTests.swift
+  s_12ee173e6fd342::t_aea3a71d7e6925 161-180
+Tests/KouenCoreTests/ModelCatalogTests.swift
+  s_12ee173e6fd342::t_b816769090fa89 44-104
+Tests/KouenDaemonTests/AutomationIPCDaemonTests.swift
+  s_12ee173e6fd342::t_7f6eea23ac508b 149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d33cef443ac99af05d9e879587bb4537ac822e35",
+  "prompts": {},
+  "sessions": {
+    "s_12ee173e6fd342": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "247d0baa-3a5a-485e-86db-8f2570b7c899",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
