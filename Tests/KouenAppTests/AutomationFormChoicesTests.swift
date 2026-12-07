@@ -48,7 +48,7 @@ final class AutomationFormChoicesTests: XCTestCase {
         XCTAssertFalse(AutomationFormChoices.models(for: .claudeCode).isEmpty)
         XCTAssertEqual(
             AutomationFormChoices.efforts(for: .claudeCode),
-            (AgentCatalog.agents[.claudeCode]?.effortLevels ?? []).filter { AutomationOptions.allowedEfforts.contains($0) }
+            AgentCatalog.agents[.claudeCode]?.effortLevels ?? []
         )
 
         XCTAssertFalse(AutomationFormChoices.models(for: .gemini).isEmpty)

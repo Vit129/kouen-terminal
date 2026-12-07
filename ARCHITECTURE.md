@@ -115,6 +115,7 @@ on AppKit, SwiftUI or Metal (accepted by the owner, 2026-11-22).
    - Managed via `SSHTunnelManager` (`ssh -N -L <local>:<remote>`) exposing a local loopback Unix endpoint with transparent IPC.
 3. **kouen-mcp remote transport (HTTP/SSE):**
    - Added v4.16.0 alongside stdio, with the same tool registry. HTTP always requires a Bearer header (a per-process token is generated and printed if omitted), validates Host/Origin before reading the body, and exposes no wildcard CORS. Explicit remote binds remain supported. Stdio is unchanged.
+4. **Agent CLI discovery (subprocess stdout, `KouenCore`):** `AgyModelCatalog` runs `agy models` (models and efforts, cached 10 min, 15 s timeout) and `ClaudeModelCatalog.currentEfforts` runs `claude --help` (the `--effort` level list, cached per binary path). Both run off the main thread with no lock held across the subprocess, accept a forced refresh from the new-tab picker, and fall back to the static `AgentCatalog` levels when the CLI is missing. Effort values are only checked as a safe token (`AutomationOptions.isValidEffort`) because they are typed into a PTY shell line.
 ## Layers and Dependency Direction
 
 The package dependencies below are the direct edges declared in `Package.swift`. A layer may use only its listed dependencies; dependencies must not point back toward a higher layer. The headless foundation stays free of AppKit, SwiftUI, and Metal. The macOS targets are conditional on the host platform.

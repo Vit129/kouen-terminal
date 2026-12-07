@@ -146,7 +146,7 @@ final class AutomationIPCDaemonTests: XCTestCase {
 
         guard case .error = registry.handle(.automationCreate(
             repoPath: root.path, workspaceID: nil, agent: "claude", prompt: "bad effort", intervalMinutes: 0,
-            options: AutomationOptions(effort: "turbo")
+            options: AutomationOptions(effort: "low; rm -rf")
         )) else {
             return XCTFail("Expected .error for invalid effort")
         }

@@ -1,4 +1,5 @@
 import Foundation
+import KouenIPC
 
 /// Claude Code has no `models` command, but its binary carries the model ids it knows. Taking the
 /// newest id per family from the installed binary means a Claude Code update brings new models
@@ -9,6 +10,7 @@ public enum ClaudeModelCatalog {
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cached: (binary: String, models: [String])?
+    nonisolated(unsafe) private static var cachedEfforts: (binary: String, efforts: [String])?
 
     /// Newest `claude-<family>-<major>[-<minor>]` per family, in `families` order. Dated snapshot
     /// ids (`claude-opus-4-20250514`) don't match, so each family resolves to its current alias.
@@ -53,15 +55,50 @@ public enum ClaudeModelCatalog {
 
     /// Models from the installed `claude`, cached per binary path (an update installs a new path).
     /// Blocks while scanning the binary: call off the main thread. Nil when it can't be read.
-    public static func current(resolveExecutable: (String) -> String? = AgyModelCatalog.defaultResolve) -> [String]? {
+    public static func current(force: Bool = false, resolveExecutable: (String) -> String? = AgyModelCatalog.defaultResolve) -> [String]? {
         guard let link = resolveExecutable("claude") else { return nil }
         let binary = URL(fileURLWithPath: link).resolvingSymlinksInPath().path
         lock.lock(); defer { lock.unlock() }
-        if let cached, cached.binary == binary { return cached.models }
+        if !force, let cached, cached.binary == binary { return cached.models }
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: binary), options: .alwaysMapped) else { return nil }
         let models = newestPerFamily(ids(in: data))
         guard !models.isEmpty else { return nil }
         cached = (binary, models)
         return models
+    }
+
+    /// Levels from the `--effort <level>` entry of `claude --help`. The list sits in parentheses and
+    /// wraps onto the next line: `(low, medium, high, xhigh, max)`. [] when there is no such entry.
+    /// Tokens that fail `AutomationOptions.isValidEffort` are dropped (they get typed into a shell).
+    public static func parseEfforts(helpOutput: String) -> [String] {
+        let lines = helpOutput.split(separator: "\n", omittingEmptySubsequences: false)
+        guard let start = lines.firstIndex(where: { $0.contains("--effort") }) else { return [] }
+        var entry = String(lines[start])
+        for line in lines[(start + 1)...] {
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("-") { break }
+            entry += " " + line
+        }
+        guard let open = entry.firstIndex(of: "("), let close = entry[open...].firstIndex(of: ")") else { return [] }
+        return entry[entry.index(after: open)..<close]
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter(AutomationOptions.isValidEffort)
+    }
+
+    /// Effort levels of the installed `claude`, cached per binary path like `current`. Runs
+    /// `claude --help` with no lock held; call off the main thread. Nil when unavailable.
+    public static func currentEfforts(force: Bool = false, resolveExecutable: (String) -> String? = AgyModelCatalog.defaultResolve) -> [String]? {
+        guard let link = resolveExecutable("claude") else { return nil }
+        let binary = URL(fileURLWithPath: link).resolvingSymlinksInPath().path
+        lock.lock()
+        let hit = cachedEfforts
+        lock.unlock()
+        if !force, let hit, hit.binary == binary { return hit.efforts }
+        let result = ProcessRunner.run(executable: binary, arguments: ["--help"], timeout: 15)
+        guard !result.isTimedOut, result.exitCode != -1 else { return nil }
+        let efforts = parseEfforts(helpOutput: result.stdout)
+        guard !efforts.isEmpty else { return nil }
+        lock.lock(); cachedEfforts = (binary, efforts); lock.unlock()
+        return efforts
     }
 }
