@@ -789,6 +789,11 @@ public final class SurfaceRegistry: @unchecked Sendable {
                 return false
             }
             acquireRegistryLock()
+            if isShuttingDown {
+                lock.unlock()
+                completion(.error("Daemon shutting down"))
+                return true
+            }
             if isAutomationActiveLocked(id) {
                 lock.unlock()
                 automationStore.recordRun(id: id, status: "skipped: previous run active")
@@ -812,6 +817,12 @@ public final class SurfaceRegistry: @unchecked Sendable {
                 }
                 self.acquireRegistryLock()
                 self.inFlightAutomationIDs.remove(id)
+                if self.isShuttingDown {
+                    self.lock.unlock()
+                    Self.cleanupWorktree(WorktreeCleanup(path: prepared.path, parent: prepared.parentRepo))
+                    completion(.error("Daemon shutting down"))
+                    return
+                }
                 guard let fresh = self.automationStore.get(id: id), fresh.enabled else {
                     self.lock.unlock()
                     Self.cleanupWorktree(WorktreeCleanup(path: prepared.path, parent: prepared.parentRepo))
@@ -3923,7 +3934,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
 
             self.acquireRegistryLock()
             self.inFlightAutomationIDs.remove(automation.id)
-            guard let fresh = self.automationStore.get(id: automation.id), fresh.enabled else {
+            guard !self.isShuttingDown,
+                  let fresh = self.automationStore.get(id: automation.id), fresh.enabled else {
                 self.lock.unlock()
                 if let prepared {
                     Self.cleanupWorktree(WorktreeCleanup(path: prepared.path, parent: prepared.parentRepo))

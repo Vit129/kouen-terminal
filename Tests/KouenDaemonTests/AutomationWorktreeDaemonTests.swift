@@ -367,4 +367,96 @@ final class AutomationWorktreeDaemonTests: XCTestCase {
         }
         XCTAssertTrue(msg.contains("uncommitted changes"))
     }
+
+    func testRunOffLockThenFireSkipsSpawnWhenShuttingDownAfterPrecheck() throws {
+        let repo = try initGitRepo()
+        let registry = SurfaceRegistry()
+        guard case let .snapshot(beforeSnap) = registry.handle(.getSnapshot) else {
+            return XCTFail("Expected .snapshot")
+        }
+        let beforeSessions = beforeSnap.workspaces.flatMap(\.sessions).count
+        let startedFile = root.appendingPathComponent("precheck-started")
+        let gateFile = root.appendingPathComponent("precheck-gate")
+        let cmd = "touch '\(startedFile.path)'; while [ ! -f '\(gateFile.path)' ]; do sleep 0.02; done"
+
+        guard case .automationInfo(.some) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: nil, agent: "claude", prompt: "shutdown race", intervalMinutes: 1,
+            options: AutomationOptions(precheckCommand: cmd, workspaceMode: "worktree", baseBranch: "main")
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+
+        registry.tickAutomations()
+
+        let startDeadline = Date().addingTimeInterval(5.0)
+        while Date() < startDeadline && !FileManager.default.fileExists(atPath: startedFile.path) {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: startedFile.path), "precheck should have started")
+
+        // Simulate DaemonServer.stop(): sets isShuttingDown = true and times out while precheck is in flight.
+        registry.stopPrechecks(timeout: .milliseconds(50))
+
+        // Unblock precheck so runOffLockThenFire proceeds past PrecheckRunner.run + prepareAutomationWorktree.
+        FileManager.default.createFile(atPath: gateFile.path, contents: Data())
+        registry.stopPrechecks(timeout: .seconds(5))
+
+        guard case let .snapshot(snap) = registry.handle(.getSnapshot) else {
+            return XCTFail("Expected .snapshot")
+        }
+        let sessions = snap.workspaces.flatMap(\.sessions)
+        XCTAssertEqual(sessions.count, beforeSessions, "No automation session should spawn after isShuttingDown")
+
+        let wtBase = repo.appendingPathComponent(".kouen-worktrees")
+        let remaining = (try? FileManager.default.contentsOfDirectory(atPath: wtBase.path)) ?? []
+        XCTAssertTrue(remaining.filter { $0.hasPrefix("auto-") }.isEmpty, "Prepared worktree must be cleaned up on shutdown: \(remaining)")
+    }
+
+    func testHandleOffLockAutomationRunNowRejectsWhenShuttingDown() throws {
+        let repo = try initGitRepo()
+        let registry = SurfaceRegistry()
+        guard case let .snapshot(beforeSnap) = registry.handle(.getSnapshot) else {
+            return XCTFail("Expected .snapshot")
+        }
+        let beforeSessions = beforeSnap.workspaces.flatMap(\.sessions).count
+
+        guard case let .automationInfo(created?) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: nil, agent: "claude", prompt: "manual shutdown", intervalMinutes: 0,
+            schedule: .manual,
+            options: AutomationOptions(workspaceMode: "worktree", baseBranch: "main")
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+
+        registry.prepareForShutdown()
+
+        let exp = expectation(description: "handleOffLock shutdown")
+        final class ReplyBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _value: IPCResponse?
+            var value: IPCResponse? {
+                get { lock.lock(); defer { lock.unlock() }; return _value }
+                set { lock.lock(); defer { lock.unlock() }; _value = newValue }
+            }
+        }
+        let replyBox = ReplyBox()
+        let handled = registry.handleOffLock(.automationRunNow(id: created.id)) { resp in
+            replyBox.value = resp
+            exp.fulfill()
+        }
+        XCTAssertTrue(handled)
+        wait(for: [exp], timeout: 5.0)
+        guard case let .error(msg) = replyBox.value else {
+            return XCTFail("Expected .error, got \(String(describing: replyBox.value))")
+        }
+        XCTAssertEqual(msg, "Daemon shutting down")
+
+        guard case let .snapshot(snap) = registry.handle(.getSnapshot) else {
+            return XCTFail("Expected .snapshot")
+        }
+        XCTAssertEqual(snap.workspaces.flatMap(\.sessions).count, beforeSessions)
+        let wtBase = repo.appendingPathComponent(".kouen-worktrees")
+        let remaining = (try? FileManager.default.contentsOfDirectory(atPath: wtBase.path)) ?? []
+        XCTAssertTrue(remaining.filter { $0.hasPrefix("auto-") }.isEmpty)
+    }
 }
