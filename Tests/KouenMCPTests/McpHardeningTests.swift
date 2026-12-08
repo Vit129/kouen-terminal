@@ -120,4 +120,54 @@ final class McpHardeningTests: XCTestCase {
             XCTAssertTrue(err?.message.contains("outside") == true, "Expected outside-root error for \(badDir)")
         }
     }
+
+    func testKouenGrepRestrictedToWorkspaceRoots() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-grep-root-\(UUID().uuidString)")
+        let workspace = base.appendingPathComponent("workspace", isDirectory: true)
+        let sub = workspace.appendingPathComponent("sub", isDirectory: true)
+        let sibling = base.appendingPathComponent("workspace-evil", isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let insideFile = sub.appendingPathComponent("hello.txt")
+        let outsideFile = sibling.appendingPathComponent("secret.txt")
+        let symlinkEscape = workspace.appendingPathComponent("escape.txt")
+        try "needle inside".write(to: insideFile, atomically: true, encoding: .utf8)
+        try "needle secret".write(to: outsideFile, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: symlinkEscape, withDestinationURL: outsideFile)
+
+        let registry = ToolRegistry(
+            policy: { ToolPolicy.load(from: URL(fileURLWithPath: "/nonexistent-policy.json"), environment: [:]) },
+            workspaceRoots: { [workspace.path] },
+            activeCWD: { workspace.path }
+        )
+
+        // Relative path inside workspace succeeds
+        let (relOK, relErr) = await registry.callTool(params: .object([
+            "name": .string("kouenGrep"),
+            "arguments": .object(["query": .string("needle"), "path": .string("sub")]),
+        ]))
+        XCTAssertNil(relErr)
+        XCTAssertNotNil(relOK)
+
+        // Default path (".") inside workspace succeeds
+        let (dotOK, dotErr) = await registry.callTool(params: .object([
+            "name": .string("kouenGrep"),
+            "arguments": .object(["query": .string("needle")]),
+        ]))
+        XCTAssertNil(dotErr)
+        XCTAssertNotNil(dotOK)
+
+        // Outside workspace (absolute, relative .. traversal, symlink escape) must fail with -32000
+        for badPath in [outsideFile.path, sibling.path, "../workspace-evil/secret.txt", "../workspace-evil", "escape.txt"] {
+            let (res, err) = await registry.callTool(params: .object([
+                "name": .string("kouenGrep"),
+                "arguments": .object(["query": .string("needle"), "path": .string(badPath)]),
+            ]))
+            XCTAssertNil(res, "kouenGrep must refuse \(badPath)")
+            XCTAssertEqual(err?.code, -32000, "Expected -32000 for \(badPath)")
+            XCTAssertTrue(err?.message.contains("outside") == true, "Expected outside-root error for \(badPath)")
+        }
+    }
 }

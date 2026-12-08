@@ -18,10 +18,12 @@ struct ToolRegistry: Sendable {
     private let daemonTools: KouenDaemonTools
     private let browserTools: KouenBrowserTools
     private let resolveWorkspaceRoots: @Sendable () async -> [String]
+    private let resolveActiveCWD: @Sendable () async -> String?
 
     init(
         policy resolvePolicy: @escaping @Sendable () -> ToolPolicy = { ToolPolicy.load() },
-        workspaceRoots resolveWorkspaceRoots: (@Sendable () async -> [String])? = nil
+        workspaceRoots resolveWorkspaceRoots: (@Sendable () async -> [String])? = nil,
+        activeCWD resolveActiveCWD: (@Sendable () async -> String?)? = nil
     ) {
         self.resolvePolicy = resolvePolicy
         let daemonTools = KouenDaemonTools(
@@ -34,6 +36,7 @@ struct ToolRegistry: Sendable {
             disabledError: { resolvePolicy().disabledError(for: $0) }
         )
         self.resolveWorkspaceRoots = resolveWorkspaceRoots ?? { await daemonTools.workspaceRoots() }
+        self.resolveActiveCWD = resolveActiveCWD ?? { await daemonTools.getActiveCWD() }
     }
 
     func listTools() -> AnyCodable {
@@ -978,17 +981,32 @@ struct ToolRegistry: Sendable {
         return (toolResult(out), nil)
     }
 
+    static func resolveGrepPath(_ rawPath: String?, cwd: String, roots: [String]) -> String? {
+        let candidate = (rawPath?.isEmpty == false) ? rawPath! : "."
+        let absolute: String
+        if (candidate as NSString).isAbsolutePath {
+            absolute = candidate
+        } else {
+            absolute = URL(fileURLWithPath: candidate, relativeTo: URL(fileURLWithPath: cwd, isDirectory: true)).path
+        }
+        return resolvePathWithinRoots(absolute, roots: roots)
+    }
+
     private func kouenGrep(_ args: [String: AnyCodable]) async -> (AnyCodable?, JSONRPCError?) {
-        guard let cwd = await daemonTools.getActiveCWD() else {
+        guard let cwd = await resolveActiveCWD() else {
             return (nil, JSONRPCError(code: -32000, message: "No active workspace or session found"))
         }
         guard case let .string(query)? = args["query"] else {
             return (nil, JSONRPCError(code: -32602, message: "Missing 'query' parameter"))
         }
-        let path = optionalStringArg(args["path"]) ?? "."
+        let rawPath = optionalStringArg(args["path"]) ?? "."
+        let roots = await resolveWorkspaceRoots()
+        guard let resolvedPath = Self.resolveGrepPath(rawPath, cwd: cwd, roots: roots) else {
+            return (nil, JSONRPCError(code: -32000, message: "Path is outside the session's workspace roots: \(rawPath)"))
+        }
         let rg = "command -v rg >/dev/null 2>&1"
         let quotedQuery = ShellQuoting.quote(query)
-        let quotedPath = ShellQuoting.quote(path)
+        let quotedPath = ShellQuoting.quote(resolvedPath)
         let cmd = "\(rg) && rg --line-number --column --no-heading --color=never -- \(quotedQuery) \(quotedPath) || grep -RIn -- \(quotedQuery) \(quotedPath)"
         let (out, err, code) = await shell(cmd, cwd: cwd)
         if code != 0 {
