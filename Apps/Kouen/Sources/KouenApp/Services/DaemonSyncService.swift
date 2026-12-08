@@ -194,41 +194,7 @@ final class DaemonSyncService {
             // lookup is also immune to the DOM reshaping between the snapshot call and this one
             // (ads/lazy-load/SPA re-render): a stale or already-gone ref now correctly reports
             // "element not found" instead of hitting whatever now happens to sit at that index.
-            let escapedElementID = elementID.replacingOccurrences(of: "\\", with: "\\\\")
-                                             .replacingOccurrences(of: "\"", with: "\\\"")
-            let script: String
-            if action.lowercased() == "type" {
-                let textLiteral = Self.jsStringLiteral(text ?? "")
-                script = """
-                (function(){
-                  var el=document.querySelector('[data-kouen-ref="\(escapedElementID)"]');
-                  if(!el) return JSON.stringify({ok:false,error:'element not found'});
-                  el.focus();
-                  el.value = \(textLiteral);
-                  el.dispatchEvent(new Event('input', { bubbles: true }));
-                  el.dispatchEvent(new Event('change', { bubbles: true }));
-                  return JSON.stringify({ok:true});
-                })()
-                """
-            } else if action.lowercased() == "click" {
-                script = """
-                (function(){
-                  var el=document.querySelector('[data-kouen-ref="\(escapedElementID)"]');
-                  if(!el) return JSON.stringify({ok:false,error:'element not found'});
-                  el.click();
-                  return JSON.stringify({ok:true});
-                })()
-                """
-            } else if action.lowercased() == "scroll" {
-                script = """
-                (function(){
-                  var el=document.querySelector('[data-kouen-ref="\(escapedElementID)"]');
-                  if(!el) return JSON.stringify({ok:false,error:'element not found'});
-                  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  return JSON.stringify({ok:true});
-                })()
-                """
-            } else {
+            guard let script = Self.interactScript(action: action, elementID: elementID, text: text) else {
                 _ = await request(.browserResponse(id: id, response: .error("Unknown action '\(action)'")))
                 return
             }
