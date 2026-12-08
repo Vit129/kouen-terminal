@@ -547,6 +547,11 @@ public final class BrowserPaneView: NSView {
 
     @discardableResult
     func createTab(url: URL, configuration: WKWebViewConfiguration? = nil, skipLoad: Bool = false) -> WKWebView {
+        // A URL we would refuse to load must not leave an empty tab behind: keep the current tab instead.
+        if !skipLoad && !Self.isAllowedNavigationURL(url) {
+            showErrorBanner(message: "Blocked unsupported URL scheme '\(url.scheme ?? "unknown")' — only http, https, and about:blank are allowed")
+            return webView
+        }
         let isFreshConfiguration = configuration == nil
         let config = configuration ?? WKWebViewConfiguration()
         if isFreshConfiguration {
@@ -615,11 +620,7 @@ public final class BrowserPaneView: NSView {
         // delegate method. Calling .load() ourselves here starts a second, disconnected
         // navigation that severs window.opener (breaks postMessage-based OAuth handoffs).
         if !skipLoad {
-            if url.isFileURL {
-                newWeb.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-            } else {
-                newWeb.load(URLRequest(url: url))
-            }
+            newWeb.load(URLRequest(url: url))
         }
         return newWeb
     }
@@ -952,22 +953,58 @@ public final class BrowserPaneView: NSView {
     }
 
     public func cookies() async -> [BrowserCookie] {
-        await withCheckedContinuation { continuation in
+        let pageURL = webView.url
+        return await withCheckedContinuation { continuation in
             webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
-                let result = cookies.map { c in
-                    BrowserCookie(
-                        name: c.name,
-                        value: c.value,
-                        domain: c.domain,
-                        path: c.path,
-                        expires: c.expiresDate?.timeIntervalSince1970,
-                        isSecure: c.isSecure,
-                        isHTTPOnly: c.isHTTPOnly
-                    )
-                }
+                let result = Self.filterCookies(cookies, forPageURL: pageURL)
                 continuation.resume(returning: result)
             }
         }
+    }
+
+    static func filterCookies(_ cookies: [HTTPCookie], forPageURL pageURL: URL?) -> [BrowserCookie] {
+        guard let pageURL,
+              let host = pageURL.host?.lowercased(),
+              !host.isEmpty else { return [] }
+        let isHTTPS = pageURL.scheme?.lowercased() == "https"
+        let requestPath = pageURL.path.isEmpty ? "/" : pageURL.path
+        return cookies.compactMap { c in
+            if c.isSecure && !isHTTPS {
+                return nil
+            }
+            let cookieDomain = c.domain.lowercased()
+            let domainMatches: Bool
+            if cookieDomain.hasPrefix(".") {
+                let bare = String(cookieDomain.dropFirst())
+                domainMatches = !bare.isEmpty && (host == bare || host.hasSuffix(".\(bare)"))
+            } else {
+                domainMatches = (host == cookieDomain)
+            }
+            guard domainMatches else { return nil }
+            guard cookiePathMatches(cookiePath: c.path, requestPath: requestPath) else { return nil }
+            return BrowserCookie(
+                name: c.name,
+                value: c.isHTTPOnly ? "" : c.value,
+                domain: c.domain,
+                path: c.path,
+                expires: c.expiresDate?.timeIntervalSince1970,
+                isSecure: c.isSecure,
+                isHTTPOnly: c.isHTTPOnly
+            )
+        }
+    }
+
+    /// RFC 6265 Section 5.1.4 path-match.
+    private static func cookiePathMatches(cookiePath: String, requestPath: String) -> Bool {
+        let normalizedCookiePath = cookiePath.isEmpty ? "/" : cookiePath
+        if requestPath == normalizedCookiePath {
+            return true
+        }
+        guard requestPath.hasPrefix(normalizedCookiePath) else {
+            return false
+        }
+        let remainder = requestPath.dropFirst(normalizedCookiePath.count)
+        return normalizedCookiePath.hasSuffix("/") || remainder.first == "/"
     }
 
     public func storage(type: String) async throws -> [String: String] {
@@ -1336,17 +1373,48 @@ public final class BrowserPaneView: NSView {
 
     // MARK: - Public API
 
-    public func navigate(to url: URL) {
-        if url.isFileURL {
-            // WKWebView refuses plain file:// loads; the directory grant lets
-            // sibling assets (course.js, style.css) load alongside the HTML.
-            webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-        } else {
-            webView.load(URLRequest(url: url))
+    public static func isAllowedNavigationURL(_ url: URL) -> Bool {
+        let scheme = url.scheme?.lowercased()
+        if scheme == "http" || scheme == "https" {
+            return true
         }
+        return url.absoluteString.lowercased() == "about:blank"
+    }
+
+    public static func isAllowedSubframeNavigationURL(_ url: URL) -> Bool {
+        if isAllowedNavigationURL(url) {
+            return true
+        }
+        let scheme = url.scheme?.lowercased()
+        if scheme == "blob" || scheme == "data" {
+            return true
+        }
+        return url.absoluteString.lowercased() == "about:srcdoc"
+    }
+
+    static func navigationActionPolicy(for url: URL?, isMainFrame: Bool) -> (policy: WKNavigationActionPolicy, blockedScheme: String?) {
+        guard let url else { return (.allow, nil) }
+        let allowed = isMainFrame
+            ? isAllowedNavigationURL(url)
+            : isAllowedSubframeNavigationURL(url)
+        if allowed {
+            return (.allow, nil)
+        }
+        return (.cancel, isMainFrame ? (url.scheme ?? "unknown") : nil)
+    }
+
+    @discardableResult
+    public func navigate(to url: URL) -> Bool {
+        guard Self.isAllowedNavigationURL(url) else {
+            let schemeDesc = url.scheme ?? "unknown"
+            showErrorBanner(message: "Blocked unsupported URL scheme '\(schemeDesc)' — only http, https, and about:blank are allowed")
+            return false
+        }
+        webView.load(URLRequest(url: url))
         urlTextField.stringValue = url.absoluteString
         updateViewSourceButtonVisibility(for: url)
         dismissErrorBanner()
+        return true
     }
 
     public func evaluateJS(_ script: String) async throws -> String {
@@ -1516,6 +1584,19 @@ final class SelectAllOnClickTextField: NSTextField {
 }
 
 extension BrowserPaneView: WKNavigationDelegate {
+    public func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+    ) {
+        let isMainFrame = navigationAction.targetFrame?.isMainFrame != false
+        let (policy, blockedScheme) = Self.navigationActionPolicy(for: navigationAction.request.url, isMainFrame: isMainFrame)
+        if let schemeDesc = blockedScheme {
+            showErrorBanner(message: "Blocked unsupported URL scheme '\(schemeDesc)' — only http, https, and about:blank are allowed")
+        }
+        decisionHandler(policy)
+    }
+
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         updateTabTitle(for: webView)
         // Flush the initial paint while subresources are still loading.

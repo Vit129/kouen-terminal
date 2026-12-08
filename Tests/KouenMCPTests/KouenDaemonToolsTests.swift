@@ -120,14 +120,13 @@ final class KouenDaemonToolsTests: XCTestCase {
         XCTAssertTrue(names.contains("kouenPRStatus"))
     }
 
-    /// P44a: kouenSpawnWorker types an arbitrary prompt into a freshly-launched agent —
-    /// same risk tier as sendPaneText, must require the control gate, unlike
-    /// kouenSpawnAgent (launches a fixed known CLI, no arbitrary text typed).
+    /// P44a + hardening: both kouenSpawnWorker and kouenSpawnAgent launch new agent
+    /// sessions/processes (changing state), so both must require the control gate.
     func testKouenSpawnWorkerRegisteredAndGated() async {
         let missingPolicyURL = temporaryDirectory().appendingPathComponent("missing-policy.json")
         let policy = ToolPolicy.load(from: missingPolicyURL, environment: [:])
         XCTAssertFalse(policy.isToolAllowed("kouenSpawnWorker"))
-        XCTAssertTrue(policy.isToolAllowed("kouenSpawnAgent"))
+        XCTAssertFalse(policy.isToolAllowed("kouenSpawnAgent"))
 
         let registry = ToolRegistry(policy: { policy })
         guard case let .object(root) = registry.listTools(),
@@ -663,6 +662,32 @@ final class KouenDaemonToolsTests: XCTestCase {
         XCTAssertNil(result)
         XCTAssertEqual(error?.code, -32602)
         XCTAssertTrue(error?.message.contains("Conflicting 'done'") == true)
+    }
+
+    func testStateChangingToolsBlockedWhenReadOnly() async {
+        let missingPolicyURL = temporaryDirectory().appendingPathComponent("missing-policy.json")
+        let policy = ToolPolicy.load(from: missingPolicyURL, environment: [:])
+        for toolName in ["kouenSpawnAgent", "openDiffReview", "kouenTaskCreate", "kouenTaskUpdate", "kouenTaskDelete"] {
+            XCTAssertFalse(policy.isToolAllowed(toolName), "\(toolName) must be blocked by default read-only policy")
+        }
+
+        let registry = ToolRegistry(policy: { policy })
+        let calls: [(String, [String: AnyCodable])] = [
+            ("kouenSpawnAgent", ["agent": .string("claude")]),
+            ("openDiffReview", [:]),
+            ("kouenTaskCreate", ["sessionId": .string(UUID().uuidString), "title": .string("t")]),
+            ("kouenTaskUpdate", ["id": .string(UUID().uuidString), "done": .bool(true)]),
+            ("kouenTaskDelete", ["id": .string(UUID().uuidString)]),
+        ]
+        for (name, args) in calls {
+            let (result, error) = await registry.callTool(params: .object([
+                "name": .string(name),
+                "arguments": .object(args),
+            ]))
+            XCTAssertNil(result, "\(name) must not succeed when read-only")
+            XCTAssertEqual(error?.code, -32000, "\(name) must return policy error when read-only")
+            XCTAssertTrue(error?.message.contains("disabled") == true, "\(name) error should mention disabled")
+        }
     }
 
     private func temporaryDirectory() -> URL {

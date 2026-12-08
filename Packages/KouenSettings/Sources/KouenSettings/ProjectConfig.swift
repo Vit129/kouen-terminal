@@ -79,6 +79,7 @@ public struct ProjectConfig: Codable, Sendable, Equatable {
         let logPath = NSTemporaryDirectory() + "kouen-setup-\((worktreePath as NSString).lastPathComponent).log"
         _ = FileManager.default.createFile(atPath: logPath, contents: nil)
         let log = FileHandle(forWritingAtPath: logPath)
+        defer { try? log?.close() }
         process.standardOutput = log ?? FileHandle.nullDevice
         process.standardError = log ?? FileHandle.nullDevice
         do {
