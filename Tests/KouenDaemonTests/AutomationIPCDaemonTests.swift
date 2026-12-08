@@ -422,6 +422,12 @@ final class AutomationIPCDaemonTests: XCTestCase {
         XCTAssertEqual(firstID, firstID.lowercased())
         XCTAssertNotNil(UUID(uuidString: firstID))
 
+        // Close the first run's session so the overlap guard treats it as finished before the second run.
+        if case let .snapshot(snap) = registry.handle(.getSnapshot),
+           let firstSession = snap.workspaces.flatMap(\.sessions).first(where: { $0.name == "Automation" }) {
+            _ = registry.handle(.closeSession(sessionID: firstSession.id))
+        }
+
         // Second run: transcript file does not exist on disk => fresh fallback ("previous session not found"), new pin
         guard case .ok = registry.handle(.automationRunNow(id: job.id)) else {
             return XCTFail("Expected .ok on second run")
