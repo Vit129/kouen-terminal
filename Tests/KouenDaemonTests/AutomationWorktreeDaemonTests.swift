@@ -324,4 +324,47 @@ final class AutomationWorktreeDaemonTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: wtPath))
         XCTAssertNotEqual(runGit(["rev-parse", "--verify", "refs/heads/auto/stray-test"], in: repo).status, 0)
     }
+
+    func testIsDirtyCachedRunsGitCheckOutsideRegistryLock() throws {
+        let repo = try initGitRepo()
+        XCTAssertEqual(runGit(["checkout", "-b", "feature/work"], in: repo).status, 0)
+        final class ProbeState: @unchecked Sendable {
+            private let lock = NSLock()
+            var registry: SurfaceRegistry?
+            var lockWasFreeDuringGitCheck = false
+            var callCount = 0
+        }
+        let probe = ProbeState()
+        let registry = SurfaceRegistry(computeDirtyTree: { _ in
+            let sem = DispatchSemaphore(value: 0)
+            DispatchQueue.global().async {
+                // Acquiring .ping takes SurfaceRegistry.lock; succeeds only if lock is NOT held.
+                _ = probe.registry?.handle(.ping)
+                sem.signal()
+            }
+            let free = sem.wait(timeout: .now() + 2.0) == .success
+            probe.lockWasFreeDuringGitCheck = free
+            probe.callCount += 1
+            return true
+        })
+        probe.registry = registry
+
+        guard case let .snapshot(initialSnap) = registry.handle(.getSnapshot),
+              let workspaceID = initialSnap.workspaces.first?.id,
+              case let .sessionID(sessionID) = registry.handle(.newSession(workspaceID: workspaceID, cwd: repo.path, name: "dirty-test", shell: nil)),
+              case let .snapshot(afterSnap) = registry.handle(.getSnapshot),
+              let session = afterSnap.workspaces.flatMap(\.sessions).first(where: { $0.id == sessionID }),
+              let leaf = session.tabs.first?.rootPane.allLeaves().first else {
+            return XCTFail("Expected session surface")
+        }
+        let surfaceID = (leaf.activeSurfaceID ?? leaf.surfaceID).uuidString
+
+        let response = registry.handle(.send(surfaceID: surfaceID, text: "echo hi\n", origin: .automation))
+        XCTAssertEqual(probe.callCount, 1)
+        XCTAssertTrue(probe.lockWasFreeDuringGitCheck, "git dirty check must run outside SurfaceRegistry.lock")
+        guard case let .error(msg) = response else {
+            return XCTFail("Expected dirty-tree rejection, got \(response)")
+        }
+        XCTAssertTrue(msg.contains("uncommitted changes"))
+    }
 }

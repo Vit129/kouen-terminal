@@ -68,6 +68,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
     private var inFlightAutomationIDs: Set<UUID> = []
     private var activeAutomationSurfaceByID: [UUID: String] = [:]
     private let automationPromptDelay: TimeInterval
+    private let computeDirtyTree: @Sendable (String) -> Bool
     /// Invoked after every layout commit with the new revision. `DaemonServer` uses
     /// this to push `snapshotChanged` to snapshot subscribers (the compositor).
     public var onSnapshotCommitted: ((Int) -> Void)?
@@ -259,9 +260,11 @@ public final class SurfaceRegistry: @unchecked Sendable {
         agentScan: AgentScan? = nil,
         resumeVerificationDelays: [TimeInterval] = [2, 5, 12],
         automationPromptDelay: TimeInterval = 3.0,
+        computeDirtyTree: (@Sendable (String) -> Bool)? = nil,
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.automationPromptDelay = automationPromptDelay
+        self.computeDirtyTree = computeDirtyTree ?? { WorktreeManager().isDirty(worktreePath: $0) }
         self.sessionValidator = sessionValidator ?? { kind, sid, cwd, mode in
             AgentSessionValidator.existence(kind: kind, sessionID: sid, cwd: cwd, mode: mode)
         }
@@ -890,6 +893,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
 
     public func handle(_ request: IPCRequest) -> IPCResponse {
         if case let .sendReviewFeedback(feedback) = request { return sendReviewFeedback(feedback) }
+        warmDirtyCacheIfNeeded(for: request)
         acquireRegistryLock()
         defer { lock.unlock() }
         switch request {
@@ -2239,6 +2243,40 @@ public final class SurfaceRegistry: @unchecked Sendable {
     /// `WorktreeManager.isDirty`, cached per cwd for `dirtyCheckTTL` — `monitorLock`-guarded
     /// alongside the other small per-surface/per-path caches this file already keeps.
     private static let dirtyCheckTTL: TimeInterval = 2
+    private func warmDirtyCacheIfNeeded(for request: IPCRequest) {
+        let surfaceID: String
+        let origin: WriteOrigin
+        switch request {
+        case let .send(id, _, o), let .sendData(id, _, o), let .sendKeys(id, _, o):
+            surfaceID = id
+            origin = o
+        default:
+            return
+        }
+        guard origin == .automation else { return }
+
+        acquireRegistryLock()
+        let cwdToCheck: String?
+        if let match = editor.tab(forSurfaceKey: surfaceID),
+           let tab = editor.snapshot.workspaces.first(where: { $0.id == match.workspaceID })?
+               .sessions.flatMap(\.tabs).first(where: { $0.id == match.tabID }),
+           tab.worktreePath == nil,
+           !(tab.gitBranch.map { WorktreeManager.protectedBranches.contains($0) } ?? false) {
+            monitorLock.lock()
+            let cached = dirtyTreeCache[tab.cwd]
+            monitorLock.unlock()
+            cwdToCheck = cached == nil ? tab.cwd : nil
+        } else {
+            cwdToCheck = nil
+        }
+        lock.unlock()
+
+        if let cwdToCheck {
+            let dirty = computeDirtyTree(cwdToCheck)
+            recordDirtyCheckResult(cwd: cwdToCheck, dirty: dirty)
+        }
+    }
+
     private func isDirtyCached(cwd: String) -> Bool {
         monitorLock.lock()
         if let cached = dirtyTreeCache[cwd] {
@@ -2248,19 +2286,18 @@ public final class SurfaceRegistry: @unchecked Sendable {
             monitorLock.unlock()
             return cached.dirty
         }
+        // Unexpected cold miss while registry lock is held: never run synchronous git under lock.
+        triggerDirtyCheckBackgroundLocked(cwd: cwd)
         monitorLock.unlock()
-
-        // Cold miss: compute once synchronously, cache it, and future checks stay non-blocking
-        let dirty = WorktreeManager().isDirty(worktreePath: cwd)
-        recordDirtyCheckResult(cwd: cwd, dirty: dirty)
-        return dirty
+        return false
     }
 
     private func triggerDirtyCheckBackgroundLocked(cwd: String) {
         if dirtyCheckInProgress.insert(cwd).inserted {
+            let compute = computeDirtyTree
             Task.detached(priority: .utility) { [weak self] in
                 guard let self else { return }
-                let dirty = WorktreeManager().isDirty(worktreePath: cwd)
+                let dirty = compute(cwd)
                 self.recordDirtyCheckResult(cwd: cwd, dirty: dirty)
             }
         }
