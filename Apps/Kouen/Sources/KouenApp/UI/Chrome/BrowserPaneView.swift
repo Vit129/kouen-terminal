@@ -952,21 +952,36 @@ public final class BrowserPaneView: NSView {
     }
 
     public func cookies() async -> [BrowserCookie] {
-        await withCheckedContinuation { continuation in
+        let pageURL = webView.url
+        return await withCheckedContinuation { continuation in
             webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
-                let result = cookies.map { c in
-                    BrowserCookie(
-                        name: c.name,
-                        value: c.value,
-                        domain: c.domain,
-                        path: c.path,
-                        expires: c.expiresDate?.timeIntervalSince1970,
-                        isSecure: c.isSecure,
-                        isHTTPOnly: c.isHTTPOnly
-                    )
-                }
+                let result = Self.filterCookies(cookies, forPageURL: pageURL)
                 continuation.resume(returning: result)
             }
+        }
+    }
+
+    static func filterCookies(_ cookies: [HTTPCookie], forPageURL pageURL: URL?) -> [BrowserCookie] {
+        guard let host = pageURL?.host?.lowercased(), !host.isEmpty else { return [] }
+        return cookies.compactMap { c in
+            let cookieDomain = c.domain.lowercased()
+            let matches: Bool
+            if cookieDomain.hasPrefix(".") {
+                let bare = String(cookieDomain.dropFirst())
+                matches = !bare.isEmpty && (host == bare || host.hasSuffix(".\(bare)"))
+            } else {
+                matches = (host == cookieDomain)
+            }
+            guard matches else { return nil }
+            return BrowserCookie(
+                name: c.name,
+                value: c.isHTTPOnly ? "" : c.value,
+                domain: c.domain,
+                path: c.path,
+                expires: c.expiresDate?.timeIntervalSince1970,
+                isSecure: c.isSecure,
+                isHTTPOnly: c.isHTTPOnly
+            )
         }
     }
 

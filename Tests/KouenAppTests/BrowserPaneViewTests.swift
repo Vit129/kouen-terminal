@@ -557,6 +557,34 @@ final class BrowserPaneViewTests: XCTestCase {
         XCTAssertEqual(paneView.progressLine.frame.width, 600, accuracy: 0.5,
             "progressLine must be pinned to the full width of mainStack")
     }
+
+    func testFilterCookiesScopesToCurrentDomainAndRedactsHTTPOnlyValues() throws {
+        let sameDomainJS = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "prefs", .value: "dark", .domain: "app.example.com", .path: "/",
+        ]))
+        let parentDomainHTTPOnly = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "sid", .value: "super-secret-token", .domain: ".example.com", .path: "/",
+            .secure: "TRUE", HTTPCookiePropertyKey("HttpOnly"): "TRUE",
+        ]))
+        let otherDomain = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "other", .value: "leak", .domain: "evil.com", .path: "/",
+        ]))
+
+        let filtered = BrowserPaneView.filterCookies(
+            [sameDomainJS, parentDomainHTTPOnly, otherDomain],
+            forPageURL: URL(string: "https://app.example.com/dashboard")!
+        )
+
+        XCTAssertEqual(filtered.map(\.name), ["prefs", "sid"],
+            "Cookies for unrelated domains must be excluded")
+        XCTAssertEqual(filtered[0].value, "dark")
+        XCTAssertFalse(filtered[0].isHTTPOnly)
+        XCTAssertEqual(filtered[1].name, "sid")
+        XCTAssertEqual(filtered[1].value, "", "HttpOnly cookie values must never be returned")
+        XCTAssertTrue(filtered[1].isHTTPOnly)
+        XCTAssertTrue(filtered[1].isSecure)
+        XCTAssertTrue(BrowserPaneView.filterCookies([sameDomainJS], forPageURL: URL(string: "about:blank")!).isEmpty)
+    }
 }
 
 private final class MockWebView: WKWebView {

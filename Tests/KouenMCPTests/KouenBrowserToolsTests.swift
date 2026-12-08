@@ -42,6 +42,21 @@ final class KouenBrowserToolsTests: XCTestCase {
         let (closeRes, closeErr) = await tools.kouenBrowserClose(paneIdStr: UUID().uuidString)
         XCTAssertNil(closeRes)
         XCTAssertEqual(closeErr?.message, "Disabled: kouenBrowserClose")
+
+        // Test Network is blocked
+        let (netRes, netErr) = await tools.kouenBrowserNetwork(paneIdStr: UUID().uuidString)
+        XCTAssertNil(netRes)
+        XCTAssertEqual(netErr?.message, "Disabled: kouenBrowserNetwork")
+
+        // Test Cookies is blocked
+        let (cookRes, cookErr) = await tools.kouenBrowserCookies(paneIdStr: UUID().uuidString)
+        XCTAssertNil(cookRes)
+        XCTAssertEqual(cookErr?.message, "Disabled: kouenBrowserCookies")
+
+        // Test Storage is blocked
+        let (storRes, storErr) = await tools.kouenBrowserStorage(paneIdStr: UUID().uuidString, storageType: "local")
+        XCTAssertNil(storRes)
+        XCTAssertEqual(storErr?.message, "Disabled: kouenBrowserStorage")
     }
 
     func testSnapshotIsReadOnlyAndAllowedByDefault() async {
@@ -58,6 +73,9 @@ final class KouenBrowserToolsTests: XCTestCase {
         XCTAssertFalse(policy.isToolAllowed("kouenBrowserWait"))
         XCTAssertFalse(policy.isToolAllowed("kouenBrowserInteract"))
         XCTAssertFalse(policy.isToolAllowed("kouenBrowserClose"))
+        XCTAssertFalse(policy.isToolAllowed("kouenBrowserNetwork"))
+        XCTAssertFalse(policy.isToolAllowed("kouenBrowserCookies"))
+        XCTAssertFalse(policy.isToolAllowed("kouenBrowserStorage"))
     }
 
     private func temporaryDirectory() -> URL {
