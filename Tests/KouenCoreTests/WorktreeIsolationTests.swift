@@ -391,6 +391,17 @@ final class WorktreeIsolationTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: repoPath + "/dirty.txt"))
     }
 
+    func testCreateRejectsUnsafeSessionIDAndDashPrefixedRefs() {
+        for badSession in ["", "a/b", "../escape", "foo..bar", ".hidden", ".git"] {
+            XCTAssertNil(mgr.create(repoPath: repoPath, sessionID: badSession, branch: "valid-branch"),
+                         "Must reject sessionID '\(badSession)'")
+        }
+        XCTAssertNil(mgr.create(repoPath: repoPath, sessionID: "valid-session", branch: "-orphan"))
+        XCTAssertNil(mgr.create(repoPath: repoPath, sessionID: "valid-session", branch: "--detach"))
+        XCTAssertNil(mgr.create(repoPath: repoPath, sessionID: "valid-session", branch: "valid-branch", baseRef: "--orphan"))
+        XCTAssertNil(mgr.create(repoPath: repoPath, sessionID: "valid-session", branch: nil, baseRef: "-f"))
+    }
+
     // MARK: - Helpers
 
     @discardableResult
