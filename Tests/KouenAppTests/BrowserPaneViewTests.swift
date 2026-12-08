@@ -692,6 +692,34 @@ final class BrowserPaneViewTests: XCTestCase {
         XCTAssertEqual(policy(for: "http://localhost:3000"), .allow)
         XCTAssertEqual(policy(for: "about:blank"), .allow)
     }
+
+    func testDecidePolicyForSubframeAllowsSrcdocBlobDataAndSuppressesBannerOnBlockedSubframe() {
+        let srcdoc = BrowserPaneView.navigationActionPolicy(for: URL(string: "about:srcdoc")!, isMainFrame: false)
+        XCTAssertEqual(srcdoc.policy, .allow)
+        XCTAssertNil(srcdoc.blockedScheme)
+
+        let blob = BrowserPaneView.navigationActionPolicy(for: URL(string: "blob:https://example.com/1234-5678")!, isMainFrame: false)
+        XCTAssertEqual(blob.policy, .allow)
+        XCTAssertNil(blob.blockedScheme)
+
+        let data = BrowserPaneView.navigationActionPolicy(for: URL(string: "data:text/html,<h1>hi</h1>")!, isMainFrame: false)
+        XCTAssertEqual(data.policy, .allow)
+        XCTAssertNil(data.blockedScheme)
+
+        // Main frame must still block data: and show banner
+        let mainData = BrowserPaneView.navigationActionPolicy(for: URL(string: "data:text/html,<h1>hi</h1>")!, isMainFrame: true)
+        XCTAssertEqual(mainData.policy, .cancel)
+        XCTAssertEqual(mainData.blockedScheme, "data")
+
+        // Dangerous schemes in subframes must still be cancelled, without triggering the main error banner
+        let subframeFile = BrowserPaneView.navigationActionPolicy(for: URL(string: "file:///etc/passwd")!, isMainFrame: false)
+        XCTAssertEqual(subframeFile.policy, .cancel)
+        XCTAssertNil(subframeFile.blockedScheme)
+
+        let subframeJS = BrowserPaneView.navigationActionPolicy(for: URL(string: "javascript:alert(1)")!, isMainFrame: false)
+        XCTAssertEqual(subframeJS.policy, .cancel)
+        XCTAssertNil(subframeJS.blockedScheme)
+    }
 }
 
 private final class MockNavigationAction: WKNavigationAction {

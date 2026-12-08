@@ -1381,6 +1381,28 @@ public final class BrowserPaneView: NSView {
         return url.absoluteString.lowercased() == "about:blank"
     }
 
+    public static func isAllowedSubframeNavigationURL(_ url: URL) -> Bool {
+        if isAllowedNavigationURL(url) {
+            return true
+        }
+        let scheme = url.scheme?.lowercased()
+        if scheme == "blob" || scheme == "data" {
+            return true
+        }
+        return url.absoluteString.lowercased() == "about:srcdoc"
+    }
+
+    static func navigationActionPolicy(for url: URL?, isMainFrame: Bool) -> (policy: WKNavigationActionPolicy, blockedScheme: String?) {
+        guard let url else { return (.allow, nil) }
+        let allowed = isMainFrame
+            ? isAllowedNavigationURL(url)
+            : isAllowedSubframeNavigationURL(url)
+        if allowed {
+            return (.allow, nil)
+        }
+        return (.cancel, isMainFrame ? (url.scheme ?? "unknown") : nil)
+    }
+
     @discardableResult
     public func navigate(to url: URL) -> Bool {
         guard Self.isAllowedNavigationURL(url) else {
@@ -1567,13 +1589,12 @@ extension BrowserPaneView: WKNavigationDelegate {
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
     ) {
-        if let url = navigationAction.request.url, !Self.isAllowedNavigationURL(url) {
-            let schemeDesc = url.scheme ?? "unknown"
+        let isMainFrame = navigationAction.targetFrame?.isMainFrame != false
+        let (policy, blockedScheme) = Self.navigationActionPolicy(for: navigationAction.request.url, isMainFrame: isMainFrame)
+        if let schemeDesc = blockedScheme {
             showErrorBanner(message: "Blocked unsupported URL scheme '\(schemeDesc)' — only http, https, and about:blank are allowed")
-            decisionHandler(.cancel)
-            return
         }
-        decisionHandler(.allow)
+        decisionHandler(policy)
     }
 
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
