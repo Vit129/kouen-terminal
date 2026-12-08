@@ -78,4 +78,23 @@ final class BrowserPaneReuseScopeTests: XCTestCase {
 
         XCTAssertEqual(DaemonSyncService.existingBrowserPaneID(inTab: tab), browserLeaf.id)
     }
+
+    func testBrowserOpenValidationErrorRejectsDisallowedSchemes() {
+        XCTAssertNil(DaemonSyncService.browserOpenValidationError(for: URL(string: "https://example.com")!))
+        XCTAssertNil(DaemonSyncService.browserOpenValidationError(for: URL(string: "http://localhost:3000")!))
+        XCTAssertNil(DaemonSyncService.browserOpenValidationError(for: URL(string: "about:blank")!))
+
+        for badURL in [
+            URL(fileURLWithPath: "/etc/passwd"),
+            URL(string: "javascript:alert(1)")!,
+            URL(string: "data:text/html,<h1>hi</h1>")!,
+        ] {
+            let response = DaemonSyncService.browserOpenValidationError(for: badURL)
+            if case let .error(message)? = response {
+                XCTAssertTrue(message.contains("Blocked unsupported URL scheme"), "Unexpected error message: \(message)")
+            } else {
+                XCTFail("Expected .error response for \(badURL), got \(String(describing: response))")
+            }
+        }
+    }
 }

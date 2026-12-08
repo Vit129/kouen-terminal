@@ -122,9 +122,19 @@ final class DaemonSyncService {
         tab?.rootPane.allBrowserLeaves().first?.id
     }
 
+    static func browserOpenValidationError(for url: URL) -> BrowserResponsePayload? {
+        guard !BrowserPaneView.isAllowedNavigationURL(url) else { return nil }
+        let schemeDesc = url.scheme ?? "unknown"
+        return .error("Blocked unsupported URL scheme '\(schemeDesc)' — only http, https, and about:blank are allowed")
+    }
+
     private func handleBrowserRequest(id: UUID, req: BrowserRequestPayload) async {
         switch req {
         case let .open(url, direction, originSurfaceID):
+            if let errorResponse = Self.browserOpenValidationError(for: url) {
+                _ = await request(.browserResponse(id: id, response: errorResponse))
+                return
+            }
             let targetTab = Self.targetTab(
                 originSurfaceID: originSurfaceID, surfaceIndex: coord.surfaceIndex, activeTab: coord.snapshot.activeWorkspace?.activeTab
             )
