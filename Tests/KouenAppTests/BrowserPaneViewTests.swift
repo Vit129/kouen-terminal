@@ -161,6 +161,19 @@ final class BrowserPaneViewTests: XCTestCase {
         XCTAssertNil(first.superview)
     }
 
+    // Regression: a blocked scheme used to append and select an empty tab next to the error banner.
+    func testCreateTabWithBlockedSchemeKeepsCurrentTabAndAddsNone() {
+        let first = MockWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let pane = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID(), webView: first)
+        let before = pane.tabCount
+
+        let returned = pane.createTab(url: URL(string: "file:///etc/passwd")!)
+
+        XCTAssertEqual(pane.tabCount, before)
+        XCTAssertTrue(returned === first)
+        XCTAssertTrue(pane.webView === first)
+    }
+
     func test_TS_2312_FE_UT_backgroundNavigationKeepsActiveToolbar() {
         let first = MockWebView(frame: .zero, configuration: WKWebViewConfiguration())
         let url = URL(string: "about:blank")!

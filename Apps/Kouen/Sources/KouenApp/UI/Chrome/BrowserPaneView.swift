@@ -547,6 +547,11 @@ public final class BrowserPaneView: NSView {
 
     @discardableResult
     func createTab(url: URL, configuration: WKWebViewConfiguration? = nil, skipLoad: Bool = false) -> WKWebView {
+        // A URL we would refuse to load must not leave an empty tab behind: keep the current tab instead.
+        if !skipLoad && !Self.isAllowedNavigationURL(url) {
+            showErrorBanner(message: "Blocked unsupported URL scheme '\(url.scheme ?? "unknown")' — only http, https, and about:blank are allowed")
+            return webView
+        }
         let isFreshConfiguration = configuration == nil
         let config = configuration ?? WKWebViewConfiguration()
         if isFreshConfiguration {
@@ -615,12 +620,7 @@ public final class BrowserPaneView: NSView {
         // delegate method. Calling .load() ourselves here starts a second, disconnected
         // navigation that severs window.opener (breaks postMessage-based OAuth handoffs).
         if !skipLoad {
-            if Self.isAllowedNavigationURL(url) {
-                newWeb.load(URLRequest(url: url))
-            } else {
-                let schemeDesc = url.scheme ?? "unknown"
-                showErrorBanner(message: "Blocked unsupported URL scheme '\(schemeDesc)' — only http, https, and about:blank are allowed")
-            }
+            newWeb.load(URLRequest(url: url))
         }
         return newWeb
     }
