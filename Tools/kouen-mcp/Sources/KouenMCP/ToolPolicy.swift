@@ -11,15 +11,20 @@ struct ToolPolicy: Sendable {
     }
 
     static let dangerousTools: Set<String> = [
+        "openDiffReview",
         "writeFile",
         "runCommand",
         "sendPaneText",
         "sendPaneKeys",
         "setPaneLabel",
         "spawnSession",
+        "kouenSpawnAgent",
         "kouenSpawnWorker",
         "splitPane",
         "closePane",
+        "kouenTaskCreate",
+        "kouenTaskUpdate",
+        "kouenTaskDelete",
         "kouenBrowserOpen",
         "kouenBrowserNavigate",
         "kouenBrowserWait",

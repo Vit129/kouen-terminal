@@ -147,6 +147,7 @@ struct KouenDaemonTools: Sendable {
     // MARK: - openDiffReview
 
     func openDiffReview(_ args: [String: AnyCodable]) async -> (AnyCodable?, JSONRPCError?) {
+        guard isToolAllowed("openDiffReview") else { return (nil, disabledError("openDiffReview")) }
         let repoPath: String?
         if case let .string(p) = args["repoPath"] { repoPath = p } else { repoPath = nil }
         return await okResponse(for: .openGitPanel(repoPath: repoPath), expected: "openGitPanel")
@@ -763,6 +764,7 @@ struct KouenDaemonTools: Sendable {
     }
 
     func taskCreate(sessionId: String, title: String) async -> (AnyCodable?, JSONRPCError?) {
+        guard isToolAllowed("kouenTaskCreate") else { return (nil, disabledError("kouenTaskCreate")) }
         guard let sessionID = UUID(uuidString: sessionId) else {
             return (nil, JSONRPCError(code: -32602, message: "'sessionId' is not a valid UUID"))
         }
@@ -778,6 +780,7 @@ struct KouenDaemonTools: Sendable {
     func taskUpdate(
         id: String, title: String?, done: Bool?, status: String?
     ) async -> (AnyCodable?, JSONRPCError?) {
+        guard isToolAllowed("kouenTaskUpdate") else { return (nil, disabledError("kouenTaskUpdate")) }
         guard let uuid = UUID(uuidString: id) else {
             return (nil, JSONRPCError(code: -32602, message: "'id' is not a valid UUID"))
         }
@@ -816,6 +819,7 @@ struct KouenDaemonTools: Sendable {
     }
 
     func taskDelete(id: String) async -> (AnyCodable?, JSONRPCError?) {
+        guard isToolAllowed("kouenTaskDelete") else { return (nil, disabledError("kouenTaskDelete")) }
         guard let uuid = UUID(uuidString: id) else {
             return (nil, JSONRPCError(code: -32602, message: "'id' is not a valid UUID"))
         }
