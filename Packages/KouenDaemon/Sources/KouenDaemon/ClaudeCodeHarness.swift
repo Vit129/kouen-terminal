@@ -215,6 +215,16 @@ public actor ClaudeCodeHarness {
         return true
     }
 
+    /// Cancels all currently running headless CLI subprocesses (used on daemon shutdown).
+    @discardableResult
+    public func cancelAll() -> Int {
+        var cancelled = 0
+        for id in Array(runs.keys) {
+            if cancel(id: id) { cancelled += 1 }
+        }
+        return cancelled
+    }
+
     // MARK: - Stream-json parsing
 
     private func consume(_ chunk: Data, forRun id: UUID) {

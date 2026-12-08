@@ -1041,11 +1041,21 @@ public final class DaemonServer: @unchecked Sendable {
     /// Lets a server shut down cleanly (used by integration tests and for an orderly
     /// daemon teardown).
     public func stop() {
-        // Stop the background timers first (they have their own queues), then tear down the
-        // socket layer. Otherwise a scan/monitor tick could fire against a half-stopped server.
-        AgentScanner.shared.stop()
+        // Stop background services in reverse start order before tearing down registry & socket:
+        // AgentRemoteControlDaemonService -> AutomationScheduler -> AgentScanner -> precheckQueue
+        // -> monitoring -> claudeCodeHarness -> registry surfaces -> socket listener.
+        AgentRemoteControlDaemonService.shared.stop()
         AutomationScheduler.shared.stop()
+        AgentScanner.shared.stop()
+        registry.stopPrechecks()
         registry.stopMonitoring()
+        let harness = claudeCodeHarness
+        let harnessDone = DispatchSemaphore(value: 0)
+        Task.detached {
+            await harness.cancelAll()
+            harnessDone.signal()
+        }
+        _ = harnessDone.wait(timeout: .now() + 2)
         // Final agent scan + synchronous layout save (a debounced save would be lost on SIGTERM).
         registry.prepareForShutdown()
         // Persist any buffered scrollback before tearing down, so a graceful restart replays the

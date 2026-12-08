@@ -63,6 +63,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
     /// reactions run in the order their events occurred.
     private let hookQueue = DispatchQueue(label: "com.vit129.kouen.hooks")
     private let precheckQueue = DispatchQueue(label: "com.vit129.kouen.automation-precheck", attributes: .concurrent)
+    private let precheckGroup = DispatchGroup()
     private var hookExecutor: DaemonCommandExecutor?
     private let hookExecutionHelper: HookExecutor
     private var inFlightAutomationIDs: Set<UUID> = []
@@ -347,6 +348,15 @@ public final class SurfaceRegistry: @unchecked Sendable {
     public func stopMonitoring() {
         monitorTimer?.cancel()
         monitorTimer = nil
+    }
+
+    /// Marks shutdown and waits briefly for any in-flight `precheckQueue` automation jobs to finish
+    /// or bail before registry teardown.
+    public func stopPrechecks(timeout: DispatchTimeInterval = .seconds(2)) {
+        lock.lock()
+        isShuttingDown = true
+        lock.unlock()
+        _ = precheckGroup.wait(timeout: .now() + timeout)
     }
 
     /// Record output for a surface — runs on the PTY read thread, so it must stay cheap
@@ -3859,8 +3869,15 @@ public final class SurfaceRegistry: @unchecked Sendable {
     }
 
     private func runOffLockThenFire(_ automation: KouenAutomation) {
+        precheckGroup.enter()
         precheckQueue.async { [weak self] in
+            defer { self?.precheckGroup.leave() }
             guard let self else { return }
+            self.acquireRegistryLock()
+            let shuttingDown = self.isShuttingDown
+            if shuttingDown { self.inFlightAutomationIDs.remove(automation.id) }
+            self.lock.unlock()
+            if shuttingDown { return }
             func clearInFlight() {
                 self.acquireRegistryLock()
                 self.inFlightAutomationIDs.remove(automation.id)

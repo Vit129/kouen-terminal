@@ -9,6 +9,7 @@ public final class AgentRemoteControlDaemonService: @unchecked Sendable {
 
     private let lock = NSLock()
     private var startedAgents: Set<AgentKind> = []
+    private var runningProcesses: [Process] = []
 
     public init() {}
 
@@ -56,8 +57,20 @@ public final class AgentRemoteControlDaemonService: @unchecked Sendable {
         }
     }
 
+    /// Stops any running companion daemons and clears started-agent tracking.
+    public func stop() {
+        lock.lock()
+        let processes = runningProcesses
+        runningProcesses.removeAll()
+        startedAgents.removeAll()
+        lock.unlock()
+        for process in processes where process.isRunning {
+            ProcessRunner.terminateWithEscalation(process)
+        }
+    }
+
     private func spawnDaemon(executable: String, arguments: [String], log: (@Sendable (String) -> Void)?) {
-        DispatchQueue.global().async {
+        DispatchQueue.global().async { [weak self] in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executable)
             process.arguments = arguments
@@ -65,7 +78,17 @@ public final class AgentRemoteControlDaemonService: @unchecked Sendable {
             process.standardError = FileHandle.nullDevice
             do {
                 try process.run()
+                if let self {
+                    self.lock.lock()
+                    self.runningProcesses.append(process)
+                    self.lock.unlock()
+                }
                 process.waitUntilExit()
+                if let self {
+                    self.lock.lock()
+                    self.runningProcesses.removeAll { $0 === process }
+                    self.lock.unlock()
+                }
                 log?("Finished daemon run: \(executable) \(arguments.joined(separator: " ")) exit=\(process.terminationStatus)")
             } catch {
                 log?("Failed to spawn daemon \(executable): \(error)")
