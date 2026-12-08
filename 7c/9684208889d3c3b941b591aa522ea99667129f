@@ -1,0 +1,16 @@
+Tests/KouenMCPTests/McpHardeningTests.swift
+  h_d82339d8725694 123-172
+Tools/kouen-mcp/Sources/KouenMCP/ToolRegistry.swift
+  h_d82339d8725694 21,25-26,39,984-994,996,1002-1006,1009
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7c9684208889d3c3b941b591aa522ea99667129f",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
