@@ -1,0 +1,22 @@
+Packages/KouenDaemon/Sources/KouenDaemon/AgentRemoteControlDaemonService.swift
+  h_d82339d8725694 12,60-71,73,81-85,87-91
+Packages/KouenDaemon/Sources/KouenDaemon/ClaudeCodeHarness.swift
+  h_d82339d8725694 218-227
+Packages/KouenDaemon/Sources/KouenDaemon/DaemonServer.swift
+  h_d82339d8725694 1044-1047,1049-1050,1052-1058
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  h_d82339d8725694 66,353-361,3872,3874,3876-3880
+Tests/KouenDaemonTests/DaemonLifecycleTests.swift
+  h_d82339d8725694 124-190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2489a6bdb63aaaceff567bf8642bb488101c8d06",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
