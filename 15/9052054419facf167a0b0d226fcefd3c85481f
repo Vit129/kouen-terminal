@@ -1,0 +1,21 @@
+Tests/KouenMCPTests/McpHardeningTests.swift
+  s_cb900595649dc8::t_863f5888b169d2 45-68
+Tools/kouen-mcp/Sources/KouenMCP/ToolRegistry.swift
+  s_cb900595649dc8::t_c4dec3a820d2ec 981-985,990
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "159052054419facf167a0b0d226fcefd3c85481f",
+  "prompts": {},
+  "sessions": {
+    "s_cb900595649dc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "43fde5ae-3322-4e54-b333-817918fb1eea",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
