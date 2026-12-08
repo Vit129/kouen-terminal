@@ -237,7 +237,8 @@ final class SessionCoordinator: NSObject {
         let now = Date()
         if let last = lastDaemonErrorNotice, now.timeIntervalSince(last) < 8 { return }
         lastDaemonErrorNotice = now
-        guard let host = (NSApp.keyWindow ?? NSApp.mainWindow)?.contentView else { return }
+        // NSApp is nil when no NSApplication exists (headless test runs); unwrapping it crashed CI.
+        guard let app = NSApp, let host = (app.keyWindow ?? app.mainWindow)?.contentView else { return }
         Toast.show("Reconnecting to KouenDaemon…", in: host)
     }
 
