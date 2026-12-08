@@ -1,0 +1,19 @@
+Tools/kouen-mcp/Sources/KouenMCP/ToolRegistry.swift
+  s_cb900595649dc8::t_c68c5b537a301d 1027-1028
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "265a870fb4096d29fcdc113e78d5eff0c3cd5677",
+  "prompts": {},
+  "sessions": {
+    "s_cb900595649dc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "43fde5ae-3322-4e54-b333-817918fb1eea",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
