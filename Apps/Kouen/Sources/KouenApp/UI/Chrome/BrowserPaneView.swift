@@ -615,10 +615,11 @@ public final class BrowserPaneView: NSView {
         // delegate method. Calling .load() ourselves here starts a second, disconnected
         // navigation that severs window.opener (breaks postMessage-based OAuth handoffs).
         if !skipLoad {
-            if url.isFileURL {
-                newWeb.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-            } else {
+            if Self.isAllowedNavigationURL(url) {
                 newWeb.load(URLRequest(url: url))
+            } else {
+                let schemeDesc = url.scheme ?? "unknown"
+                showErrorBanner(message: "Blocked unsupported URL scheme '\(schemeDesc)' — only http, https, and about:blank are allowed")
             }
         }
         return newWeb
@@ -1540,6 +1541,20 @@ final class SelectAllOnClickTextField: NSTextField {
 }
 
 extension BrowserPaneView: WKNavigationDelegate {
+    public func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+    ) {
+        if let url = navigationAction.request.url, !Self.isAllowedNavigationURL(url) {
+            let schemeDesc = url.scheme ?? "unknown"
+            showErrorBanner(message: "Blocked unsupported URL scheme '\(schemeDesc)' — only http, https, and about:blank are allowed")
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         updateTabTitle(for: webView)
         // Flush the initial paint while subresources are still loading.

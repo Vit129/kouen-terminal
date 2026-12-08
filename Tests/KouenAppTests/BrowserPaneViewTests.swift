@@ -607,6 +607,58 @@ final class BrowserPaneViewTests: XCTestCase {
         XCTAssertTrue(paneView.navigate(to: URL(string: "about:blank")!))
         XCTAssertEqual(mockWebView.loadCalls.count, 3)
     }
+
+    func testCreateTabBlocksDisallowedURLSchemesAndAllowsSafeSchemes() {
+        let mockWebView = MockWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let paneView = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID(), webView: mockWebView)
+
+        let fileTab = paneView.createTab(url: URL(fileURLWithPath: "/etc/passwd"))
+        XCTAssertFalse(paneView.errorBanner.isHidden)
+        XCTAssertNil(fileTab.url)
+
+        let jsTab = paneView.createTab(url: URL(string: "javascript:alert(1)")!)
+        XCTAssertFalse(paneView.errorBanner.isHidden)
+        XCTAssertNil(jsTab.url)
+
+        let blankTab = paneView.createTab(url: URL(string: "about:blank")!)
+        XCTAssertNotNil(blankTab)
+    }
+
+    func testDecidePolicyForCancelsDisallowedSchemesAndAllowsSafeSchemes() {
+        let mockWebView = MockWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let paneView = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID(), webView: mockWebView)
+
+        func policy(for urlString: String) -> WKNavigationActionPolicy {
+            let action = MockNavigationAction(url: URL(string: urlString)!)
+            var decided: WKNavigationActionPolicy?
+            paneView.webView(mockWebView, decidePolicyFor: action) { policy in
+                decided = policy
+            }
+            return decided ?? .allow
+        }
+
+        XCTAssertEqual(policy(for: "file:///etc/passwd"), .cancel)
+        XCTAssertFalse(paneView.errorBanner.isHidden)
+        XCTAssertEqual(policy(for: "javascript:alert(1)"), .cancel)
+        XCTAssertEqual(policy(for: "data:text/html,<h1>hi</h1>"), .cancel)
+
+        XCTAssertEqual(policy(for: "https://example.com/path"), .allow)
+        XCTAssertEqual(policy(for: "http://localhost:3000"), .allow)
+        XCTAssertEqual(policy(for: "about:blank"), .allow)
+    }
+}
+
+private final class MockNavigationAction: WKNavigationAction {
+    private let mockRequest: URLRequest
+
+    init(url: URL) {
+        self.mockRequest = URLRequest(url: url)
+        super.init()
+    }
+
+    override var request: URLRequest {
+        mockRequest
+    }
 }
 
 private final class MockWebView: WKWebView {
