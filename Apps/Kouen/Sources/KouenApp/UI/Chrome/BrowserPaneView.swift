@@ -963,17 +963,25 @@ public final class BrowserPaneView: NSView {
     }
 
     static func filterCookies(_ cookies: [HTTPCookie], forPageURL pageURL: URL?) -> [BrowserCookie] {
-        guard let host = pageURL?.host?.lowercased(), !host.isEmpty else { return [] }
+        guard let pageURL,
+              let host = pageURL.host?.lowercased(),
+              !host.isEmpty else { return [] }
+        let isHTTPS = pageURL.scheme?.lowercased() == "https"
+        let requestPath = pageURL.path.isEmpty ? "/" : pageURL.path
         return cookies.compactMap { c in
+            if c.isSecure && !isHTTPS {
+                return nil
+            }
             let cookieDomain = c.domain.lowercased()
-            let matches: Bool
+            let domainMatches: Bool
             if cookieDomain.hasPrefix(".") {
                 let bare = String(cookieDomain.dropFirst())
-                matches = !bare.isEmpty && (host == bare || host.hasSuffix(".\(bare)"))
+                domainMatches = !bare.isEmpty && (host == bare || host.hasSuffix(".\(bare)"))
             } else {
-                matches = (host == cookieDomain)
+                domainMatches = (host == cookieDomain)
             }
-            guard matches else { return nil }
+            guard domainMatches else { return nil }
+            guard cookiePathMatches(cookiePath: c.path, requestPath: requestPath) else { return nil }
             return BrowserCookie(
                 name: c.name,
                 value: c.isHTTPOnly ? "" : c.value,
@@ -984,6 +992,19 @@ public final class BrowserPaneView: NSView {
                 isHTTPOnly: c.isHTTPOnly
             )
         }
+    }
+
+    /// RFC 6265 Section 5.1.4 path-match.
+    private static func cookiePathMatches(cookiePath: String, requestPath: String) -> Bool {
+        let normalizedCookiePath = cookiePath.isEmpty ? "/" : cookiePath
+        if requestPath == normalizedCookiePath {
+            return true
+        }
+        guard requestPath.hasPrefix(normalizedCookiePath) else {
+            return false
+        }
+        let remainder = requestPath.dropFirst(normalizedCookiePath.count)
+        return normalizedCookiePath.hasSuffix("/") || remainder.first == "/"
     }
 
     public func storage(type: String) async throws -> [String: String] {

@@ -586,6 +586,52 @@ final class BrowserPaneViewTests: XCTestCase {
         XCTAssertTrue(BrowserPaneView.filterCookies([sameDomainJS], forPageURL: URL(string: "about:blank")!).isEmpty)
     }
 
+    func testFilterCookiesEnforcesSecureFlagAndRFC6265PathMatching() throws {
+        let secureCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "sec", .value: "1", .domain: "app.example.com", .path: "/", .secure: "TRUE",
+        ]))
+        let plainCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "plain", .value: "2", .domain: "app.example.com", .path: "/",
+        ]))
+        let appCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "app", .value: "3", .domain: "app.example.com", .path: "/app",
+        ]))
+        let appSlashCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "appslash", .value: "4", .domain: "app.example.com", .path: "/app/",
+        ]))
+        let adminCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "admin", .value: "5", .domain: "app.example.com", .path: "/admin",
+        ]))
+
+        let all = [secureCookie, plainCookie, appCookie, appSlashCookie, adminCookie]
+
+        // Plain HTTP must drop Secure cookies
+        XCTAssertEqual(
+            BrowserPaneView.filterCookies(all, forPageURL: URL(string: "http://app.example.com/")!).map(\.name),
+            ["plain"]
+        )
+        // HTTPS at root keeps secure + "/" but not "/app", "/app/", "/admin"
+        XCTAssertEqual(
+            BrowserPaneView.filterCookies(all, forPageURL: URL(string: "https://app.example.com")!).map(\.name),
+            ["sec", "plain"]
+        )
+        // "/app" matches "/app" and "/" but NOT "/app/"
+        XCTAssertEqual(
+            BrowserPaneView.filterCookies(all, forPageURL: URL(string: "https://app.example.com/app")!).map(\.name),
+            ["sec", "plain", "app"]
+        )
+        // "/app/settings" matches "/", "/app", and "/app/"
+        XCTAssertEqual(
+            BrowserPaneView.filterCookies(all, forPageURL: URL(string: "https://app.example.com/app/settings")!).map(\.name),
+            ["sec", "plain", "app", "appslash"]
+        )
+        // "/apple" must NOT match "/app" or "/app/"
+        XCTAssertEqual(
+            BrowserPaneView.filterCookies(all, forPageURL: URL(string: "https://app.example.com/apple")!).map(\.name),
+            ["sec", "plain"]
+        )
+    }
+
     func testNavigateAllowsOnlyHTTPHTTPSAndAboutBlank() {
         let mockWebView = MockWebView(frame: .zero, configuration: WKWebViewConfiguration())
         let paneView = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID(), webView: mockWebView)
