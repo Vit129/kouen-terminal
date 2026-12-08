@@ -1,0 +1,14 @@
+Tests/KouenDaemonTests/AutomationIPCDaemonTests.swift
+  h_d82339d8725694 425-430
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4909618fd084c1651a6e7ec4975233fa81e60576",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
