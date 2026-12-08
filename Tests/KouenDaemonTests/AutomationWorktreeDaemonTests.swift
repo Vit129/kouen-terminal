@@ -49,6 +49,38 @@ final class AutomationWorktreeDaemonTests: XCTestCase {
         return (p.terminationStatus, str)
     }
 
+    func testWorktreeRunNowRunsADisabledAutomationLikeTheNonWorktreePath() throws {
+        let repo = try initGitRepo()
+        let registry = SurfaceRegistry()
+        guard case let .automationInfo(created?) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: nil, agent: "claude", prompt: "wt disabled", intervalMinutes: 0,
+            schedule: .manual,
+            options: AutomationOptions(workspaceMode: "worktree", baseBranch: "main")
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+        _ = registry.handle(.automationSetEnabled(id: created.id, enabled: false))
+
+        let exp = expectation(description: "off-lock runNow on disabled automation")
+        final class ReplyBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _value: IPCResponse?
+            var value: IPCResponse? {
+                get { lock.lock(); defer { lock.unlock() }; return _value }
+                set { lock.lock(); defer { lock.unlock() }; _value = newValue }
+            }
+        }
+        let replyBox = ReplyBox()
+        XCTAssertTrue(registry.handleOffLock(.automationRunNow(id: created.id)) { resp in
+            replyBox.value = resp
+            exp.fulfill()
+        })
+        wait(for: [exp], timeout: 15.0)
+        guard case .ok = replyBox.value else {
+            return XCTFail("Run Now must not abort a disabled automation, got \(String(describing: replyBox.value))")
+        }
+    }
+
     func testWorktreeRunNowCreatesWorktreeAndSetsTabMetadata() throws {
         let repo = try initGitRepo()
         let registry = SurfaceRegistry()

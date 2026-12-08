@@ -823,7 +823,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
                     completion(.error("Daemon shutting down"))
                     return
                 }
-                guard let fresh = self.automationStore.get(id: id), fresh.enabled else {
+                // Run Now works on a disabled automation (as in the non-worktree path); only a deleted one aborts.
+                guard let fresh = self.automationStore.get(id: id) else {
                     self.lock.unlock()
                     Self.cleanupWorktree(WorktreeCleanup(path: prepared.path, parent: prepared.parentRepo))
                     completion(.error("Automation aborted"))
