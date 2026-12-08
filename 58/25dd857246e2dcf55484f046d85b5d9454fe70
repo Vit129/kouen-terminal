@@ -1,0 +1,18 @@
+Apps/Kouen/Sources/KouenApp/Services/DaemonSyncService+JSLiteral.swift
+  h_d82339d8725694 12-47
+Apps/Kouen/Sources/KouenApp/Services/DaemonSyncService.swift
+  h_d82339d8725694 197
+Tests/KouenAppTests/JSStringLiteralTests.swift
+  h_d82339d8725694 13-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5825dd857246e2dcf55484f046d85b5d9454fe70",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
