@@ -228,4 +228,100 @@ final class AutomationWorktreeDaemonTests: XCTestCase {
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: repo.appendingPathComponent(".kouen-worktrees").path))
     }
+
+    func testBlockedAutomationPromptRecordsRealErrorInLastRunStatus() throws {
+        let repo = try initGitRepo()
+        try Data("dirty\n".utf8).write(to: repo.appendingPathComponent("dirty.txt"))
+        let registry = SurfaceRegistry(automationPromptDelay: 0.01)
+
+        guard case let .automationInfo(created?) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: nil, agent: "claude", prompt: "blocked prompt", intervalMinutes: 0
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+
+        // Wait until the tab's gitBranch ("main") is populated or checkWriteOriginLocked blocks on protected branch
+        guard case .ok = registry.handle(.automationRunNow(id: created.id)) else {
+            return XCTFail("Expected .ok")
+        }
+
+        // Wait for hookQueue prompt dispatch to run and record the real error
+        let exp = expectation(description: "error recorded")
+        DispatchQueue.global().async {
+            let deadline = Date().addingTimeInterval(5.0)
+            while Date() < deadline {
+                if case let .automationInfo(info?) = registry.handle(.automationGet(id: created.id)),
+                   let status = info.lastRunStatus, status.hasPrefix("error: locked:") {
+                    exp.fulfill()
+                    return
+                }
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+        }
+        wait(for: [exp], timeout: 6.0)
+    }
+
+    func testAutomationOverlapGuardSkipsSecondTriggerWhileActive() throws {
+        let repo = try initGitRepo()
+        let registry = SurfaceRegistry(automationPromptDelay: 0.01)
+
+        guard case let .automationInfo(created?) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: nil, agent: "claude", prompt: "overlap", intervalMinutes: 1
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+
+        guard case .ok = registry.handle(.automationRunNow(id: created.id)) else {
+            return XCTFail("Expected first run to succeed")
+        }
+
+        let second = registry.handle(.automationRunNow(id: created.id))
+        guard case let .error(msg) = second else {
+            return XCTFail("Expected second run to be rejected, got \(second)")
+        }
+        XCTAssertTrue(msg.contains("already running"))
+
+        if case let .automationInfo(info?) = registry.handle(.automationGet(id: created.id)) {
+            XCTAssertEqual(info.lastRunStatus, "skipped: previous run active")
+        } else {
+            XCTFail("Expected automationGet")
+        }
+    }
+
+    func testMidFlightAbortCleansUpPreparedWorktree() throws {
+        let repo = try initGitRepo()
+        let registry = SurfaceRegistry()
+        let missingWorkspaceID = UUID()
+
+        guard case let .automationInfo(created?) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: missingWorkspaceID, agent: "claude", prompt: "abort wt", intervalMinutes: 0,
+            schedule: .manual,
+            options: AutomationOptions(workspaceMode: "worktree", baseBranch: "main")
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+
+        let exp = expectation(description: "off-lock abort cleanup")
+        let handled = registry.handleOffLock(.automationRunNow(id: created.id)) { _ in
+            exp.fulfill()
+        }
+        XCTAssertTrue(handled)
+        wait(for: [exp], timeout: 15.0)
+
+        let wtBase = repo.appendingPathComponent(".kouen-worktrees")
+        let remaining = (try? FileManager.default.contentsOfDirectory(atPath: wtBase.path)) ?? []
+        XCTAssertTrue(remaining.filter { $0.hasPrefix("auto-") }.isEmpty, "aborted run must clean up its worktree: \(remaining)")
+    }
+
+    func testSweepStrayWorktreesIncludesAutoWorktreesAndAutoBranches() throws {
+        let repo = try initGitRepo()
+        let mgr = WorktreeManager()
+        let wtPath = try XCTUnwrap(mgr.create(repoPath: repo.path, sessionID: "auto-stray-1", branch: "auto/stray-test", baseRef: "main"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: wtPath))
+
+        SurfaceRegistry.sweepStrayAgentWorktrees(repoPaths: [repo.path], activeWorktreePaths: [])
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: wtPath))
+        XCTAssertNotEqual(runGit(["rev-parse", "--verify", "refs/heads/auto/stray-test"], in: repo).status, 0)
+    }
 }

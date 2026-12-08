@@ -65,6 +65,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
     private let precheckQueue = DispatchQueue(label: "com.vit129.kouen.automation-precheck", attributes: .concurrent)
     private var hookExecutor: DaemonCommandExecutor?
     private let hookExecutionHelper: HookExecutor
+    private var inFlightAutomationIDs: Set<UUID> = []
+    private var activeAutomationSurfaceByID: [UUID: String] = [:]
+    private let automationPromptDelay: TimeInterval
     /// Invoked after every layout commit with the new revision. `DaemonServer` uses
     /// this to push `snapshotChanged` to snapshot subscribers (the compositor).
     public var onSnapshotCommitted: ((Int) -> Void)?
@@ -255,8 +258,10 @@ public final class SurfaceRegistry: @unchecked Sendable {
         shellReadinessTimeout: TimeInterval = 8.0,
         agentScan: AgentScan? = nil,
         resumeVerificationDelays: [TimeInterval] = [2, 5, 12],
+        automationPromptDelay: TimeInterval = 3.0,
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
+        self.automationPromptDelay = automationPromptDelay
         self.sessionValidator = sessionValidator ?? { kind, sid, cwd, mode in
             AgentSessionValidator.existence(kind: kind, sessionID: sid, cwd: cwd, mode: mode)
         }
@@ -653,17 +658,33 @@ public final class SurfaceRegistry: @unchecked Sendable {
         return (repoPaths, activeWorktreePaths)
     }
 
-    /// Sweeps clean, unreferenced `.kouen-worktrees/agent-*` worktrees for repos known from the
-    /// restored snapshot. Never touches dirty worktrees or non-`agent-*` worktrees.
+    /// Sweeps clean, unreferenced `.kouen-worktrees/agent-*` and `auto-*` worktrees for repos
+    /// known from the restored snapshot. Never touches dirty worktrees or other worktrees.
     static func sweepStrayAgentWorktrees(repoPaths: Set<String>, activeWorktreePaths: Set<String>) {
         let mgr = WorktreeManager()
+        let normalizedActive = Set(activeWorktreePaths.map(Self.normalizedPath))
         for repoPath in repoPaths {
             let strays = mgr.findStrayAgentWorktrees(in: repoPath, activeWorktreePaths: activeWorktreePaths)
-            for stray in strays {
+            let expectedDir = Self.normalizedPath(
+                (repoPath as NSString).appendingPathComponent(WorktreeManager.worktreeDir)
+            )
+            let autoStrays = mgr.list(repoPath: repoPath).filter { info in
+                guard !info.bare else { return false }
+                let url = URL(fileURLWithPath: Self.normalizedPath(info.path))
+                return url.deletingLastPathComponent().path == expectedDir
+                    && url.lastPathComponent.hasPrefix("auto-")
+                    && !normalizedActive.contains(url.path)
+            }
+            for stray in strays + autoStrays {
                 guard !mgr.isDirty(worktreePath: stray.path) else { continue }
                 cleanupWorktree(WorktreeCleanup(path: stray.path, parent: repoPath))
             }
         }
+    }
+
+    private static func deleteAutoBranchIfSafe(repoPath: String, branch: String) {
+        guard branch.hasPrefix("auto/") else { return }
+        _ = ProcessRunner.run(executable: "/usr/bin/git", arguments: ["branch", "-d", branch], in: repoPath, timeout: 10)
     }
 
     /// Clean up the worktree if it's not dirty. Slow (git, archive script up to 30 s): never call it
@@ -680,8 +701,12 @@ public final class SurfaceRegistry: @unchecked Sendable {
             mgr.runArchiveScript(archive, cwd: wt.path, env: config.env)
         }
         if mgr.remove(repoPath: repoPath, worktreePath: wt.path),
-           let branch, branch != "HEAD", branch.hasPrefix("agent/") {
-            _ = mgr.deleteBranchIfSafe(repoPath: repoPath, branch: branch)
+           let branch, branch != "HEAD" {
+            if branch.hasPrefix("agent/") {
+                _ = mgr.deleteBranchIfSafe(repoPath: repoPath, branch: branch)
+            } else if branch.hasPrefix("auto/") {
+                deleteAutoBranchIfSafe(repoPath: repoPath, branch: branch)
+            }
         }
     }
 
@@ -750,19 +775,41 @@ public final class SurfaceRegistry: @unchecked Sendable {
             guard let a = automationStore.get(id: id), a.effectiveWorkspaceMode == "worktree" else {
                 return false
             }
+            acquireRegistryLock()
+            if isAutomationActiveLocked(id) {
+                lock.unlock()
+                automationStore.recordRun(id: id, status: "skipped: previous run active")
+                completion(.error("Automation already running"))
+                return true
+            }
+            inFlightAutomationIDs.insert(id)
+            lock.unlock()
             queue.async { [weak self] in
                 guard let self else {
                     completion(.error("Daemon unavailable"))
                     return
                 }
                 guard let prepared = Self.prepareAutomationWorktree(a) else {
+                    self.acquireRegistryLock()
+                    self.inFlightAutomationIDs.remove(id)
+                    self.lock.unlock()
                     self.automationStore.recordRun(id: id, status: "error: worktree create failed")
                     completion(.error("git worktree add failed"))
                     return
                 }
                 self.acquireRegistryLock()
-                let ok = self.fireAutomationLocked(a, prepared: prepared)
+                self.inFlightAutomationIDs.remove(id)
+                guard let fresh = self.automationStore.get(id: id), fresh.enabled else {
+                    self.lock.unlock()
+                    Self.cleanupWorktree(WorktreeCleanup(path: prepared.path, parent: prepared.parentRepo))
+                    completion(.error("Automation aborted"))
+                    return
+                }
+                let ok = self.fireAutomationLocked(fresh, prepared: prepared)
                 self.lock.unlock()
+                if !ok {
+                    Self.cleanupWorktree(WorktreeCleanup(path: prepared.path, parent: prepared.parentRepo))
+                }
                 completion(ok ? .ok : .error("Automation spawn failed"))
             }
             return true
@@ -1569,6 +1616,10 @@ public final class SurfaceRegistry: @unchecked Sendable {
             }
             if automation.effectiveWorkspaceMode == "worktree" {
                 return .error("worktree jobs run through handleOffLock")
+            }
+            if isAutomationActiveLocked(id) {
+                automationStore.recordRun(id: id, status: "skipped: previous run active")
+                return .error("Automation already running")
             }
             return fireAutomationLocked(automation) ? .ok : .error("Automation spawn failed")
         case .routingRuleList:
@@ -3418,6 +3469,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
             // The RealPty (and its ScrollbackFile) is gone in that case, so this can't be resurrected.
             try? FileManager.default.removeItem(at: KouenPaths.scrollbackFileURL(forSurfaceID: surfaceID))
             stopPipe(surfaceID: surfaceID)
+            activeAutomationSurfaceByID = activeAutomationSurfaceByID.filter { $0.value != surfaceID }
             // Drop per-surface state (monitors, verification output, human writes), else it leaks across tab/session/pane churn.
             monitorLock.lock()
             pruneSurfaceStateLocked(surfaceID: surfaceID)
@@ -3643,6 +3695,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         lock.lock()
         guard let session, sessions[surfaceID] === session else { lock.unlock(); return }
         sessions.removeValue(forKey: surfaceID)
+        activeAutomationSurfaceByID = activeAutomationSurfaceByID.filter { $0.value != surfaceID }
         monitorLock.lock()
         pruneSurfaceStateLocked(surfaceID: surfaceID)
         pruneStaleDirtyTreeCacheLocked()
@@ -3731,15 +3784,31 @@ public final class SurfaceRegistry: @unchecked Sendable {
         return PreparedWorktree(path: path, parentRepo: automation.repoPath, branch: branch)
     }
 
+    private func isAutomationActiveLocked(_ id: UUID) -> Bool {
+        if inFlightAutomationIDs.contains(id) { return true }
+        if let surfaceID = activeAutomationSurfaceByID[id] {
+            if sessions[surfaceID] != nil {
+                return true
+            }
+            activeAutomationSurfaceByID.removeValue(forKey: id)
+        }
+        return false
+    }
+
     public func tickAutomations(now: Date = Date()) {
         acquireRegistryLock()
         automationStore.skipMissed(asOf: now)
         let due = automationStore.dueAutomations(asOf: now)
         var offLock: [KouenAutomation] = []
         for automation in due {
+            if isAutomationActiveLocked(automation.id) {
+                automationStore.recordRun(id: automation.id, status: "skipped: previous run active", at: now)
+                continue
+            }
             let hasPrecheck = !(automation.precheckCommand ?? "").isEmpty
             let isWorktree = automation.effectiveWorkspaceMode == "worktree"
             if hasPrecheck || isWorktree {
+                inFlightAutomationIDs.insert(automation.id)
                 automationStore.advanceSchedule(id: automation.id, from: now)
                 offLock.append(automation)
             } else {
@@ -3755,6 +3824,11 @@ public final class SurfaceRegistry: @unchecked Sendable {
     private func runOffLockThenFire(_ automation: KouenAutomation) {
         precheckQueue.async { [weak self] in
             guard let self else { return }
+            func clearInFlight() {
+                self.acquireRegistryLock()
+                self.inFlightAutomationIDs.remove(automation.id)
+                self.lock.unlock()
+            }
             if let cmd = automation.precheckCommand, !cmd.isEmpty {
                 let result = PrecheckRunner.run(
                     command: cmd,
@@ -3765,21 +3839,28 @@ public final class SurfaceRegistry: @unchecked Sendable {
                 case .passed:
                     break
                 case .failed(let code):
+                    clearInFlight()
                     self.automationStore.recordRun(id: automation.id, status: "skipped: precheck exit \(code)")
                     return
                 case .timedOut:
+                    clearInFlight()
                     self.automationStore.recordRun(id: automation.id, status: "skipped: precheck timed out")
                     return
                 case .launchFailed(let msg):
+                    clearInFlight()
                     self.automationStore.recordRun(id: automation.id, status: "skipped: precheck failed to start (\(msg))")
                     return
                 }
             }
 
-            guard let latest = self.automationStore.get(id: automation.id), latest.enabled else { return }
+            guard let latest = self.automationStore.get(id: automation.id), latest.enabled else {
+                clearInFlight()
+                return
+            }
             var prepared: PreparedWorktree?
             if latest.effectiveWorkspaceMode == "worktree" {
                 guard let wt = Self.prepareAutomationWorktree(latest) else {
+                    clearInFlight()
                     self.automationStore.recordRun(id: automation.id, status: "error: worktree create failed")
                     return
                 }
@@ -3787,9 +3868,19 @@ public final class SurfaceRegistry: @unchecked Sendable {
             }
 
             self.acquireRegistryLock()
-            defer { self.lock.unlock() }
-            guard let fresh = self.automationStore.get(id: automation.id), fresh.enabled else { return }
-            _ = self.fireAutomationLocked(fresh, prepared: prepared)
+            self.inFlightAutomationIDs.remove(automation.id)
+            guard let fresh = self.automationStore.get(id: automation.id), fresh.enabled else {
+                self.lock.unlock()
+                if let prepared {
+                    Self.cleanupWorktree(WorktreeCleanup(path: prepared.path, parent: prepared.parentRepo))
+                }
+                return
+            }
+            let ok = self.fireAutomationLocked(fresh, prepared: prepared)
+            self.lock.unlock()
+            if !ok, let prepared {
+                Self.cleanupWorktree(WorktreeCleanup(path: prepared.path, parent: prepared.parentRepo))
+            }
         }
     }
 
@@ -3877,6 +3968,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
             return false
         }
         let surfaceID = (leaf.activeSurfaceID ?? leaf.surfaceID).uuidString
+        activeAutomationSurfaceByID[automation.id] = surfaceID
         let settings = KouenSettings.load()
         let resolvedAgent: String
         if automation.agent.lowercased() == "auto" {
@@ -3904,9 +3996,12 @@ public final class SurfaceRegistry: @unchecked Sendable {
         // this proves flaky in practice.
         let prompt = automation.prompt
         let automationID = automation.id
-        hookQueue.asyncAfter(deadline: .now() + 3) { [weak self] in
+        hookQueue.asyncAfter(deadline: .now() + automationPromptDelay) { [weak self] in
             guard let self else { return }
-            _ = self.handle(.send(surfaceID: surfaceID, text: prompt + "\n", origin: .automation))
+            let response = self.handle(.send(surfaceID: surfaceID, text: prompt + "\n", origin: .automation))
+            if case let .error(message) = response {
+                self.automationStore.recordRun(id: automationID, status: "error: \(message)")
+            }
         }
         let status: String
         let newSessionID: String?
