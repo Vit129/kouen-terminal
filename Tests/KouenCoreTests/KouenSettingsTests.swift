@@ -564,6 +564,33 @@ final class KouenSettingsTests: XCTestCase {
         XCTAssertEqual(settings.backgroundOpacity, 0.85)              // other fields still import
     }
 
+    func testLaunchSetupScriptClosesLogFileHandle() throws {
+        let repoDir = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("kouen-proj-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: repoDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: repoDir) }
+
+        let configData = try JSONEncoder().encode(ProjectConfig(setupScript: "true"))
+        try configData.write(to: repoDir.appendingPathComponent("kouen.json"))
+
+        let missingWorktree = repoDir.appendingPathComponent("does-not-exist-\(UUID().uuidString)").path
+        let logPath = NSTemporaryDirectory() + "kouen-setup-\((missingWorktree as NSString).lastPathComponent).log"
+        defer { try? FileManager.default.removeItem(atPath: logPath) }
+
+        let baselineFD = open("/dev/null", O_RDONLY)
+        XCTAssertGreaterThanOrEqual(baselineFD, 0)
+        close(baselineFD)
+
+        for _ in 0..<5 {
+            XCTAssertFalse(ProjectConfig.launchSetupScript(parentRepoPath: repoDir.path, worktreePath: missingWorktree))
+        }
+
+        let afterFD = open("/dev/null", O_RDONLY)
+        XCTAssertGreaterThanOrEqual(afterFD, 0)
+        close(afterFD)
+        XCTAssertEqual(afterFD, baselineFD, "launchSetupScript must close its log FileHandle without leaking descriptors")
+    }
+
     private func withTemporaryKouenHome(_ body: (URL) throws -> Void) throws {
         let previousHome = getenv("KOUEN_HOME").map { String(cString: $0) }
         let root = URL(fileURLWithPath: "/tmp/kouen-settings-\(UUID().uuidString.prefix(8))", isDirectory: true)
