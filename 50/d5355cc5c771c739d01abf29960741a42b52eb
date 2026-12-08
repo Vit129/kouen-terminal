@@ -1,0 +1,16 @@
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  h_d82339d8725694 68-70,261,264,661-662,665,668-678,685-689,704-709,778-786,793-795,801-808,810-812,1620-1623,3472,3698,3787-3797,3804-3807,3811,3827-3831,3842,3846,3850,3856-3859,3863,3871-3883,3971,3999,4001-4004
+Tests/KouenDaemonTests/AutomationWorktreeDaemonTests.swift
+  h_d82339d8725694 231-326
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "50d5355cc5c771c739d01abf29960741a42b52eb",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
