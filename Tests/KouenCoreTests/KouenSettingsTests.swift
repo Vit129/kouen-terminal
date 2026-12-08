@@ -591,6 +591,35 @@ final class KouenSettingsTests: XCTestCase {
         XCTAssertEqual(afterFD, baselineFD, "launchSetupScript must close its log FileHandle without leaking descriptors")
     }
 
+    func testLaunchSetupScriptSuccessWritesLogAndReturnsTrue() throws {
+        let baseDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kouen-setup-success-\(UUID().uuidString)", isDirectory: true)
+        let repoDir = baseDir.appendingPathComponent("repo", isDirectory: true)
+        let worktreeDir = baseDir.appendingPathComponent("wt-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: repoDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: worktreeDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseDir) }
+
+        let configData = try JSONEncoder().encode(ProjectConfig(setupScript: "echo ok"))
+        try configData.write(to: repoDir.appendingPathComponent("kouen.json"))
+
+        let logPath = NSTemporaryDirectory() + "kouen-setup-\(worktreeDir.lastPathComponent).log"
+        defer { try? FileManager.default.removeItem(atPath: logPath) }
+
+        XCTAssertTrue(ProjectConfig.launchSetupScript(parentRepoPath: repoDir.path, worktreePath: worktreeDir.path))
+
+        let deadline = Date().addingTimeInterval(2.0)
+        var logText = ""
+        while Date() < deadline {
+            if let content = try? String(contentsOfFile: logPath, encoding: .utf8), content.contains("ok") {
+                logText = content
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        XCTAssertTrue(logText.contains("ok"), "Expected setup script output 'ok' in log, got: \(logText)")
+    }
+
     private func withTemporaryKouenHome(_ body: (URL) throws -> Void) throws {
         let previousHome = getenv("KOUEN_HOME").map { String(cString: $0) }
         let root = URL(fileURLWithPath: "/tmp/kouen-settings-\(UUID().uuidString.prefix(8))", isDirectory: true)
