@@ -585,6 +585,28 @@ final class BrowserPaneViewTests: XCTestCase {
         XCTAssertTrue(filtered[1].isSecure)
         XCTAssertTrue(BrowserPaneView.filterCookies([sameDomainJS], forPageURL: URL(string: "about:blank")!).isEmpty)
     }
+
+    func testNavigateAllowsOnlyHTTPHTTPSAndAboutBlank() {
+        let mockWebView = MockWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let paneView = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID(), webView: mockWebView)
+        mockWebView.loadCalls.removeAll()
+        mockWebView.loadFileURLCalls.removeAll()
+
+        XCTAssertFalse(paneView.navigate(to: URL(fileURLWithPath: "/etc/passwd")))
+        XCTAssertFalse(paneView.errorBanner.isHidden)
+        XCTAssertTrue(mockWebView.loadCalls.isEmpty)
+        XCTAssertTrue(mockWebView.loadFileURLCalls.isEmpty)
+
+        XCTAssertFalse(paneView.navigate(to: URL(string: "javascript:alert(1)")!))
+        XCTAssertFalse(paneView.errorBanner.isHidden)
+        XCTAssertTrue(mockWebView.loadCalls.isEmpty)
+
+        XCTAssertTrue(paneView.navigate(to: URL(string: "https://example.com")!))
+        XCTAssertTrue(paneView.errorBanner.isHidden)
+        XCTAssertTrue(paneView.navigate(to: URL(string: "http://localhost:3000")!))
+        XCTAssertTrue(paneView.navigate(to: URL(string: "about:blank")!))
+        XCTAssertEqual(mockWebView.loadCalls.count, 3)
+    }
 }
 
 private final class MockWebView: WKWebView {
@@ -606,6 +628,18 @@ private final class MockWebView: WKWebView {
     var reloadCalled = false
     override func reload() -> WKNavigation? {
         reloadCalled = true
+        return nil
+    }
+
+    var loadCalls: [URLRequest] = []
+    override func load(_ request: URLRequest) -> WKNavigation? {
+        loadCalls.append(request)
+        return nil
+    }
+
+    var loadFileURLCalls: [URL] = []
+    override func loadFileURL(_ URL: URL, allowingReadAccessTo readAccessURL: URL) -> WKNavigation? {
+        loadFileURLCalls.append(URL)
         return nil
     }
 

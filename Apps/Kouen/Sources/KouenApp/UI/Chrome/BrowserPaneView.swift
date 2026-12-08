@@ -1351,17 +1351,26 @@ public final class BrowserPaneView: NSView {
 
     // MARK: - Public API
 
-    public func navigate(to url: URL) {
-        if url.isFileURL {
-            // WKWebView refuses plain file:// loads; the directory grant lets
-            // sibling assets (course.js, style.css) load alongside the HTML.
-            webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-        } else {
-            webView.load(URLRequest(url: url))
+    public static func isAllowedNavigationURL(_ url: URL) -> Bool {
+        let scheme = url.scheme?.lowercased()
+        if scheme == "http" || scheme == "https" {
+            return true
         }
+        return url.absoluteString.lowercased() == "about:blank"
+    }
+
+    @discardableResult
+    public func navigate(to url: URL) -> Bool {
+        guard Self.isAllowedNavigationURL(url) else {
+            let schemeDesc = url.scheme ?? "unknown"
+            showErrorBanner(message: "Blocked unsupported URL scheme '\(schemeDesc)' — only http, https, and about:blank are allowed")
+            return false
+        }
+        webView.load(URLRequest(url: url))
         urlTextField.stringValue = url.absoluteString
         updateViewSourceButtonVisibility(for: url)
         dismissErrorBanner()
+        return true
     }
 
     public func evaluateJS(_ script: String) async throws -> String {

@@ -152,8 +152,12 @@ final class DaemonSyncService {
                 _ = await request(.browserResponse(id: id, response: .error("Browser pane not found")))
                 return
             }
-            view.navigate(to: url)
-            _ = await request(.browserResponse(id: id, response: .ok))
+            if view.navigate(to: url) {
+                _ = await request(.browserResponse(id: id, response: .ok))
+            } else {
+                let schemeDesc = url.scheme ?? "unknown"
+                _ = await request(.browserResponse(id: id, response: .error("Blocked unsupported URL scheme '\(schemeDesc)' — only http, https, and about:blank are allowed")))
+            }
 
         case let .wait(paneID, timeoutSeconds):
             guard let view = BrowserPaneRegistry.shared.get(paneID) else {
