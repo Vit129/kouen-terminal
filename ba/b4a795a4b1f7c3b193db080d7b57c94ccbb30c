@@ -1,0 +1,20 @@
+Packages/KouenCore/Sources/KouenCore/Options/OptionStore.swift
+  h_d82339d8725694 38-53,55,57,248-253,258
+Packages/KouenCore/Sources/KouenCore/Paths/KouenPaths.swift
+  h_d82339d8725694 160-164
+Packages/KouenCore/Sources/KouenCore/Settings/KouenSettingsIO.swift
+  h_d82339d8725694 10-14,16-23,26-48,50,55-60
+Tests/KouenCoreTests/KouenSettingsTests.swift
+  h_d82339d8725694 567-612
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bab4a795a4b1f7c3b193db080d7b57c94ccbb30c",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
