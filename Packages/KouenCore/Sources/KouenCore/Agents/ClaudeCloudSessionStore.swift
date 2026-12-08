@@ -70,11 +70,15 @@ struct ClaudeCloudSessionStore {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(entries) else { return }
-        try? FileManager.default.createDirectory(
-            at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
-        )
-        try? data.write(to: fileURL, options: .atomic)
+        do {
+            let data = try encoder.encode(entries)
+            try? FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            KouenPaths.atomicWrite(data, to: fileURL, label: "ClaudeCloudSessionStore")
+        } catch {
+            fputs("ClaudeCloudSessionStore: failed to encode \(fileURL.lastPathComponent): \(error)\n", kouenStderr)
+        }
     }
 
     /// Remembered sessions that aren't in the current live scan, as offline `cloud` rows

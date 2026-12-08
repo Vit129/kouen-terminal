@@ -34,7 +34,7 @@ public final class EnvironmentStore: @unchecked Sendable {
     /// Set (or, with `value == nil`, unset) a variable. `sessionID == nil` targets
     /// the global map (`set-environment -g`).
     public func set(_ value: String?, key: String, sessionID: String? = nil) {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         if let sessionID {
             var map = perSession[sessionID] ?? [:]
             if let value { map[key] = value } else { map.removeValue(forKey: key) }
@@ -42,16 +42,14 @@ public final class EnvironmentStore: @unchecked Sendable {
         } else {
             if let value { global[key] = value } else { global.removeValue(forKey: key) }
         }
-        lock.unlock()
-        save()
+        saveLocked()
     }
 
     /// Drop a session's entire map (called when a session is destroyed).
     public func clearSession(_ sessionID: String) {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         let had = perSession.removeValue(forKey: sessionID) != nil
-        lock.unlock()
-        if had { save() }
+        if had { saveLocked() }
     }
 
     /// The environment a pane in `sessionID` should receive: global overlaid with
@@ -75,14 +73,16 @@ public final class EnvironmentStore: @unchecked Sendable {
         return out
     }
 
-    private func save() {
-        lock.lock()
+    private func saveLocked() {
         let snapshot = Persisted(global: global, perSession: perSession)
-        lock.unlock()
         try? KouenPaths.ensureDirectories()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(snapshot) else { return }
-        KouenPaths.atomicWrite(data, to: url, label: "KouenDaemon")
+        do {
+            let data = try encoder.encode(snapshot)
+            KouenPaths.atomicWrite(data, to: url, label: "KouenDaemon")
+        } catch {
+            fputs("KouenDaemon: failed to encode \(url.lastPathComponent): \(error)\n", kouenStderr)
+        }
     }
 }

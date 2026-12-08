@@ -43,12 +43,12 @@ public final class OptionStore: @unchecked Sendable {
                 let id = Self.encodeKey(ScopedKey(scope: .global, key: key))
                 values[id] = value
             }
-            save()
+            saveLocked()
         } else if Self.migrateSupersededDefaults(&values) {
             // Old saved values that exactly match a shipped-then-replaced default
             // get upgraded in place. User customizations (anything not in the
             // superseded list) are left alone.
-            save()
+            saveLocked()
         }
     }
 
@@ -76,20 +76,18 @@ public final class OptionStore: @unchecked Sendable {
 
     public func set(_ value: Value, key rawKey: String, scope: Scope = .global, target: String? = nil) {
         let key = Self.canonical(rawKey)
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         values[Self.encodeKey(ScopedKey(scope: scope, target: target, key: key))] = value
-        lock.unlock()
-        save()
+        saveLocked()
     }
 
     public func unset(key rawKey: String, scope: Scope = .global, target: String? = nil) {
         // Same alias mapping as get/set — unsetting `default-terminal` must clear
         // the canonical key, not leave the stored value reachable by both names.
         let key = Self.canonical(rawKey)
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         values.removeValue(forKey: Self.encodeKey(ScopedKey(scope: scope, target: target, key: key)))
-        lock.unlock()
-        save()
+        saveLocked()
     }
 
     public func snapshot(scope: Scope? = nil) -> [(ScopedKey, Value)] {
@@ -241,18 +239,16 @@ public final class OptionStore: @unchecked Sendable {
 
     // MARK: Persistence
 
-    private func save() {
-        // Snapshot under the lock — encoding `values` while another thread mutates it is a
-        // torn read of the dictionary (the store is `@unchecked Sendable` and the daemon both
-        // sets options and serves `show-options` concurrently).
-        lock.lock()
-        let snapshot = values
-        lock.unlock()
+    private func saveLocked() {
         try? KouenPaths.ensureDirectories()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(snapshot) else { return }
-        KouenPaths.atomicWrite(data, to: url, label: "KouenDaemon") // temp + rename, logs on failure
+        do {
+            let data = try encoder.encode(values)
+            KouenPaths.atomicWrite(data, to: url, label: "KouenDaemon") // temp + rename, logs on failure
+        } catch {
+            fputs("KouenDaemon: failed to encode \(url.lastPathComponent): \(error)\n", kouenStderr)
+        }
     }
 
     private static func load(url: URL) -> [String: Value] {
