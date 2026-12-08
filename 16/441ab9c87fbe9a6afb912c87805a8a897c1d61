@@ -1,0 +1,16 @@
+Packages/KouenCore/Sources/KouenCore/Worktree/WorktreeManager.swift
+  h_d82339d8725694 102-105,112,115,117,119-120,126-127,139,146-156
+Tests/KouenCoreTests/WorktreeIsolationTests.swift
+  h_d82339d8725694 394-404
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "16441ab9c87fbe9a6afb912c87805a8a897c1d61",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
