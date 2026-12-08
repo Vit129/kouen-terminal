@@ -1,0 +1,18 @@
+Tests/KouenMCPTests/KouenDaemonToolsTests.swift
+  h_d82339d8725694 123-124,129,667-692
+Tools/kouen-mcp/Sources/KouenMCP/KouenDaemonTools.swift
+  h_d82339d8725694 150,767,783,822
+Tools/kouen-mcp/Sources/KouenMCP/ToolPolicy.swift
+  h_d82339d8725694 14,21,25-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5e762f54f7bd0abdca29194d17b017f6bac25bc1",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
