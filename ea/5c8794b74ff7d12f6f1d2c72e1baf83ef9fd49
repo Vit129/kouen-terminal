@@ -1,0 +1,16 @@
+Apps/Kouen/Sources/KouenApp/UI/Chrome/BrowserPaneView.swift
+  h_d82339d8725694 1384-1405,1592-1594,1597
+Tests/KouenAppTests/BrowserPaneViewTests.swift
+  h_d82339d8725694 695-722
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ea5c8794b74ff7d12f6f1d2c72e1baf83ef9fd49",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
