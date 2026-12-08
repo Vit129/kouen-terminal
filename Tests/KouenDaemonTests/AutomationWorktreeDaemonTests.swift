@@ -49,6 +49,38 @@ final class AutomationWorktreeDaemonTests: XCTestCase {
         return (p.terminationStatus, str)
     }
 
+    func testWorktreeRunNowRunsADisabledAutomationLikeTheNonWorktreePath() throws {
+        let repo = try initGitRepo()
+        let registry = SurfaceRegistry()
+        guard case let .automationInfo(created?) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: nil, agent: "claude", prompt: "wt disabled", intervalMinutes: 0,
+            schedule: .manual,
+            options: AutomationOptions(workspaceMode: "worktree", baseBranch: "main")
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+        _ = registry.handle(.automationSetEnabled(id: created.id, enabled: false))
+
+        let exp = expectation(description: "off-lock runNow on disabled automation")
+        final class ReplyBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _value: IPCResponse?
+            var value: IPCResponse? {
+                get { lock.lock(); defer { lock.unlock() }; return _value }
+                set { lock.lock(); defer { lock.unlock() }; _value = newValue }
+            }
+        }
+        let replyBox = ReplyBox()
+        XCTAssertTrue(registry.handleOffLock(.automationRunNow(id: created.id)) { resp in
+            replyBox.value = resp
+            exp.fulfill()
+        })
+        wait(for: [exp], timeout: 15.0)
+        guard case .ok = replyBox.value else {
+            return XCTFail("Run Now must not abort a disabled automation, got \(String(describing: replyBox.value))")
+        }
+    }
+
     func testWorktreeRunNowCreatesWorktreeAndSetsTabMetadata() throws {
         let repo = try initGitRepo()
         let registry = SurfaceRegistry()
@@ -227,5 +259,236 @@ final class AutomationWorktreeDaemonTests: XCTestCase {
             return XCTFail("Expected .ok synchronously")
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: repo.appendingPathComponent(".kouen-worktrees").path))
+    }
+
+    func testBlockedAutomationPromptRecordsRealErrorInLastRunStatus() throws {
+        let repo = try initGitRepo()
+        try Data("dirty\n".utf8).write(to: repo.appendingPathComponent("dirty.txt"))
+        let registry = SurfaceRegistry(automationPromptDelay: 0.01)
+
+        guard case let .automationInfo(created?) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: nil, agent: "claude", prompt: "blocked prompt", intervalMinutes: 0
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+
+        // Wait until the tab's gitBranch ("main") is populated or checkWriteOriginLocked blocks on protected branch
+        guard case .ok = registry.handle(.automationRunNow(id: created.id)) else {
+            return XCTFail("Expected .ok")
+        }
+
+        // Wait for hookQueue prompt dispatch to run and record the real error
+        let exp = expectation(description: "error recorded")
+        DispatchQueue.global().async {
+            let deadline = Date().addingTimeInterval(5.0)
+            while Date() < deadline {
+                if case let .automationInfo(info?) = registry.handle(.automationGet(id: created.id)),
+                   let status = info.lastRunStatus, status.hasPrefix("error: locked:") {
+                    exp.fulfill()
+                    return
+                }
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+        }
+        wait(for: [exp], timeout: 6.0)
+    }
+
+    func testAutomationOverlapGuardSkipsSecondTriggerWhileActive() throws {
+        let repo = try initGitRepo()
+        let registry = SurfaceRegistry(automationPromptDelay: 0.01)
+
+        guard case let .automationInfo(created?) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: nil, agent: "claude", prompt: "overlap", intervalMinutes: 1
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+
+        guard case .ok = registry.handle(.automationRunNow(id: created.id)) else {
+            return XCTFail("Expected first run to succeed")
+        }
+
+        let second = registry.handle(.automationRunNow(id: created.id))
+        guard case let .error(msg) = second else {
+            return XCTFail("Expected second run to be rejected, got \(second)")
+        }
+        XCTAssertTrue(msg.contains("already running"))
+
+        if case let .automationInfo(info?) = registry.handle(.automationGet(id: created.id)) {
+            XCTAssertEqual(info.lastRunStatus, "skipped: previous run active")
+        } else {
+            XCTFail("Expected automationGet")
+        }
+    }
+
+    func testMidFlightAbortCleansUpPreparedWorktree() throws {
+        let repo = try initGitRepo()
+        let registry = SurfaceRegistry()
+        let missingWorkspaceID = UUID()
+
+        guard case let .automationInfo(created?) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: missingWorkspaceID, agent: "claude", prompt: "abort wt", intervalMinutes: 0,
+            schedule: .manual,
+            options: AutomationOptions(workspaceMode: "worktree", baseBranch: "main")
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+
+        let exp = expectation(description: "off-lock abort cleanup")
+        let handled = registry.handleOffLock(.automationRunNow(id: created.id)) { _ in
+            exp.fulfill()
+        }
+        XCTAssertTrue(handled)
+        wait(for: [exp], timeout: 15.0)
+
+        let wtBase = repo.appendingPathComponent(".kouen-worktrees")
+        let remaining = (try? FileManager.default.contentsOfDirectory(atPath: wtBase.path)) ?? []
+        XCTAssertTrue(remaining.filter { $0.hasPrefix("auto-") }.isEmpty, "aborted run must clean up its worktree: \(remaining)")
+    }
+
+    func testSweepStrayWorktreesIncludesAutoWorktreesAndAutoBranches() throws {
+        let repo = try initGitRepo()
+        let mgr = WorktreeManager()
+        let wtPath = try XCTUnwrap(mgr.create(repoPath: repo.path, sessionID: "auto-stray-1", branch: "auto/stray-test", baseRef: "main"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: wtPath))
+
+        SurfaceRegistry.sweepStrayAgentWorktrees(repoPaths: [repo.path], activeWorktreePaths: [])
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: wtPath))
+        XCTAssertNotEqual(runGit(["rev-parse", "--verify", "refs/heads/auto/stray-test"], in: repo).status, 0)
+    }
+
+    func testIsDirtyCachedRunsGitCheckOutsideRegistryLock() throws {
+        let repo = try initGitRepo()
+        XCTAssertEqual(runGit(["checkout", "-b", "feature/work"], in: repo).status, 0)
+        final class ProbeState: @unchecked Sendable {
+            private let lock = NSLock()
+            var registry: SurfaceRegistry?
+            var lockWasFreeDuringGitCheck = false
+            var callCount = 0
+        }
+        let probe = ProbeState()
+        let registry = SurfaceRegistry(computeDirtyTree: { _ in
+            let sem = DispatchSemaphore(value: 0)
+            DispatchQueue.global().async {
+                // Acquiring .ping takes SurfaceRegistry.lock; succeeds only if lock is NOT held.
+                _ = probe.registry?.handle(.ping)
+                sem.signal()
+            }
+            let free = sem.wait(timeout: .now() + 2.0) == .success
+            probe.lockWasFreeDuringGitCheck = free
+            probe.callCount += 1
+            return true
+        })
+        probe.registry = registry
+
+        guard case let .snapshot(initialSnap) = registry.handle(.getSnapshot),
+              let workspaceID = initialSnap.workspaces.first?.id,
+              case let .sessionID(sessionID) = registry.handle(.newSession(workspaceID: workspaceID, cwd: repo.path, name: "dirty-test", shell: nil)),
+              case let .snapshot(afterSnap) = registry.handle(.getSnapshot),
+              let session = afterSnap.workspaces.flatMap(\.sessions).first(where: { $0.id == sessionID }),
+              let leaf = session.tabs.first?.rootPane.allLeaves().first else {
+            return XCTFail("Expected session surface")
+        }
+        let surfaceID = (leaf.activeSurfaceID ?? leaf.surfaceID).uuidString
+
+        let response = registry.handle(.send(surfaceID: surfaceID, text: "echo hi\n", origin: .automation))
+        XCTAssertEqual(probe.callCount, 1)
+        XCTAssertTrue(probe.lockWasFreeDuringGitCheck, "git dirty check must run outside SurfaceRegistry.lock")
+        guard case let .error(msg) = response else {
+            return XCTFail("Expected dirty-tree rejection, got \(response)")
+        }
+        XCTAssertTrue(msg.contains("uncommitted changes"))
+    }
+
+    func testRunOffLockThenFireSkipsSpawnWhenShuttingDownAfterPrecheck() throws {
+        let repo = try initGitRepo()
+        let registry = SurfaceRegistry()
+        guard case let .snapshot(beforeSnap) = registry.handle(.getSnapshot) else {
+            return XCTFail("Expected .snapshot")
+        }
+        let beforeSessions = beforeSnap.workspaces.flatMap(\.sessions).count
+        let startedFile = root.appendingPathComponent("precheck-started")
+        let gateFile = root.appendingPathComponent("precheck-gate")
+        let cmd = "touch '\(startedFile.path)'; while [ ! -f '\(gateFile.path)' ]; do sleep 0.02; done"
+
+        guard case .automationInfo(.some) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: nil, agent: "claude", prompt: "shutdown race", intervalMinutes: 1,
+            options: AutomationOptions(precheckCommand: cmd, workspaceMode: "worktree", baseBranch: "main")
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+
+        registry.tickAutomations()
+
+        let startDeadline = Date().addingTimeInterval(5.0)
+        while Date() < startDeadline && !FileManager.default.fileExists(atPath: startedFile.path) {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: startedFile.path), "precheck should have started")
+
+        // Simulate DaemonServer.stop(): sets isShuttingDown = true and times out while precheck is in flight.
+        registry.stopPrechecks(timeout: .milliseconds(50))
+
+        // Unblock precheck so runOffLockThenFire proceeds past PrecheckRunner.run + prepareAutomationWorktree.
+        FileManager.default.createFile(atPath: gateFile.path, contents: Data())
+        registry.stopPrechecks(timeout: .seconds(5))
+
+        guard case let .snapshot(snap) = registry.handle(.getSnapshot) else {
+            return XCTFail("Expected .snapshot")
+        }
+        let sessions = snap.workspaces.flatMap(\.sessions)
+        XCTAssertEqual(sessions.count, beforeSessions, "No automation session should spawn after isShuttingDown")
+
+        let wtBase = repo.appendingPathComponent(".kouen-worktrees")
+        let remaining = (try? FileManager.default.contentsOfDirectory(atPath: wtBase.path)) ?? []
+        XCTAssertTrue(remaining.filter { $0.hasPrefix("auto-") }.isEmpty, "Prepared worktree must be cleaned up on shutdown: \(remaining)")
+    }
+
+    func testHandleOffLockAutomationRunNowRejectsWhenShuttingDown() throws {
+        let repo = try initGitRepo()
+        let registry = SurfaceRegistry()
+        guard case let .snapshot(beforeSnap) = registry.handle(.getSnapshot) else {
+            return XCTFail("Expected .snapshot")
+        }
+        let beforeSessions = beforeSnap.workspaces.flatMap(\.sessions).count
+
+        guard case let .automationInfo(created?) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: nil, agent: "claude", prompt: "manual shutdown", intervalMinutes: 0,
+            schedule: .manual,
+            options: AutomationOptions(workspaceMode: "worktree", baseBranch: "main")
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+
+        registry.prepareForShutdown()
+
+        let exp = expectation(description: "handleOffLock shutdown")
+        final class ReplyBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _value: IPCResponse?
+            var value: IPCResponse? {
+                get { lock.lock(); defer { lock.unlock() }; return _value }
+                set { lock.lock(); defer { lock.unlock() }; _value = newValue }
+            }
+        }
+        let replyBox = ReplyBox()
+        let handled = registry.handleOffLock(.automationRunNow(id: created.id)) { resp in
+            replyBox.value = resp
+            exp.fulfill()
+        }
+        XCTAssertTrue(handled)
+        wait(for: [exp], timeout: 5.0)
+        guard case let .error(msg) = replyBox.value else {
+            return XCTFail("Expected .error, got \(String(describing: replyBox.value))")
+        }
+        XCTAssertEqual(msg, "Daemon shutting down")
+
+        guard case let .snapshot(snap) = registry.handle(.getSnapshot) else {
+            return XCTFail("Expected .snapshot")
+        }
+        XCTAssertEqual(snap.workspaces.flatMap(\.sessions).count, beforeSessions)
+        let wtBase = repo.appendingPathComponent(".kouen-worktrees")
+        let remaining = (try? FileManager.default.contentsOfDirectory(atPath: wtBase.path)) ?? []
+        XCTAssertTrue(remaining.filter { $0.hasPrefix("auto-") }.isEmpty)
     }
 }

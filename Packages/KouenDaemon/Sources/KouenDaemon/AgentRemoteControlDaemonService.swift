@@ -9,6 +9,9 @@ public final class AgentRemoteControlDaemonService: @unchecked Sendable {
 
     private let lock = NSLock()
     private var startedAgents: Set<AgentKind> = []
+    private var runningProcesses: [Process] = []
+    private var generation: UInt64 = 0
+    var onBeforeRegisterProcessForTesting: (@Sendable (Process) -> Void)?
 
     public init() {}
 
@@ -37,12 +40,14 @@ public final class AgentRemoteControlDaemonService: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
+        let currentGeneration = generation
+
         // 1. Codex remote-control daemon
         if settings.sessionMode(for: .codex) == .remoteControl && !startedAgents.contains(.codex) {
             if let bin = Self.resolveExecutable(named: "codex") {
                 startedAgents.insert(.codex)
                 log?("Starting Codex remote-control daemon (\(bin))")
-                spawnDaemon(executable: bin, arguments: ["remote-control", "start"], log: log)
+                spawnDaemon(executable: bin, arguments: ["remote-control", "start"], generation: currentGeneration, log: log)
             }
         }
 
@@ -51,13 +56,48 @@ public final class AgentRemoteControlDaemonService: @unchecked Sendable {
             if let bin = Self.resolveExecutable(named: "agy") {
                 startedAgents.insert(.antigravity)
                 log?("Starting Antigravity remote-control daemon (\(bin))")
-                spawnDaemon(executable: bin, arguments: ["remote-control", "start"], log: log)
+                spawnDaemon(executable: bin, arguments: ["remote-control", "start"], generation: currentGeneration, log: log)
             }
         }
     }
 
-    private func spawnDaemon(executable: String, arguments: [String], log: (@Sendable (String) -> Void)?) {
-        DispatchQueue.global().async {
+    /// Stops any running companion daemons and clears started-agent tracking.
+    public func stop() {
+        lock.lock()
+        generation &+= 1
+        let processes = runningProcesses
+        runningProcesses.removeAll()
+        startedAgents.removeAll()
+        lock.unlock()
+        for process in processes where process.isRunning {
+            ProcessRunner.terminateWithEscalation(process)
+        }
+    }
+
+    var runningProcessCountForTesting: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return runningProcesses.count
+    }
+
+    func enqueueDaemonForTesting(executable: String, arguments: [String], log: (@Sendable (String) -> Void)? = nil) {
+        lock.lock()
+        let currentGeneration = generation
+        lock.unlock()
+        spawnDaemon(executable: executable, arguments: arguments, generation: currentGeneration, log: log)
+    }
+
+    private func spawnDaemon(executable: String, arguments: [String], generation: UInt64, log: (@Sendable (String) -> Void)?) {
+        let beforeRegister = onBeforeRegisterProcessForTesting
+        DispatchQueue.global().async { [weak self] in
+            if let self {
+                self.lock.lock()
+                let stale = self.generation != generation
+                self.lock.unlock()
+                if stale { return }
+            } else {
+                return
+            }
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executable)
             process.arguments = arguments
@@ -65,7 +105,29 @@ public final class AgentRemoteControlDaemonService: @unchecked Sendable {
             process.standardError = FileHandle.nullDevice
             do {
                 try process.run()
+                beforeRegister?(process)
+                var shouldTerminate = false
+                if let self {
+                    self.lock.lock()
+                    if self.generation == generation {
+                        self.runningProcesses.append(process)
+                    } else {
+                        shouldTerminate = true
+                    }
+                    self.lock.unlock()
+                } else {
+                    shouldTerminate = true
+                }
+                if shouldTerminate {
+                    ProcessRunner.terminateWithEscalation(process)
+                    return
+                }
                 process.waitUntilExit()
+                if let self {
+                    self.lock.lock()
+                    self.runningProcesses.removeAll { $0 === process }
+                    self.lock.unlock()
+                }
                 log?("Finished daemon run: \(executable) \(arguments.joined(separator: " ")) exit=\(process.terminationStatus)")
             } catch {
                 log?("Failed to spawn daemon \(executable): \(error)")

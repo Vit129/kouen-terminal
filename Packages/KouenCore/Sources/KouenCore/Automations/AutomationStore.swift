@@ -118,7 +118,7 @@ public final class AutomationStore: @unchecked Sendable {
     /// Records "missed: <time>" and advances nextRunAt; never touches lastRunAt.
     @discardableResult
     public func skipMissed(asOf now: Date, timeZone: TimeZone = .current) -> [KouenAutomation] {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         var skipped: [KouenAutomation] = []
         for index in automations.indices {
             let item = automations[index]
@@ -132,10 +132,8 @@ public final class AutomationStore: @unchecked Sendable {
             automations[index].nextRunAt = Self.nextRunAt(for: item.effectiveSchedule, from: now, firstFire: false)
             skipped.append(automations[index])
         }
-        let toSave = skipped.isEmpty ? nil : automations
-        lock.unlock()
-        if let toSave {
-            save(toSave)
+        if !skipped.isEmpty {
+            saveLocked(automations)
         }
         return skipped
     }
@@ -154,7 +152,7 @@ public final class AutomationStore: @unchecked Sendable {
         repoPath: String, workspaceID: UUID?, agent: String, prompt: String, intervalMinutes: Int,
         schedule: AutomationSchedule? = nil, options: AutomationOptions = AutomationOptions()
     ) -> KouenAutomation {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         let now = Date()
         let effective = schedule ?? (intervalMinutes > 0 ? .interval(intervalMinutes) : .manual)
         let storedInterval = effective.kind == .interval ? (effective.intervalMinutes ?? 0) : 0
@@ -173,9 +171,7 @@ public final class AutomationStore: @unchecked Sendable {
         )
         automation.nextRunAt = Self.nextRunAt(for: effective, from: now, firstFire: true)
         automations.append(automation)
-        let toSave = automations
-        lock.unlock()
-        save(toSave)
+        saveLocked(automations)
         return automation
     }
 
@@ -184,9 +180,8 @@ public final class AutomationStore: @unchecked Sendable {
         id: UUID, repoPath: String?, agent: String?, prompt: String?, intervalMinutes: Int?,
         schedule: AutomationSchedule? = nil, options: AutomationOptions? = nil
     ) -> KouenAutomation? {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         guard let index = automations.firstIndex(where: { $0.id == id }) else {
-            lock.unlock()
             return nil
         }
         let now = Date()
@@ -241,17 +236,14 @@ public final class AutomationStore: @unchecked Sendable {
         }
         automations[index].updatedAt = now
         let updated = automations[index]
-        let toSave = automations
-        lock.unlock()
-        save(toSave)
+        saveLocked(automations)
         return updated
     }
 
     @discardableResult
     public func setEnabled(id: UUID, enabled: Bool) -> KouenAutomation? {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         guard let index = automations.firstIndex(where: { $0.id == id }) else {
-            lock.unlock()
             return nil
         }
         let now = Date()
@@ -263,23 +255,18 @@ public final class AutomationStore: @unchecked Sendable {
         }
         automations[index].updatedAt = now
         let updated = automations[index]
-        let toSave = automations
-        lock.unlock()
-        save(toSave)
+        saveLocked(automations)
         return updated
     }
 
     @discardableResult
     public func delete(id: UUID) -> Bool {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         guard let index = automations.firstIndex(where: { $0.id == id }) else {
-            lock.unlock()
             return false
         }
         automations.remove(at: index)
-        let toSave = automations
-        lock.unlock()
-        save(toSave)
+        saveLocked(automations)
         return true
     }
 
@@ -287,9 +274,8 @@ public final class AutomationStore: @unchecked Sendable {
     /// run-once/manual automations).
     @discardableResult
     public func recordRun(id: UUID, status: String, at now: Date = Date()) -> KouenAutomation? {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         guard let index = automations.firstIndex(where: { $0.id == id }) else {
-            lock.unlock()
             return nil
         }
         automations[index].lastRunAt = now
@@ -299,26 +285,21 @@ public final class AutomationStore: @unchecked Sendable {
             for: automations[index].effectiveSchedule, from: now, firstFire: false
         )
         let updated = automations[index]
-        let toSave = automations
-        lock.unlock()
-        save(toSave)
+        saveLocked(automations)
         return updated
     }
 
     /// Records the daemon-owned `lastSessionID` for an automation without touching run timestamps or schedule.
     @discardableResult
     public func recordSessionID(id: UUID, sessionID: String?) -> KouenAutomation? {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         guard let index = automations.firstIndex(where: { $0.id == id }) else {
-            lock.unlock()
             return nil
         }
         automations[index].lastSessionID = sessionID
         automations[index].updatedAt = Date()
         let updated = automations[index]
-        let toSave = automations
-        lock.unlock()
-        save(toSave)
+        saveLocked(automations)
         return updated
     }
 
@@ -326,9 +307,8 @@ public final class AutomationStore: @unchecked Sendable {
     /// Used before dispatching an off-lock precheck so the next tick won't re-pick the job.
     @discardableResult
     public func advanceSchedule(id: UUID, from now: Date = Date()) -> KouenAutomation? {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         guard let index = automations.firstIndex(where: { $0.id == id }) else {
-            lock.unlock()
             return nil
         }
         automations[index].updatedAt = now
@@ -336,9 +316,7 @@ public final class AutomationStore: @unchecked Sendable {
             for: automations[index].effectiveSchedule, from: now, firstFire: false
         )
         let updated = automations[index]
-        let toSave = automations
-        lock.unlock()
-        save(toSave)
+        saveLocked(automations)
         return updated
     }
 
@@ -370,13 +348,16 @@ public final class AutomationStore: @unchecked Sendable {
         return automations
     }
 
-    private func save(_ snapshot: [KouenAutomation]) {
+    private func saveLocked(_ snapshot: [KouenAutomation]) {
         try? KouenPaths.ensureDirectories()
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(snapshot) {
-            try? data.write(to: url, options: .atomic)
+        do {
+            let data = try encoder.encode(snapshot)
+            KouenPaths.atomicWrite(data, to: url, label: "KouenDaemon")
+        } catch {
+            fputs("KouenDaemon: failed to encode \(url.lastPathComponent): \(error)\n", kouenStderr)
         }
     }
 }

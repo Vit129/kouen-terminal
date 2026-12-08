@@ -26,26 +26,21 @@ public final class SavedLayoutStore: @unchecked Sendable {
 
     @discardableResult
     public func create(name: String, shape: PaneLayoutShape) -> SavedLayout {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         let layout = SavedLayout(name: name, shape: shape)
         layouts.append(layout)
-        let toSave = layouts
-        lock.unlock()
-        save(toSave)
+        saveLocked(layouts)
         return layout
     }
 
     @discardableResult
     public func delete(id: UUID) -> Bool {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         guard let index = layouts.firstIndex(where: { $0.id == id }) else {
-            lock.unlock()
             return false
         }
         layouts.remove(at: index)
-        let toSave = layouts
-        lock.unlock()
-        save(toSave)
+        saveLocked(layouts)
         return true
     }
 
@@ -60,13 +55,16 @@ public final class SavedLayoutStore: @unchecked Sendable {
         return layouts
     }
 
-    private func save(_ snapshot: [SavedLayout]) {
+    private func saveLocked(_ snapshot: [SavedLayout]) {
         try? KouenPaths.ensureDirectories()
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(snapshot) {
-            try? data.write(to: url, options: .atomic)
+        do {
+            let data = try encoder.encode(snapshot)
+            KouenPaths.atomicWrite(data, to: url, label: "KouenDaemon")
+        } catch {
+            fputs("KouenDaemon: failed to encode \(url.lastPathComponent): \(error)\n", kouenStderr)
         }
     }
 }

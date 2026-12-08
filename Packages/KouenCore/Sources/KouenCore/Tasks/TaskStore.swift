@@ -101,12 +101,10 @@ public final class TaskStore: @unchecked Sendable {
 
     @discardableResult
     public func create(sessionID: SessionID, title: String, cwd: String? = nil) -> KouenTask {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         let task = KouenTask(sessionID: sessionID, title: title, cwd: cwd)
         tasks.append(task)
-        let toSave = tasks
-        lock.unlock()
-        save(toSave)
+        saveLocked(tasks)
         return task
     }
 
@@ -127,9 +125,8 @@ public final class TaskStore: @unchecked Sendable {
                 throw TaskStoreError.conflictingState(done: done, status: status)
             }
         }
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         guard let index = tasks.firstIndex(where: { $0.id == id }) else {
-            lock.unlock()
             return nil
         }
         if let title { tasks[index].title = title }
@@ -142,23 +139,18 @@ public final class TaskStore: @unchecked Sendable {
         }
         tasks[index].updatedAt = Date()
         let updated = tasks[index]
-        let toSave = tasks
-        lock.unlock()
-        save(toSave)
+        saveLocked(tasks)
         return updated
     }
 
     @discardableResult
     public func delete(id: UUID) -> Bool {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         guard let index = tasks.firstIndex(where: { $0.id == id }) else {
-            lock.unlock()
             return false
         }
         tasks.remove(at: index)
-        let toSave = tasks
-        lock.unlock()
-        save(toSave)
+        saveLocked(tasks)
         return true
     }
 
@@ -173,13 +165,16 @@ public final class TaskStore: @unchecked Sendable {
         return tasks
     }
 
-    private func save(_ snapshot: [KouenTask]) {
+    private func saveLocked(_ snapshot: [KouenTask]) {
         try? KouenPaths.ensureDirectories()
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(snapshot) {
-            try? data.write(to: url, options: .atomic)
+        do {
+            let data = try encoder.encode(snapshot)
+            KouenPaths.atomicWrite(data, to: url, label: "KouenDaemon")
+        } catch {
+            fputs("KouenDaemon: failed to encode \(url.lastPathComponent): \(error)\n", kouenStderr)
         }
     }
 }

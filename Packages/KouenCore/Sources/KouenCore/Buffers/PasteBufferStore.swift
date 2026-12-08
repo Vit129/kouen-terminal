@@ -67,13 +67,12 @@ public final class PasteBufferStore: @unchecked Sendable {
     /// `nil` when the payload alone exceeds the total byte budget and is refused.
     @discardableResult
     public func set(_ data: Data, name: String? = nil) -> String? {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         // Refuse a single buffer larger than the whole byte budget. Inserting it would force the
         // byte-eviction loop to drop every other buffer AND then itself, leaving an empty store
         // persisted as `[]` (silent, irreversible loss) while still returning a name as if it
         // succeeded. Reject it: existing buffers are preserved and nothing is written.
         guard data.count <= configuration.maxTotalBytes else {
-            lock.unlock()
             return nil
         }
         let final: String
@@ -86,32 +85,25 @@ public final class PasteBufferStore: @unchecked Sendable {
         }
         buffers.append(Buffer(name: final, data: data))
         evictIfNeeded()
-        let toSave = buffers
-        lock.unlock()
-        save(toSave)
+        saveLocked(buffers)
         return final
     }
 
     @discardableResult
     public func delete(_ name: String) -> Bool {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         guard let index = buffers.firstIndex(where: { $0.name == name }) else {
-            lock.unlock()
             return false
         }
         buffers.remove(at: index)
-        let toSave = buffers
-        lock.unlock()
-        save(toSave)
+        saveLocked(buffers)
         return true
     }
 
     public func clear() {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         buffers.removeAll()
-        let toSave = buffers
-        lock.unlock()
-        save(toSave)
+        saveLocked(buffers)
     }
 
     private func evictIfNeeded() {
@@ -142,13 +134,16 @@ public final class PasteBufferStore: @unchecked Sendable {
         return buffers
     }
 
-    private func save(_ snapshot: [Buffer]) {
+    private func saveLocked(_ snapshot: [Buffer]) {
         try? KouenPaths.ensureDirectories()
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(snapshot) {
-            try? data.write(to: url, options: .atomic)
+        do {
+            let data = try encoder.encode(snapshot)
+            KouenPaths.atomicWrite(data, to: url, label: "KouenDaemon")
+        } catch {
+            fputs("KouenDaemon: failed to encode \(url.lastPathComponent): \(error)\n", kouenStderr)
         }
     }
 }

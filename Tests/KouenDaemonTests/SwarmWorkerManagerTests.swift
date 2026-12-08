@@ -385,4 +385,45 @@ final class SwarmWorkerManagerTests: XCTestCase {
         XCTAssertEqual(recorder.harnessCalls[0].profile, .readonly)
         XCTAssertEqual(recorder.harnessCalls[1].profile, .readonly, "follow-up turn must never escalate a .readonly worker to .edit")
     }
+
+    func testSpawnStructuredFailedLaunchMarksNodeFailedImmediately() async {
+        let manager = SwarmWorkerManager(
+            dagStore: SwarmDAGStore(),
+            createPTYSurface: { _ in nil },
+            sendToSurface: { _, _ in },
+            closeSurface: { _ in },
+            waitForSurfaceReady: { _, _, _ in false },
+            startHarnessRun: { id, _, _, cwd, _, _ in
+                ClaudeCodeHarness.RunSummary(
+                    id: id, state: .failed, cwd: cwd, startedAt: Date(),
+                    resultText: "binary not found", exitCode: 127
+                )
+            },
+            cancelHarnessRun: { _ in false },
+            getHarnessRun: { _ in nil }
+        )
+
+        let node = await manager.spawn(SwarmSpawnSpec(
+            lane: .structured, agentKind: .claudeCode, cwd: "/tmp", initialCommand: "hello"
+        ))
+
+        XCTAssertEqual(node.status, .failed)
+        XCTAssertEqual(node.summary, "binary not found")
+        let snapshot = await manager.snapshot()
+        XCTAssertEqual(snapshot.nodes.first?.status, .failed)
+        XCTAssertEqual(snapshot.nodes.first?.summary, "binary not found")
+    }
+
+    func testPollMissingRunMarksNodeFailed() async {
+        let recorder = CallRecorder()
+        let manager = makeManager(recorder: recorder)
+        let node = await manager.spawn(SwarmSpawnSpec(
+            lane: .structured, agentKind: .claudeCode, cwd: "/tmp", initialCommand: "hello"
+        ))
+        // getHarnessRun returns nil (not set in CallRecorder) -> poll must mark node failed, not leave it .working
+        let failed = await waitUntil {
+            await self.status(manager, node.id) == .failed
+        }
+        XCTAssertTrue(failed, "missing harness run must transition node from .working to .failed")
+    }
 }

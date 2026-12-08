@@ -121,4 +121,71 @@ final class DaemonLifecycleTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         XCTAssertFalse(DaemonLifecycle.removeOwnedPIDFile(at: url, ownPID: 1234))
     }
+
+    // MARK: - DaemonServer.stop() service teardown
+
+    private struct SleepStubAdapter: HeadlessCLIAdapter {
+        let agentKind: AgentKind = .claudeCode
+        let binaryName: String = "sleep"
+        let candidateBinaryPaths: [String] = ["/bin/sleep"]
+        func probeCommand(shellPath: String) -> String { "echo /bin/sleep" }
+        func buildArguments(
+            id: UUID, prompt: String, profile: ClaudeCodeHarness.Profile,
+            model: String?, effort: String?, resumeSessionID: UUID?
+        ) -> [String] { ["10"] }
+        func parseLine(_ lineData: Data) -> [HeadlessRunEvent] { [] }
+    }
+
+    func testDaemonServerStopCancelsActiveHarnessRuns() async throws {
+        let harness = ClaudeCodeHarness(adapters: [SleepStubAdapter()])
+        let server = DaemonServer(enableVersionBanner: false, claudeCodeHarness: harness)
+        let runID = UUID()
+        let summary = await harness.start(
+            id: runID, agentKind: .claudeCode, prompt: "wait",
+            cwd: "/tmp", profile: .edit, model: nil, effort: nil, resumeSessionID: nil
+        )
+        XCTAssertEqual(summary.state, .running)
+
+        server.stop()
+
+        let after = await harness.get(id: runID)
+        XCTAssertEqual(after?.state, .cancelled)
+    }
+
+    func testDaemonServerStopDrainsPrecheckQueue() throws {
+        let previousHome = getenv("KOUEN_HOME").map { String(cString: $0) }
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kouen-daemon-stop-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        setenv("KOUEN_HOME", root.path, 1)
+        defer {
+            if let previousHome { setenv("KOUEN_HOME", previousHome, 1) } else { unsetenv("KOUEN_HOME") }
+            try? FileManager.default.removeItem(at: root)
+        }
+        try KouenPaths.ensureDirectories()
+
+        let server = DaemonServer(enableVersionBanner: false)
+        let started = root.appendingPathComponent("precheck-started")
+        let marker = root.appendingPathComponent("precheck-done")
+        guard case let .automationInfo(created?) = server.registry.handle(.automationCreate(
+            repoPath: root.path, workspaceID: nil, agent: "claude", prompt: "drain", intervalMinutes: 1,
+            options: AutomationOptions(precheckCommand: "touch '\(started.path)' && sleep 0.15 && touch '\(marker.path)' && exit 1")
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+        _ = created
+
+        server.registry.tickAutomations()
+        let startDeadline = Date().addingTimeInterval(2.0)
+        while !FileManager.default.fileExists(atPath: started.path), Date() < startDeadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: started.path), "precheck must have started")
+        server.stop()
+
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: marker.path),
+            "DaemonServer.stop() must drain in-flight precheckQueue work before returning"
+        )
+    }
 }

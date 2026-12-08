@@ -26,13 +26,11 @@ public final class AgentRoutingRuleStore: @unchecked Sendable {
     public func create(
         kind: AgentRoutingRule.Kind, pattern: String, targetAgent: AgentKind, enabled: Bool = true
     ) -> AgentRoutingRule {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         let nextOrder = (rules.filter { $0.kind == kind }.map(\.order).max() ?? -1) + 1
         let rule = AgentRoutingRule(order: nextOrder, kind: kind, pattern: pattern, targetAgent: targetAgent, enabled: enabled)
         rules.append(rule)
-        let toSave = rules
-        lock.unlock()
-        save(toSave)
+        saveLocked(rules)
         return rule
     }
 
@@ -40,9 +38,8 @@ public final class AgentRoutingRuleStore: @unchecked Sendable {
     public func update(
         id: UUID, pattern: String?, targetAgent: AgentKind?, enabled: Bool?
     ) -> AgentRoutingRule? {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         guard let index = rules.firstIndex(where: { $0.id == id }) else {
-            lock.unlock()
             return nil
         }
         if let pattern { rules[index].pattern = pattern }
@@ -50,23 +47,18 @@ public final class AgentRoutingRuleStore: @unchecked Sendable {
         if let enabled { rules[index].enabled = enabled }
         rules[index].updatedAt = Date()
         let updated = rules[index]
-        let toSave = rules
-        lock.unlock()
-        save(toSave)
+        saveLocked(rules)
         return updated
     }
 
     @discardableResult
     public func delete(id: UUID) -> Bool {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         guard let index = rules.firstIndex(where: { $0.id == id }) else {
-            lock.unlock()
             return false
         }
         rules.remove(at: index)
-        let toSave = rules
-        lock.unlock()
-        save(toSave)
+        saveLocked(rules)
         return true
     }
 
@@ -76,7 +68,7 @@ public final class AgentRoutingRuleStore: @unchecked Sendable {
     /// so a partial reorder call never drops a rule silently.
     @discardableResult
     public func reorder(kind: AgentRoutingRule.Kind, orderedIDs: [UUID]) -> [AgentRoutingRule] {
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         let named = orderedIDs.filter { id in rules.contains { $0.id == id && $0.kind == kind } }
         let unnamed = rules
             .filter { $0.kind == kind && !named.contains($0.id) }
@@ -88,10 +80,8 @@ public final class AgentRoutingRuleStore: @unchecked Sendable {
                 rules[index].updatedAt = Date()
             }
         }
-        let toSave = rules
-        lock.unlock()
-        save(toSave)
-        return toSave.filter { $0.kind == kind }.sorted { $0.order < $1.order }
+        saveLocked(rules)
+        return rules.filter { $0.kind == kind }.sorted { $0.order < $1.order }
     }
 
     private static func loadFromDisk(at url: URL) -> [AgentRoutingRule] {
@@ -105,13 +95,16 @@ public final class AgentRoutingRuleStore: @unchecked Sendable {
         return rules
     }
 
-    private func save(_ snapshot: [AgentRoutingRule]) {
+    private func saveLocked(_ snapshot: [AgentRoutingRule]) {
         try? KouenPaths.ensureDirectories()
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(snapshot) {
-            try? data.write(to: url, options: .atomic)
+        do {
+            let data = try encoder.encode(snapshot)
+            KouenPaths.atomicWrite(data, to: url, label: "KouenDaemon")
+        } catch {
+            fputs("KouenDaemon: failed to encode \(url.lastPathComponent): \(error)\n", kouenStderr)
         }
     }
 }
