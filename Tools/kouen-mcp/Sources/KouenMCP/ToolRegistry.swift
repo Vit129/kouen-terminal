@@ -455,13 +455,30 @@ struct ToolRegistry: Sendable {
         return nil
     }
 
+    private func resolveSessionPath(_ path: String) async -> (String?, JSONRPCError?) {
+        let candidate: String
+        if (path as NSString).isAbsolutePath {
+            candidate = path
+        } else {
+            guard let cwd = await resolveActiveCWD() else {
+                return (nil, JSONRPCError(code: -32000, message: "No active workspace or session found"))
+            }
+            candidate = URL(fileURLWithPath: path, relativeTo: URL(fileURLWithPath: cwd, isDirectory: true)).path
+        }
+        let roots = await resolveWorkspaceRoots()
+        guard let resolvedPath = Self.resolvePathWithinRoots(candidate, roots: roots) else {
+            return (nil, JSONRPCError(code: -32000, message: "Path is outside the session's workspace roots: \(path)"))
+        }
+        return (resolvedPath, nil)
+    }
+
     private func readFile(_ args: [String: AnyCodable]) async -> (AnyCodable?, JSONRPCError?) {
         guard case let .string(path)? = args["path"] else {
             return (nil, JSONRPCError(code: -32602, message: "Missing 'path' parameter"))
         }
-        let roots = await resolveWorkspaceRoots()
-        guard let resolvedPath = Self.resolvePathWithinRoots(path, roots: roots) else {
-            return (nil, JSONRPCError(code: -32000, message: "Path is outside the session's workspace roots: \(path)"))
+        let (maybePath, pathError) = await resolveSessionPath(path)
+        guard let resolvedPath = maybePath else {
+            return (nil, pathError)
         }
         if let size = (try? FileManager.default.attributesOfItem(atPath: resolvedPath))?[.size] as? Int,
            size > Self.maxReadFileBytes {
@@ -494,9 +511,9 @@ struct ToolRegistry: Sendable {
         guard case let .string(path)? = args["path"] else {
             return (nil, JSONRPCError(code: -32602, message: "Missing 'path' parameter"))
         }
-        let roots = await resolveWorkspaceRoots()
-        guard let resolvedPath = Self.resolvePathWithinRoots(path, roots: roots) else {
-            return (nil, JSONRPCError(code: -32000, message: "Path is outside the session's workspace roots: \(path)"))
+        let (maybePath, pathError) = await resolveSessionPath(path)
+        guard let resolvedPath = maybePath else {
+            return (nil, pathError)
         }
         guard let entries = try? FileManager.default.contentsOfDirectory(atPath: resolvedPath) else {
             return (nil, JSONRPCError(code: -32000, message: "Cannot list directory: \(path)"))

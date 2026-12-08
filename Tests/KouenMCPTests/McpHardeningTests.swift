@@ -121,6 +121,51 @@ final class McpHardeningTests: XCTestCase {
         }
     }
 
+    func testReadFileAndListDirectoryResolveRelativePathsAgainstActiveCWD() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-rel-root-\(UUID().uuidString)")
+        let workspace = base.appendingPathComponent("workspace", isDirectory: true)
+        let sub = workspace.appendingPathComponent("sub", isDirectory: true)
+        let sibling = base.appendingPathComponent("workspace-evil", isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let insideFile = sub.appendingPathComponent("hello.txt")
+        let outsideFile = sibling.appendingPathComponent("secret.txt")
+        try "hello".write(to: insideFile, atomically: true, encoding: .utf8)
+        try "secret".write(to: outsideFile, atomically: true, encoding: .utf8)
+
+        let registry = ToolRegistry(
+            policy: { ToolPolicy.load(from: URL(fileURLWithPath: "/nonexistent-policy.json"), environment: [:]) },
+            workspaceRoots: { [workspace.path] },
+            activeCWD: { workspace.path }
+        )
+
+        let (readOK, readErr) = await registry.callTool(params: .object([
+            "name": .string("readFile"), "arguments": .object(["path": .string("sub/hello.txt")]),
+        ]))
+        XCTAssertNil(readErr)
+        XCTAssertNotNil(readOK)
+
+        let (listOK, listErr) = await registry.callTool(params: .object([
+            "name": .string("listDirectory"), "arguments": .object(["path": .string(".")]),
+        ]))
+        XCTAssertNil(listErr)
+        XCTAssertNotNil(listOK)
+
+        let (badRead, badReadErr) = await registry.callTool(params: .object([
+            "name": .string("readFile"), "arguments": .object(["path": .string("../workspace-evil/secret.txt")]),
+        ]))
+        XCTAssertNil(badRead)
+        XCTAssertTrue(badReadErr?.message.contains("outside") == true)
+
+        let (badList, badListErr) = await registry.callTool(params: .object([
+            "name": .string("listDirectory"), "arguments": .object(["path": .string("../workspace-evil")]),
+        ]))
+        XCTAssertNil(badList)
+        XCTAssertTrue(badListErr?.message.contains("outside") == true)
+    }
+
     func testKouenGrepRestrictedToWorkspaceRoots() async throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-grep-root-\(UUID().uuidString)")
         let workspace = base.appendingPathComponent("workspace", isDirectory: true)
