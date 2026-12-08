@@ -37,7 +37,10 @@ final class McpHardeningTests: XCTestCase {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
         FileManager.default.createFile(atPath: url.path, contents: Data(count: ToolRegistry.maxReadFileBytes + 1))
-        let registry = ToolRegistry(policy: { ToolPolicy.load(from: URL(fileURLWithPath: "/nonexistent-policy.json"), environment: [:]) })
+        let registry = ToolRegistry(
+            policy: { ToolPolicy.load(from: URL(fileURLWithPath: "/nonexistent-policy.json"), environment: [:]) },
+            workspaceRoots: { [url.deletingLastPathComponent().path] }
+        )
         let (result, error) = await registry.callTool(params: .object(["name": .string("readFile"), "arguments": .object(["path": .string(url.path)])]))
         XCTAssertNil(result)
         XCTAssertTrue(error?.message.contains("too large") == true)
@@ -64,6 +67,57 @@ final class McpHardeningTests: XCTestCase {
             XCTAssertEqual(code, 0)
             XCTAssertEqual(out, path, "path must reach the CLI as one literal argument")
             XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path), "injected command ran for \(path)")
+        }
+    }
+
+    func testReadFileAndListDirectoryRestrictedToWorkspaceRoots() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-root-\(UUID().uuidString)")
+        let workspace = base.appendingPathComponent("workspace", isDirectory: true)
+        let sibling = base.appendingPathComponent("workspace-evil", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let insideFile = workspace.appendingPathComponent("hello.txt")
+        let outsideFile = sibling.appendingPathComponent("secret.txt")
+        let symlinkEscape = workspace.appendingPathComponent("escape.txt")
+        try "hello".write(to: insideFile, atomically: true, encoding: .utf8)
+        try "secret".write(to: outsideFile, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: symlinkEscape, withDestinationURL: outsideFile)
+
+        let registry = ToolRegistry(
+            policy: { ToolPolicy.load(from: URL(fileURLWithPath: "/nonexistent-policy.json"), environment: [:]) },
+            workspaceRoots: { [workspace.path] }
+        )
+
+        // Inside workspace succeeds
+        let (readOK, readOKErr) = await registry.callTool(params: .object([
+            "name": .string("readFile"), "arguments": .object(["path": .string(insideFile.path)]),
+        ]))
+        XCTAssertNil(readOKErr)
+        XCTAssertNotNil(readOK)
+
+        let (listOK, listOKErr) = await registry.callTool(params: .object([
+            "name": .string("listDirectory"), "arguments": .object(["path": .string(workspace.path)]),
+        ]))
+        XCTAssertNil(listOKErr)
+        XCTAssertNotNil(listOK)
+
+        // Outside workspace (sibling prefix, .. traversal, symlink escape) must be refused
+        for badPath in [outsideFile.path, workspace.appendingPathComponent("../workspace-evil/secret.txt").path, symlinkEscape.path] {
+            let (res, err) = await registry.callTool(params: .object([
+                "name": .string("readFile"), "arguments": .object(["path": .string(badPath)]),
+            ]))
+            XCTAssertNil(res, "readFile must refuse \(badPath)")
+            XCTAssertTrue(err?.message.contains("outside") == true, "Expected outside-root error for \(badPath)")
+        }
+
+        for badDir in [sibling.path, workspace.appendingPathComponent("..").path] {
+            let (res, err) = await registry.callTool(params: .object([
+                "name": .string("listDirectory"), "arguments": .object(["path": .string(badDir)]),
+            ]))
+            XCTAssertNil(res, "listDirectory must refuse \(badDir)")
+            XCTAssertTrue(err?.message.contains("outside") == true, "Expected outside-root error for \(badDir)")
         }
     }
 }

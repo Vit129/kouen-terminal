@@ -17,17 +17,23 @@ struct ToolRegistry: Sendable {
     private let resolvePolicy: @Sendable () -> ToolPolicy
     private let daemonTools: KouenDaemonTools
     private let browserTools: KouenBrowserTools
+    private let resolveWorkspaceRoots: @Sendable () async -> [String]
 
-    init(policy resolvePolicy: @escaping @Sendable () -> ToolPolicy = { ToolPolicy.load() }) {
+    init(
+        policy resolvePolicy: @escaping @Sendable () -> ToolPolicy = { ToolPolicy.load() },
+        workspaceRoots resolveWorkspaceRoots: (@Sendable () async -> [String])? = nil
+    ) {
         self.resolvePolicy = resolvePolicy
-        self.daemonTools = KouenDaemonTools(
+        let daemonTools = KouenDaemonTools(
             isToolAllowed: { resolvePolicy().isToolAllowed($0) },
             disabledError: { resolvePolicy().disabledError(for: $0) }
         )
+        self.daemonTools = daemonTools
         self.browserTools = KouenBrowserTools(
             isToolAllowed: { resolvePolicy().isToolAllowed($0) },
             disabledError: { resolvePolicy().disabledError(for: $0) }
         )
+        self.resolveWorkspaceRoots = resolveWorkspaceRoots ?? { await daemonTools.workspaceRoots() }
     }
 
     func listTools() -> AnyCodable {
@@ -430,15 +436,35 @@ struct ToolRegistry: Sendable {
 
     // MARK: - File tools
 
+    static func resolvePathWithinRoots(_ path: String, roots: [String]) -> String? {
+        guard !roots.isEmpty else { return nil }
+        let target = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+        for root in roots where !root.isEmpty {
+            let resolvedRoot = URL(fileURLWithPath: root).standardizedFileURL.resolvingSymlinksInPath().path
+            if target == resolvedRoot {
+                return target
+            }
+            let prefix = resolvedRoot == "/" ? "/" : resolvedRoot + "/"
+            if target.hasPrefix(prefix) {
+                return target
+            }
+        }
+        return nil
+    }
+
     private func readFile(_ args: [String: AnyCodable]) async -> (AnyCodable?, JSONRPCError?) {
         guard case let .string(path)? = args["path"] else {
             return (nil, JSONRPCError(code: -32602, message: "Missing 'path' parameter"))
         }
-        if let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int,
+        let roots = await resolveWorkspaceRoots()
+        guard let resolvedPath = Self.resolvePathWithinRoots(path, roots: roots) else {
+            return (nil, JSONRPCError(code: -32000, message: "Path is outside the session's workspace roots: \(path)"))
+        }
+        if let size = (try? FileManager.default.attributesOfItem(atPath: resolvedPath))?[.size] as? Int,
            size > Self.maxReadFileBytes {
             return (nil, JSONRPCError(code: -32000, message: "File too large to read (\(size) bytes, limit \(Self.maxReadFileBytes)): \(path)"))
         }
-        guard let data = FileManager.default.contents(atPath: path),
+        guard let data = FileManager.default.contents(atPath: resolvedPath),
               let content = String(data: data, encoding: .utf8) else {
             return (nil, JSONRPCError(code: -32000, message: "Cannot read file: \(path)"))
         }
@@ -465,7 +491,11 @@ struct ToolRegistry: Sendable {
         guard case let .string(path)? = args["path"] else {
             return (nil, JSONRPCError(code: -32602, message: "Missing 'path' parameter"))
         }
-        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: path) else {
+        let roots = await resolveWorkspaceRoots()
+        guard let resolvedPath = Self.resolvePathWithinRoots(path, roots: roots) else {
+            return (nil, JSONRPCError(code: -32000, message: "Path is outside the session's workspace roots: \(path)"))
+        }
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: resolvedPath) else {
             return (nil, JSONRPCError(code: -32000, message: "Cannot list directory: \(path)"))
         }
         let listing = entries.sorted().joined(separator: "\n")

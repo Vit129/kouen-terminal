@@ -1330,6 +1330,23 @@ struct KouenDaemonTools: Sendable {
         return WorkbenchContextResolver.resolve(snapshot: snapshot)?.cwd
     }
 
+    func workspaceRoots() async -> [String] {
+        guard let response = await send(.getSnapshot),
+              case let .snapshot(snapshot) = response
+        else {
+            return []
+        }
+        var seen = Set<String>()
+        var roots: [String] = []
+        for cwd in Self.allCwds(in: snapshot) where !cwd.isEmpty {
+            let resolved = URL(fileURLWithPath: cwd).standardizedFileURL.resolvingSymlinksInPath().path
+            if seen.insert(resolved).inserted {
+                roots.append(resolved)
+            }
+        }
+        return roots
+    }
+
     /// Resolves `@`-mention tokens (`@diff`, `@file:<path>`, `@last`, `@error`, `@graph:<symbol>`,
     /// in `prompt` into real context text — the same engine `kouen context inject`
     /// (`Tools/kouen/Sources/KouenCLI/KouenCLI+Context.swift`) uses, exposed here so an AI agent
