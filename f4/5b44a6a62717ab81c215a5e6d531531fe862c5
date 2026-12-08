@@ -1,0 +1,16 @@
+Apps/Kouen/Sources/KouenApp/Services/DaemonSyncService.swift
+  h_d82339d8725694 125-130,134-137
+Tests/KouenAppTests/BrowserPaneReuseScopeTests.swift
+  h_d82339d8725694 81-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f45b44a6a62717ab81c215a5e6d531531fe862c5",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
