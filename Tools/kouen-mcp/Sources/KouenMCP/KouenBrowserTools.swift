@@ -252,6 +252,8 @@ struct KouenBrowserTools: Sendable {
     // MARK: - kouenBrowserNetwork
 
     func kouenBrowserNetwork(paneIdStr: String) async -> (AnyCodable?, JSONRPCError?) {
+        let toolName = "kouenBrowserNetwork"
+        guard isToolAllowed(toolName) else { return (nil, disabledError(toolName)) }
         guard let paneID = UUID(uuidString: paneIdStr) else {
             return (nil, JSONRPCError(code: -32602, message: "Invalid paneId UUID: \(paneIdStr)"))
         }
@@ -283,6 +285,8 @@ struct KouenBrowserTools: Sendable {
     // MARK: - kouenBrowserCookies
 
     func kouenBrowserCookies(paneIdStr: String) async -> (AnyCodable?, JSONRPCError?) {
+        let toolName = "kouenBrowserCookies"
+        guard isToolAllowed(toolName) else { return (nil, disabledError(toolName)) }
         guard let paneID = UUID(uuidString: paneIdStr) else {
             return (nil, JSONRPCError(code: -32602, message: "Invalid paneId UUID: \(paneIdStr)"))
         }
@@ -293,11 +297,15 @@ struct KouenBrowserTools: Sendable {
         case let .browserSuccess(payload):
             if case let .cookies(cookies) = payload {
                 let items: [AnyCodable] = cookies.map { c in
-                    .object([
-                        "name": .string(c.name), "value": .string(c.value),
+                    var obj: [String: AnyCodable] = [
+                        "name": .string(c.name),
                         "domain": .string(c.domain), "path": .string(c.path),
                         "isSecure": .bool(c.isSecure), "isHTTPOnly": .bool(c.isHTTPOnly),
-                    ])
+                    ]
+                    if !c.isHTTPOnly {
+                        obj["value"] = .string(c.value)
+                    }
+                    return .object(obj)
                 }
                 return (toolResult(json: .object(["cookies": .array(items)])), nil)
             }
@@ -311,6 +319,8 @@ struct KouenBrowserTools: Sendable {
     // MARK: - kouenBrowserStorage
 
     func kouenBrowserStorage(paneIdStr: String, storageType: String) async -> (AnyCodable?, JSONRPCError?) {
+        let toolName = "kouenBrowserStorage"
+        guard isToolAllowed(toolName) else { return (nil, disabledError(toolName)) }
         guard let paneID = UUID(uuidString: paneIdStr) else {
             return (nil, JSONRPCError(code: -32602, message: "Invalid paneId UUID: \(paneIdStr)"))
         }

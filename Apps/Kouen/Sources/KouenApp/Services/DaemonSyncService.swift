@@ -122,9 +122,19 @@ final class DaemonSyncService {
         tab?.rootPane.allBrowserLeaves().first?.id
     }
 
+    static func browserOpenValidationError(for url: URL) -> BrowserResponsePayload? {
+        guard !BrowserPaneView.isAllowedNavigationURL(url) else { return nil }
+        let schemeDesc = url.scheme ?? "unknown"
+        return .error("Blocked unsupported URL scheme '\(schemeDesc)' — only http, https, and about:blank are allowed")
+    }
+
     private func handleBrowserRequest(id: UUID, req: BrowserRequestPayload) async {
         switch req {
         case let .open(url, direction, originSurfaceID):
+            if let errorResponse = Self.browserOpenValidationError(for: url) {
+                _ = await request(.browserResponse(id: id, response: errorResponse))
+                return
+            }
             let targetTab = Self.targetTab(
                 originSurfaceID: originSurfaceID, surfaceIndex: coord.surfaceIndex, activeTab: coord.snapshot.activeWorkspace?.activeTab
             )
@@ -152,8 +162,12 @@ final class DaemonSyncService {
                 _ = await request(.browserResponse(id: id, response: .error("Browser pane not found")))
                 return
             }
-            view.navigate(to: url)
-            _ = await request(.browserResponse(id: id, response: .ok))
+            if view.navigate(to: url) {
+                _ = await request(.browserResponse(id: id, response: .ok))
+            } else {
+                let schemeDesc = url.scheme ?? "unknown"
+                _ = await request(.browserResponse(id: id, response: .error("Blocked unsupported URL scheme '\(schemeDesc)' — only http, https, and about:blank are allowed")))
+            }
 
         case let .wait(paneID, timeoutSeconds):
             guard let view = BrowserPaneRegistry.shared.get(paneID) else {
@@ -194,41 +208,7 @@ final class DaemonSyncService {
             // lookup is also immune to the DOM reshaping between the snapshot call and this one
             // (ads/lazy-load/SPA re-render): a stale or already-gone ref now correctly reports
             // "element not found" instead of hitting whatever now happens to sit at that index.
-            let escapedElementID = elementID.replacingOccurrences(of: "\\", with: "\\\\")
-                                             .replacingOccurrences(of: "\"", with: "\\\"")
-            let script: String
-            if action.lowercased() == "type" {
-                let textLiteral = Self.jsStringLiteral(text ?? "")
-                script = """
-                (function(){
-                  var el=document.querySelector('[data-kouen-ref="\(escapedElementID)"]');
-                  if(!el) return JSON.stringify({ok:false,error:'element not found'});
-                  el.focus();
-                  el.value = \(textLiteral);
-                  el.dispatchEvent(new Event('input', { bubbles: true }));
-                  el.dispatchEvent(new Event('change', { bubbles: true }));
-                  return JSON.stringify({ok:true});
-                })()
-                """
-            } else if action.lowercased() == "click" {
-                script = """
-                (function(){
-                  var el=document.querySelector('[data-kouen-ref="\(escapedElementID)"]');
-                  if(!el) return JSON.stringify({ok:false,error:'element not found'});
-                  el.click();
-                  return JSON.stringify({ok:true});
-                })()
-                """
-            } else if action.lowercased() == "scroll" {
-                script = """
-                (function(){
-                  var el=document.querySelector('[data-kouen-ref="\(escapedElementID)"]');
-                  if(!el) return JSON.stringify({ok:false,error:'element not found'});
-                  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  return JSON.stringify({ok:true});
-                })()
-                """
-            } else {
+            guard let script = Self.interactScript(action: action, elementID: elementID, text: text) else {
                 _ = await request(.browserResponse(id: id, response: .error("Unknown action '\(action)'")))
                 return
             }

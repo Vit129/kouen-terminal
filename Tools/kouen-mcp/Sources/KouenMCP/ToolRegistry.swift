@@ -17,17 +17,26 @@ struct ToolRegistry: Sendable {
     private let resolvePolicy: @Sendable () -> ToolPolicy
     private let daemonTools: KouenDaemonTools
     private let browserTools: KouenBrowserTools
+    private let resolveWorkspaceRoots: @Sendable () async -> [String]
+    private let resolveActiveCWD: @Sendable () async -> String?
 
-    init(policy resolvePolicy: @escaping @Sendable () -> ToolPolicy = { ToolPolicy.load() }) {
+    init(
+        policy resolvePolicy: @escaping @Sendable () -> ToolPolicy = { ToolPolicy.load() },
+        workspaceRoots resolveWorkspaceRoots: (@Sendable () async -> [String])? = nil,
+        activeCWD resolveActiveCWD: (@Sendable () async -> String?)? = nil
+    ) {
         self.resolvePolicy = resolvePolicy
-        self.daemonTools = KouenDaemonTools(
+        let daemonTools = KouenDaemonTools(
             isToolAllowed: { resolvePolicy().isToolAllowed($0) },
             disabledError: { resolvePolicy().disabledError(for: $0) }
         )
+        self.daemonTools = daemonTools
         self.browserTools = KouenBrowserTools(
             isToolAllowed: { resolvePolicy().isToolAllowed($0) },
             disabledError: { resolvePolicy().disabledError(for: $0) }
         )
+        self.resolveWorkspaceRoots = resolveWorkspaceRoots ?? { await daemonTools.workspaceRoots() }
+        self.resolveActiveCWD = resolveActiveCWD ?? { await daemonTools.getActiveCWD() }
     }
 
     func listTools() -> AnyCodable {
@@ -430,15 +439,52 @@ struct ToolRegistry: Sendable {
 
     // MARK: - File tools
 
+    static func resolvePathWithinRoots(_ path: String, roots: [String]) -> String? {
+        guard !roots.isEmpty else { return nil }
+        let target = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+        for root in roots where !root.isEmpty {
+            let resolvedRoot = URL(fileURLWithPath: root).standardizedFileURL.resolvingSymlinksInPath().path
+            if target == resolvedRoot {
+                return target
+            }
+            let prefix = resolvedRoot == "/" ? "/" : resolvedRoot + "/"
+            if target.hasPrefix(prefix) {
+                return target
+            }
+        }
+        return nil
+    }
+
+    private func resolveSessionPath(_ path: String) async -> (String?, JSONRPCError?) {
+        let candidate: String
+        if (path as NSString).isAbsolutePath {
+            candidate = path
+        } else {
+            guard let cwd = await resolveActiveCWD() else {
+                return (nil, JSONRPCError(code: -32000, message: "No active workspace or session found"))
+            }
+            candidate = URL(fileURLWithPath: path, relativeTo: URL(fileURLWithPath: cwd, isDirectory: true)).path
+        }
+        let roots = await resolveWorkspaceRoots()
+        guard let resolvedPath = Self.resolvePathWithinRoots(candidate, roots: roots) else {
+            return (nil, JSONRPCError(code: -32000, message: "Path is outside the session's workspace roots: \(path)"))
+        }
+        return (resolvedPath, nil)
+    }
+
     private func readFile(_ args: [String: AnyCodable]) async -> (AnyCodable?, JSONRPCError?) {
         guard case let .string(path)? = args["path"] else {
             return (nil, JSONRPCError(code: -32602, message: "Missing 'path' parameter"))
         }
-        if let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int,
+        let (maybePath, pathError) = await resolveSessionPath(path)
+        guard let resolvedPath = maybePath else {
+            return (nil, pathError)
+        }
+        if let size = (try? FileManager.default.attributesOfItem(atPath: resolvedPath))?[.size] as? Int,
            size > Self.maxReadFileBytes {
             return (nil, JSONRPCError(code: -32000, message: "File too large to read (\(size) bytes, limit \(Self.maxReadFileBytes)): \(path)"))
         }
-        guard let data = FileManager.default.contents(atPath: path),
+        guard let data = FileManager.default.contents(atPath: resolvedPath),
               let content = String(data: data, encoding: .utf8) else {
             return (nil, JSONRPCError(code: -32000, message: "Cannot read file: \(path)"))
         }
@@ -465,7 +511,11 @@ struct ToolRegistry: Sendable {
         guard case let .string(path)? = args["path"] else {
             return (nil, JSONRPCError(code: -32602, message: "Missing 'path' parameter"))
         }
-        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: path) else {
+        let (maybePath, pathError) = await resolveSessionPath(path)
+        guard let resolvedPath = maybePath else {
+            return (nil, pathError)
+        }
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: resolvedPath) else {
             return (nil, JSONRPCError(code: -32000, message: "Cannot list directory: \(path)"))
         }
         let listing = entries.sorted().joined(separator: "\n")
@@ -948,18 +998,34 @@ struct ToolRegistry: Sendable {
         return (toolResult(out), nil)
     }
 
+    static func resolveGrepPath(_ rawPath: String?, cwd: String, roots: [String]) -> String? {
+        let candidate = (rawPath?.isEmpty == false) ? rawPath! : "."
+        let absolute: String
+        if (candidate as NSString).isAbsolutePath {
+            absolute = candidate
+        } else {
+            absolute = URL(fileURLWithPath: candidate, relativeTo: URL(fileURLWithPath: cwd, isDirectory: true)).path
+        }
+        return resolvePathWithinRoots(absolute, roots: roots)
+    }
+
     private func kouenGrep(_ args: [String: AnyCodable]) async -> (AnyCodable?, JSONRPCError?) {
-        guard let cwd = await daemonTools.getActiveCWD() else {
+        guard let cwd = await resolveActiveCWD() else {
             return (nil, JSONRPCError(code: -32000, message: "No active workspace or session found"))
         }
         guard case let .string(query)? = args["query"] else {
             return (nil, JSONRPCError(code: -32602, message: "Missing 'query' parameter"))
         }
-        let path = optionalStringArg(args["path"]) ?? "."
+        let rawPath = optionalStringArg(args["path"]) ?? "."
+        let roots = await resolveWorkspaceRoots()
+        guard let resolvedPath = Self.resolveGrepPath(rawPath, cwd: cwd, roots: roots) else {
+            return (nil, JSONRPCError(code: -32000, message: "Path is outside the session's workspace roots: \(rawPath)"))
+        }
         let rg = "command -v rg >/dev/null 2>&1"
         let quotedQuery = ShellQuoting.quote(query)
-        let quotedPath = ShellQuoting.quote(path)
-        let cmd = "\(rg) && rg --line-number --column --no-heading --color=never -- \(quotedQuery) \(quotedPath) || grep -RIn -- \(quotedQuery) \(quotedPath)"
+        let quotedPath = ShellQuoting.quote(resolvedPath)
+        // grep only when rg is missing (not on "no matches"), and -r, not -R: -R follows symlinks out of the roots.
+        let cmd = "if \(rg); then rg --line-number --column --no-heading --color=never -- \(quotedQuery) \(quotedPath); else grep -rIn -- \(quotedQuery) \(quotedPath); fi"
         let (out, err, code) = await shell(cmd, cwd: cwd)
         if code != 0 {
             return (nil, JSONRPCError(code: -32000, message: err.isEmpty ? "grep failed with exit code \(code)" : err))

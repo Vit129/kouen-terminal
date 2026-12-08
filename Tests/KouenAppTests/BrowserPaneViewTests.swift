@@ -161,6 +161,19 @@ final class BrowserPaneViewTests: XCTestCase {
         XCTAssertNil(first.superview)
     }
 
+    // Regression: a blocked scheme used to append and select an empty tab next to the error banner.
+    func testCreateTabWithBlockedSchemeKeepsCurrentTabAndAddsNone() {
+        let first = MockWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let pane = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID(), webView: first)
+        let before = pane.tabCount
+
+        let returned = pane.createTab(url: URL(string: "file:///etc/passwd")!)
+
+        XCTAssertEqual(pane.tabCount, before)
+        XCTAssertTrue(returned === first)
+        XCTAssertTrue(pane.webView === first)
+    }
+
     func test_TS_2312_FE_UT_backgroundNavigationKeepsActiveToolbar() {
         let first = MockWebView(frame: .zero, configuration: WKWebViewConfiguration())
         let url = URL(string: "about:blank")!
@@ -557,6 +570,182 @@ final class BrowserPaneViewTests: XCTestCase {
         XCTAssertEqual(paneView.progressLine.frame.width, 600, accuracy: 0.5,
             "progressLine must be pinned to the full width of mainStack")
     }
+
+    func testFilterCookiesScopesToCurrentDomainAndRedactsHTTPOnlyValues() throws {
+        let sameDomainJS = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "prefs", .value: "dark", .domain: "app.example.com", .path: "/",
+        ]))
+        let parentDomainHTTPOnly = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "sid", .value: "super-secret-token", .domain: ".example.com", .path: "/",
+            .secure: "TRUE", HTTPCookiePropertyKey("HttpOnly"): "TRUE",
+        ]))
+        let otherDomain = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "other", .value: "leak", .domain: "evil.com", .path: "/",
+        ]))
+
+        let filtered = BrowserPaneView.filterCookies(
+            [sameDomainJS, parentDomainHTTPOnly, otherDomain],
+            forPageURL: URL(string: "https://app.example.com/dashboard")!
+        )
+
+        XCTAssertEqual(filtered.map(\.name), ["prefs", "sid"],
+            "Cookies for unrelated domains must be excluded")
+        XCTAssertEqual(filtered[0].value, "dark")
+        XCTAssertFalse(filtered[0].isHTTPOnly)
+        XCTAssertEqual(filtered[1].name, "sid")
+        XCTAssertEqual(filtered[1].value, "", "HttpOnly cookie values must never be returned")
+        XCTAssertTrue(filtered[1].isHTTPOnly)
+        XCTAssertTrue(filtered[1].isSecure)
+        XCTAssertTrue(BrowserPaneView.filterCookies([sameDomainJS], forPageURL: URL(string: "about:blank")!).isEmpty)
+    }
+
+    func testFilterCookiesEnforcesSecureFlagAndRFC6265PathMatching() throws {
+        let secureCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "sec", .value: "1", .domain: "app.example.com", .path: "/", .secure: "TRUE",
+        ]))
+        let plainCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "plain", .value: "2", .domain: "app.example.com", .path: "/",
+        ]))
+        let appCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "app", .value: "3", .domain: "app.example.com", .path: "/app",
+        ]))
+        let appSlashCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "appslash", .value: "4", .domain: "app.example.com", .path: "/app/",
+        ]))
+        let adminCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "admin", .value: "5", .domain: "app.example.com", .path: "/admin",
+        ]))
+
+        let all = [secureCookie, plainCookie, appCookie, appSlashCookie, adminCookie]
+
+        // Plain HTTP must drop Secure cookies
+        XCTAssertEqual(
+            BrowserPaneView.filterCookies(all, forPageURL: URL(string: "http://app.example.com/")!).map(\.name),
+            ["plain"]
+        )
+        // HTTPS at root keeps secure + "/" but not "/app", "/app/", "/admin"
+        XCTAssertEqual(
+            BrowserPaneView.filterCookies(all, forPageURL: URL(string: "https://app.example.com")!).map(\.name),
+            ["sec", "plain"]
+        )
+        // "/app" matches "/app" and "/" but NOT "/app/"
+        XCTAssertEqual(
+            BrowserPaneView.filterCookies(all, forPageURL: URL(string: "https://app.example.com/app")!).map(\.name),
+            ["sec", "plain", "app"]
+        )
+        // "/app/settings" matches "/", "/app", and "/app/"
+        XCTAssertEqual(
+            BrowserPaneView.filterCookies(all, forPageURL: URL(string: "https://app.example.com/app/settings")!).map(\.name),
+            ["sec", "plain", "app", "appslash"]
+        )
+        // "/apple" must NOT match "/app" or "/app/"
+        XCTAssertEqual(
+            BrowserPaneView.filterCookies(all, forPageURL: URL(string: "https://app.example.com/apple")!).map(\.name),
+            ["sec", "plain"]
+        )
+    }
+
+    func testNavigateAllowsOnlyHTTPHTTPSAndAboutBlank() {
+        let mockWebView = MockWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let paneView = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID(), webView: mockWebView)
+        mockWebView.loadCalls.removeAll()
+        mockWebView.loadFileURLCalls.removeAll()
+
+        XCTAssertFalse(paneView.navigate(to: URL(fileURLWithPath: "/etc/passwd")))
+        XCTAssertFalse(paneView.errorBanner.isHidden)
+        XCTAssertTrue(mockWebView.loadCalls.isEmpty)
+        XCTAssertTrue(mockWebView.loadFileURLCalls.isEmpty)
+
+        XCTAssertFalse(paneView.navigate(to: URL(string: "javascript:alert(1)")!))
+        XCTAssertFalse(paneView.errorBanner.isHidden)
+        XCTAssertTrue(mockWebView.loadCalls.isEmpty)
+
+        XCTAssertTrue(paneView.navigate(to: URL(string: "https://example.com")!))
+        XCTAssertTrue(paneView.errorBanner.isHidden)
+        XCTAssertTrue(paneView.navigate(to: URL(string: "http://localhost:3000")!))
+        XCTAssertTrue(paneView.navigate(to: URL(string: "about:blank")!))
+        XCTAssertEqual(mockWebView.loadCalls.count, 3)
+    }
+
+    func testCreateTabBlocksDisallowedURLSchemesAndAllowsSafeSchemes() {
+        let mockWebView = MockWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let paneView = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID(), webView: mockWebView)
+
+        let fileTab = paneView.createTab(url: URL(fileURLWithPath: "/etc/passwd"))
+        XCTAssertFalse(paneView.errorBanner.isHidden)
+        XCTAssertNil(fileTab.url)
+
+        let jsTab = paneView.createTab(url: URL(string: "javascript:alert(1)")!)
+        XCTAssertFalse(paneView.errorBanner.isHidden)
+        XCTAssertNil(jsTab.url)
+
+        let blankTab = paneView.createTab(url: URL(string: "about:blank")!)
+        XCTAssertNotNil(blankTab)
+    }
+
+    func testDecidePolicyForCancelsDisallowedSchemesAndAllowsSafeSchemes() {
+        let mockWebView = MockWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let paneView = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID(), webView: mockWebView)
+
+        func policy(for urlString: String) -> WKNavigationActionPolicy {
+            let action = MockNavigationAction(url: URL(string: urlString)!)
+            var decided: WKNavigationActionPolicy?
+            paneView.webView(mockWebView, decidePolicyFor: action) { policy in
+                decided = policy
+            }
+            return decided ?? .allow
+        }
+
+        XCTAssertEqual(policy(for: "file:///etc/passwd"), .cancel)
+        XCTAssertFalse(paneView.errorBanner.isHidden)
+        XCTAssertEqual(policy(for: "javascript:alert(1)"), .cancel)
+        XCTAssertEqual(policy(for: "data:text/html,<h1>hi</h1>"), .cancel)
+
+        XCTAssertEqual(policy(for: "https://example.com/path"), .allow)
+        XCTAssertEqual(policy(for: "http://localhost:3000"), .allow)
+        XCTAssertEqual(policy(for: "about:blank"), .allow)
+    }
+
+    func testDecidePolicyForSubframeAllowsSrcdocBlobDataAndSuppressesBannerOnBlockedSubframe() {
+        let srcdoc = BrowserPaneView.navigationActionPolicy(for: URL(string: "about:srcdoc")!, isMainFrame: false)
+        XCTAssertEqual(srcdoc.policy, .allow)
+        XCTAssertNil(srcdoc.blockedScheme)
+
+        let blob = BrowserPaneView.navigationActionPolicy(for: URL(string: "blob:https://example.com/1234-5678")!, isMainFrame: false)
+        XCTAssertEqual(blob.policy, .allow)
+        XCTAssertNil(blob.blockedScheme)
+
+        let data = BrowserPaneView.navigationActionPolicy(for: URL(string: "data:text/html,<h1>hi</h1>")!, isMainFrame: false)
+        XCTAssertEqual(data.policy, .allow)
+        XCTAssertNil(data.blockedScheme)
+
+        // Main frame must still block data: and show banner
+        let mainData = BrowserPaneView.navigationActionPolicy(for: URL(string: "data:text/html,<h1>hi</h1>")!, isMainFrame: true)
+        XCTAssertEqual(mainData.policy, .cancel)
+        XCTAssertEqual(mainData.blockedScheme, "data")
+
+        // Dangerous schemes in subframes must still be cancelled, without triggering the main error banner
+        let subframeFile = BrowserPaneView.navigationActionPolicy(for: URL(string: "file:///etc/passwd")!, isMainFrame: false)
+        XCTAssertEqual(subframeFile.policy, .cancel)
+        XCTAssertNil(subframeFile.blockedScheme)
+
+        let subframeJS = BrowserPaneView.navigationActionPolicy(for: URL(string: "javascript:alert(1)")!, isMainFrame: false)
+        XCTAssertEqual(subframeJS.policy, .cancel)
+        XCTAssertNil(subframeJS.blockedScheme)
+    }
+}
+
+private final class MockNavigationAction: WKNavigationAction {
+    private let mockRequest: URLRequest
+
+    init(url: URL) {
+        self.mockRequest = URLRequest(url: url)
+        super.init()
+    }
+
+    override var request: URLRequest {
+        mockRequest
+    }
 }
 
 private final class MockWebView: WKWebView {
@@ -578,6 +767,18 @@ private final class MockWebView: WKWebView {
     var reloadCalled = false
     override func reload() -> WKNavigation? {
         reloadCalled = true
+        return nil
+    }
+
+    var loadCalls: [URLRequest] = []
+    override func load(_ request: URLRequest) -> WKNavigation? {
+        loadCalls.append(request)
+        return nil
+    }
+
+    var loadFileURLCalls: [URL] = []
+    override func loadFileURL(_ URL: URL, allowingReadAccessTo readAccessURL: URL) -> WKNavigation? {
+        loadFileURLCalls.append(URL)
         return nil
     }
 

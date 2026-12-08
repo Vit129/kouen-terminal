@@ -99,28 +99,32 @@ public struct WorktreeManager: Sendable {
         baseRef: String? = nil,
         checkoutExisting: Bool = false
     ) -> String? {
+        guard Self.isValidSessionID(sessionID) else { return nil }
+        if let branch, !Self.isValidGitRef(branch) { return nil }
+        if let baseRef, !Self.isValidGitRef(baseRef) { return nil }
+
         // Worktree dir is always <repoPath>/.kouen-worktrees/<sessionID> — kept inside the repo
         // (gitignored) so it's discoverable via `worktree list` and cleaned up with the repo.
         let worktreePath = (repoPath as NSString)
             .appendingPathComponent(Self.worktreeDir)
             .appending("/\(sessionID)")
 
-        // Build `git worktree add ...`. Order matters: [-b branch | branch | --detach] <path> [baseRef].
+        // Build `git worktree add ...`. Order matters: [-b branch | --detach] -- <path> [baseRef].
         var args = ["worktree", "add"]
         if let branch, checkoutExisting {
-            // Existing-branch mode: `git worktree add <path> <branch>` — checks out a branch that
+            // Existing-branch mode: `git worktree add -- <path> <branch>` — checks out a branch that
             // already exists elsewhere in refs/heads; no `baseRef` positional (the branch IS the ref).
-            args += [worktreePath, branch]
+            args += ["--", worktreePath, branch]
         } else if let branch {
-            // New branch mode: `git worktree add -b <branch> <path>` — errors if branch exists.
-            args += ["-b", branch, worktreePath]
+            // New branch mode: `git worktree add -b <branch> -- <path>` — errors if branch exists.
+            args += ["-b", branch, "--", worktreePath]
             if let baseRef {
                 // Trailing positional commit-ish the new branch starts from (branch tip / origin/main).
                 args.append(baseRef)
             }
         } else {
-            // Detached mode: `git worktree add --detach <path>` — no branch, HEAD floats at baseRef.
-            args += ["--detach", worktreePath]
+            // Detached mode: `git worktree add --detach -- <path>` — no branch, HEAD floats at baseRef.
+            args += ["--detach", "--", worktreePath]
             if let baseRef {
                 args.append(baseRef)
             }
@@ -132,11 +136,22 @@ public struct WorktreeManager: Sendable {
         if let branch {
             let resolvedBase = baseRef ?? defaultBaseBranch(repoPath: repoPath)
             if let resolvedBase {
-                _ = runGit(["config", "branch.\(branch).base", resolvedBase], in: repoPath)
+                _ = runGit(["config", "--", "branch.\(branch).base", resolvedBase], in: repoPath)
             }
         }
         Self.bumpScanGeneration()
         return worktreePath
+    }
+
+    static func isValidSessionID(_ sessionID: String) -> Bool {
+        !sessionID.isEmpty
+            && !sessionID.contains("/")
+            && !sessionID.contains("..")
+            && !sessionID.hasPrefix(".")
+    }
+
+    static func isValidGitRef(_ ref: String) -> Bool {
+        !ref.isEmpty && !ref.hasPrefix("-")
     }
 
     // MARK: - Remove
