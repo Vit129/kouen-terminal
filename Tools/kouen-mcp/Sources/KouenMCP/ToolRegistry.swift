@@ -1024,7 +1024,8 @@ struct ToolRegistry: Sendable {
         let rg = "command -v rg >/dev/null 2>&1"
         let quotedQuery = ShellQuoting.quote(query)
         let quotedPath = ShellQuoting.quote(resolvedPath)
-        let cmd = "\(rg) && rg --line-number --column --no-heading --color=never -- \(quotedQuery) \(quotedPath) || grep -RIn -- \(quotedQuery) \(quotedPath)"
+        // grep only when rg is missing (not on "no matches"), and -r, not -R: -R follows symlinks out of the roots.
+        let cmd = "if \(rg); then rg --line-number --column --no-heading --color=never -- \(quotedQuery) \(quotedPath); else grep -rIn -- \(quotedQuery) \(quotedPath); fi"
         let (out, err, code) = await shell(cmd, cwd: cwd)
         if code != 0 {
             return (nil, JSONRPCError(code: -32000, message: err.isEmpty ? "grep failed with exit code \(code)" : err))
