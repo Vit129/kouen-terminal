@@ -1,0 +1,16 @@
+Packages/KouenSettings/Sources/KouenSettings/ProjectConfig.swift
+  h_d82339d8725694 82
+Tests/KouenCoreTests/KouenSettingsTests.swift
+  h_d82339d8725694 567-593
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "37a69e3973f836b1b85572691d07193a98ea8b66",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
