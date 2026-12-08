@@ -978,11 +978,16 @@ struct ToolRegistry: Sendable {
         return (toolResult(out), nil)
     }
 
+    /// Shell command for `kouenErrors`; both values are quoted because `path` comes from the MCP caller.
+    static func errorsCommand(binary: String, file: String) -> String {
+        "\(ShellQuoting.quote(binary)) lsp diagnostics \(ShellQuoting.quote(file)) --json"
+    }
+
     private func kouenErrors(_ args: [String: AnyCodable]) async -> (AnyCodable?, JSONRPCError?) {
         let file = optionalStringArg(args["path"]) ?? "."
         let cliPath = BinaryRefresher.installedCLIPath.path
         let binary = FileManager.default.fileExists(atPath: cliPath) ? cliPath : "kouen"
-        let cmd = "'\(binary)' lsp diagnostics '\(file)' --json"
+        let cmd = Self.errorsCommand(binary: binary, file: file)
         let (out, err, code) = await shell(cmd, cwd: nil)
         if code != 0 {
             return (nil, JSONRPCError(code: -32000, message: err.isEmpty ? "errors failed with exit code \(code)" : err))
