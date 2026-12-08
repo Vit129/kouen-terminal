@@ -131,7 +131,26 @@ public actor SwarmWorkerManager {
             laneAByTask[id] = LaneATask(runID: id, agentKind: spec.agentKind, cwd: cwd, profile: spec.profile)
             let node = SwarmTaskNode(id: id, lane: .structured, agentKind: spec.agentKind, role: spec.role, status: .working)
             await dagStore.recordSpawn(node)
-            _ = await startHarnessRun(id, spec.agentKind, spec.initialCommand, cwd, spec.profile, nil)
+            let summary = await startHarnessRun(id, spec.agentKind, spec.initialCommand, cwd, spec.profile, nil)
+            if summary.state != .running {
+                let status: SwarmTaskStatus
+                switch summary.state {
+                case .succeeded: status = .succeeded
+                case .failed: status = .failed
+                case .cancelled: status = .cancelled
+                case .running: status = .working // unreachable
+                }
+                if status == .failed || status == .cancelled {
+                    laneAByTask.removeValue(forKey: id)
+                }
+                let text = summary.resultText ?? summary.lastAssistantText
+                    ?? (status == .failed ? "failed to launch" : nil)
+                await dagStore.updateStatus(id, status: status, summary: text)
+                var finishedNode = node
+                finishedNode.status = status
+                finishedNode.summary = text
+                return finishedNode
+            }
             pollForCompletion(taskID: id, runID: id)
             return node
         case .pty:
@@ -264,7 +283,10 @@ public actor SwarmWorkerManager {
             while true {
                 try? await Task.sleep(for: .milliseconds(500))
                 elapsed += .milliseconds(500)
-                guard let summary = await getHarnessRun(runID) else { return }
+                guard let summary = await getHarnessRun(runID) else {
+                    await dagStore.updateStatus(taskID, status: .failed, summary: "harness run not found")
+                    return
+                }
                 if summary.state == .running {
                     guard elapsed < harnessRunTimeout else {
                         _ = await cancelHarnessRun(runID)
