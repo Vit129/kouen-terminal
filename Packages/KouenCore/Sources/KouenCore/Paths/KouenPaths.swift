@@ -157,6 +157,11 @@ public enum KouenPaths {
         sessionsDirectory.appendingPathComponent("remote-hosts.json.lock")
     }
 
+    /// Sidecar lock file guarding cross-process read-modify-write of `settings.json` (held via `flock`).
+    public static var settingsLockURL: URL {
+        applicationSupport.appendingPathComponent("settings.json.lock")
+    }
+
     /// Local sockets that SSH forwards to remote daemons (one per connected host). Kept short and
     /// under the runtime dir so the forwarded path comfortably fits `sockaddr_un.sun_path`.
     public static var tunnelsDirectory: URL {

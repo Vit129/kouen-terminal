@@ -564,6 +564,52 @@ final class KouenSettingsTests: XCTestCase {
         XCTAssertEqual(settings.backgroundOpacity, 0.85)              // other fields still import
     }
 
+    func testLoadDoesNotCreateSettingsFileWhenAbsent() throws {
+        try withTemporaryKouenHome { root in
+            let url = root.appendingPathComponent("settings.json")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+
+            _ = KouenSettings.load()
+
+            XCTAssertFalse(
+                FileManager.default.fileExists(atPath: url.path),
+                "load() must be side-effect free when settings.json is absent"
+            )
+        }
+    }
+
+    func testSettingsSaveUsesAdvisoryFileLock() throws {
+        try withTemporaryKouenHome { root in
+            try KouenPaths.ensureDirectories()
+            let lockURL = KouenPaths.settingsLockURL
+            let fd = open(lockURL.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+            XCTAssertGreaterThanOrEqual(fd, 0)
+            XCTAssertEqual(flock(fd, LOCK_EX), 0)
+
+            let saveStarted = DispatchSemaphore(value: 0)
+            let saveFinished = DispatchSemaphore(value: 0)
+            DispatchQueue.global().async {
+                var s = KouenSettings()
+                s.fontSize = 19
+                saveStarted.signal()
+                try? s.save()
+                saveFinished.signal()
+            }
+
+            saveStarted.wait()
+            // While we hold LOCK_EX on settings.json.lock, save() must block and not overwrite settings.json.
+            let didFinishEarly = saveFinished.wait(timeout: .now() + 0.05) == .success
+            XCTAssertFalse(didFinishEarly, "save() must block while advisory lock is held")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("settings.json").path))
+
+            flock(fd, LOCK_UN)
+            close(fd)
+
+            XCTAssertEqual(saveFinished.wait(timeout: .now() + 5), .success)
+            XCTAssertEqual(KouenSettings.load().fontSize, 19, accuracy: 0.001)
+        }
+    }
+
     private func withTemporaryKouenHome(_ body: (URL) throws -> Void) throws {
         let previousHome = getenv("KOUEN_HOME").map { String(cString: $0) }
         let root = URL(fileURLWithPath: "/tmp/kouen-settings-\(UUID().uuidString.prefix(8))", isDirectory: true)

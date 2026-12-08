@@ -35,21 +35,26 @@ public final class OptionStore: @unchecked Sendable {
     private let lock = NSLock()
 
     public init(url: URL? = nil) {
-        self.url = url ?? KouenPaths.applicationSupport.appendingPathComponent("options.json")
-        self.values = Self.load(url: self.url)
-        if values.isEmpty {
-            // Seed defaults so the first read returns something sensible.
-            for (key, value) in Self.builtinDefaults {
-                let id = Self.encodeKey(ScopedKey(scope: .global, key: key))
-                values[id] = value
+        let resolvedURL = url ?? KouenPaths.applicationSupport.appendingPathComponent("options.json")
+        self.url = resolvedURL
+        let loaded: [String: Value] = KouenPaths.withFileLock(resolvedURL.appendingPathExtension("lock")) {
+            var current = Self.load(url: resolvedURL)
+            if current.isEmpty {
+                // Seed defaults so the first read returns something sensible.
+                for (key, value) in Self.builtinDefaults {
+                    let id = Self.encodeKey(ScopedKey(scope: .global, key: key))
+                    current[id] = value
+                }
+                Self.writeSnapshot(current, to: resolvedURL)
+            } else if Self.migrateSupersededDefaults(&current) {
+                // Old saved values that exactly match a shipped-then-replaced default
+                // get upgraded in place. User customizations (anything not in the
+                // superseded list) are left alone.
+                Self.writeSnapshot(current, to: resolvedURL)
             }
-            saveLocked()
-        } else if Self.migrateSupersededDefaults(&values) {
-            // Old saved values that exactly match a shipped-then-replaced default
-            // get upgraded in place. User customizations (anything not in the
-            // superseded list) are left alone.
-            saveLocked()
+            return current
         }
+        self.values = loaded
     }
 
     /// tmux option-name aliases mapped onto the Kouen option they correspond to.
@@ -240,11 +245,17 @@ public final class OptionStore: @unchecked Sendable {
     // MARK: Persistence
 
     private func saveLocked() {
+        KouenPaths.withFileLock(url.appendingPathExtension("lock")) {
+            Self.writeSnapshot(values, to: url)
+        }
+    }
+
+    private static func writeSnapshot(_ snapshot: [String: Value], to url: URL) {
         try? KouenPaths.ensureDirectories()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
-            let data = try encoder.encode(values)
+            let data = try encoder.encode(snapshot)
             KouenPaths.atomicWrite(data, to: url, label: "KouenDaemon") // temp + rename, logs on failure
         } catch {
             fputs("KouenDaemon: failed to encode \(url.lastPathComponent): \(error)\n", kouenStderr)
