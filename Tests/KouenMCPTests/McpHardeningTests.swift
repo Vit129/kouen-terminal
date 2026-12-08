@@ -42,4 +42,28 @@ final class McpHardeningTests: XCTestCase {
         XCTAssertNil(result)
         XCTAssertTrue(error?.message.contains("too large") == true)
     }
+
+    func test_kouenErrorsCommandQuotesHostilePath() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fake = dir.appendingPathComponent("fake kouen")
+        try "#!/bin/sh\nprintf '%s' \"$3\"\n".write(to: fake, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+        let marker = dir.appendingPathComponent("pwn")
+        let registry = ToolRegistry(policy: { ToolPolicy.load(from: URL(fileURLWithPath: "/nonexistent-policy.json"), environment: [:]) })
+        let hostile = [
+            "x'; touch '\(marker.path)'; '",
+            "a b; touch '\(marker.path)'",
+            "$(touch '\(marker.path)')",
+            "`touch '\(marker.path)'`",
+        ]
+        for path in hostile {
+            let cmd = ToolRegistry.errorsCommand(binary: fake.path, file: path)
+            let (out, _, code) = await registry.shell(cmd, cwd: nil)
+            XCTAssertEqual(code, 0)
+            XCTAssertEqual(out, path, "path must reach the CLI as one literal argument")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path), "injected command ran for \(path)")
+        }
+    }
 }
