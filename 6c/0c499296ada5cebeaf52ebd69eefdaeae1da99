@@ -1,0 +1,22 @@
+Apps/Kouen/Sources/KouenApp/UI/Chrome/BrowserPaneView.swift
+  h_d82339d8725694 955-956,958,964-987
+Tests/KouenAppTests/BrowserPaneViewTests.swift
+  h_d82339d8725694 560-587
+Tests/KouenMCPTests/KouenBrowserToolsTests.swift
+  h_d82339d8725694 45-59,76-78
+Tools/kouen-mcp/Sources/KouenMCP/KouenBrowserTools.swift
+  h_d82339d8725694 255-256,288-289,300-301,304-308,322-323
+Tools/kouen-mcp/Sources/KouenMCP/ToolPolicy.swift
+  h_d82339d8725694 33-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6c0c499296ada5cebeaf52ebd69eefdaeae1da99",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
