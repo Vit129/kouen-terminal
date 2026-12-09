@@ -1,0 +1,22 @@
+Apps/Kouen/Sources/KouenApp/Services/ProjectTrustPrompt.swift
+  h_d82339d8725694 31-38,40-52
+Packages/KouenCore/Sources/KouenCore/Settings/ProjectTrustStore.swift
+  h_d82339d8725694 79,105,123,134,140,150-152
+Tests/KouenAppTests/ProjectTrustPromptTests.swift
+  h_d82339d8725694 1-124
+Tests/KouenCLITests/ProjectCommandTests.swift
+  h_d82339d8725694 1-139
+Tests/KouenCoreTests/KouenSettingsTests.swift
+  h_d82339d8725694 692-719
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6230bfc436cc80237db6473b60b3a28c7a2fbf09",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
