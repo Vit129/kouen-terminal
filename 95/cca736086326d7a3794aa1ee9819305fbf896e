@@ -1,0 +1,18 @@
+Packages/KouenDaemon/Sources/KouenDaemon/SurfaceRegistry.swift
+  h_d82339d8725694 2111
+Packages/KouenSettings/Sources/KouenSettings/ProjectConfig.swift
+  h_d82339d8725694 2-6,67-76,85-92,107-117,120,122-172,174
+Tests/KouenCoreTests/KouenSettingsTests.swift
+  h_d82339d8725694 623-648
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "95cca736086326d7a3794aa1ee9819305fbf896e",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
