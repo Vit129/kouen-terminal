@@ -61,6 +61,8 @@ struct KouenCLI {
                 exit(handleGrep(args))
             case "remote":
                 exit(try handleRemote(args))
+            case "project":
+                exit(try handleProject(args))
             case "socket-path":
                 print(KouenPaths.socketURL.path)
                 return

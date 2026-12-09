@@ -671,24 +671,82 @@ public final class SurfaceRegistry: @unchecked Sendable {
         return (repoPaths, activeWorktreePaths)
     }
 
-    /// Sweeps clean, unreferenced `.kouen-worktrees/agent-*` and `auto-*` worktrees for repos
-    /// known from the restored snapshot. Never touches dirty worktrees or other worktrees.
+    private func currentOutputGeneration(surfaceKey: String) -> UInt64 {
+        monitorLock.lock()
+        defer { monitorLock.unlock() }
+        return monitors[surfaceKey]?.outputGeneration ?? 0
+    }
+
+    private func isAutomationPaneReady(
+        surfaceKey: String,
+        baselineGeneration: UInt64,
+        idleInterval: TimeInterval
+    ) -> Bool {
+        monitorLock.lock()
+        defer { monitorLock.unlock() }
+        guard let m = monitors[surfaceKey], m.outputGeneration > baselineGeneration else { return false }
+        return Date().timeIntervalSince(m.lastOutput) >= idleInterval
+    }
+
+    /// Polls `surfaceID` until new output arrives and settles idle for `idleWindow` before typing
+    /// `prompt`. Falls back to sending anyway once `automationPromptDelay` elapses and logs it.
+    private func scheduleAutomationPromptWrite(
+        surfaceID: String,
+        automationID: UUID,
+        prompt: String,
+        baselineGeneration: UInt64,
+        idleWindow: TimeInterval = 0.25,
+        pollInterval: TimeInterval = 0.05
+    ) {
+        let timeout = max(automationPromptDelay, 0.01)
+        let deadline = Date().addingTimeInterval(timeout)
+
+        @Sendable func step() {
+            hookQueue.asyncAfter(deadline: .now() + pollInterval) { [weak self] in
+                guard let self else { return }
+                self.lock.lock()
+                let alive = !self.isShuttingDown && self.sessions[surfaceID] != nil
+                self.lock.unlock()
+                guard alive else { return }
+
+                if self.isAutomationPaneReady(
+                    surfaceKey: surfaceID,
+                    baselineGeneration: baselineGeneration,
+                    idleInterval: idleWindow
+                ) {
+                    let response = self.handle(.send(surfaceID: surfaceID, text: prompt + "\n", origin: .automation))
+                    if case let .error(message) = response {
+                        self.automationStore.recordRun(id: automationID, status: "error: \(message)")
+                    }
+                    return
+                }
+
+                let remaining = deadline.timeIntervalSinceNow
+                if remaining <= 0 {
+                    let msg = "KouenDaemon: automation \(automationID) readiness wait timed out after \(String(format: "%.2f", timeout))s for surface \(surfaceID); sending prompt anyway"
+                    self.log(msg)
+                    fputs(msg + "\n", kouenStderr)
+                    let response = self.handle(.send(surfaceID: surfaceID, text: prompt + "\n", origin: .automation))
+                    if case let .error(message) = response {
+                        self.automationStore.recordRun(id: automationID, status: "error: \(message)")
+                    }
+                    return
+                }
+
+                step()
+            }
+        }
+
+        step()
+    }
+
+    /// Sweeps clean, unreferenced `.kouen-worktrees/agent-*`, `auto-*`, and `auto/*` worktrees for
+    /// repos known from the restored snapshot. Never touches dirty worktrees or other worktrees.
     static func sweepStrayAgentWorktrees(repoPaths: Set<String>, activeWorktreePaths: Set<String>) {
         let mgr = WorktreeManager()
-        let normalizedActive = Set(activeWorktreePaths.map(Self.normalizedPath))
         for repoPath in repoPaths {
             let strays = mgr.findStrayAgentWorktrees(in: repoPath, activeWorktreePaths: activeWorktreePaths)
-            let expectedDir = Self.normalizedPath(
-                (repoPath as NSString).appendingPathComponent(WorktreeManager.worktreeDir)
-            )
-            let autoStrays = mgr.list(repoPath: repoPath).filter { info in
-                guard !info.bare else { return false }
-                let url = URL(fileURLWithPath: Self.normalizedPath(info.path))
-                return url.deletingLastPathComponent().path == expectedDir
-                    && url.lastPathComponent.hasPrefix("auto-")
-                    && !normalizedActive.contains(url.path)
-            }
-            for stray in strays + autoStrays {
+            for stray in strays {
                 guard !mgr.isDirty(worktreePath: stray.path) else { continue }
                 cleanupWorktree(WorktreeCleanup(path: stray.path, parent: repoPath))
             }
@@ -700,9 +758,38 @@ public final class SurfaceRegistry: @unchecked Sendable {
         _ = ProcessRunner.run(executable: "/usr/bin/git", arguments: ["branch", "-d", branch], in: repoPath, timeout: 10)
     }
 
+    private static func notifyUntrustedScript(kind: String, repoPath: String, registry: SurfaceRegistry?) {
+        let canonical = ProjectTrustStore.canonicalRepoPath(repoPath)
+        let message = "Skipped untrusted \(kind) in \(canonical). Approve with: kouen-cli project trust \"\(canonical)\""
+        fputs("KouenDaemon: \(message)\n", kouenStderr)
+        if let registry {
+            registry.log(message)
+            registry.postDisplayMessage(message)
+        } else {
+            NotificationBus.shared.post(AgentNotification(
+                surfaceID: nil,
+                daemonSurfaceID: nil,
+                title: "Kouen",
+                body: message
+            ))
+        }
+    }
+
+    private static func launchSetupScriptIfTrusted(
+        parentRepoPath: String,
+        worktreePath: String,
+        registry: SurfaceRegistry?
+    ) {
+        if ProjectTrustStore.shared.needsApproval(repoPath: parentRepoPath) {
+            notifyUntrustedScript(kind: "setupScript", repoPath: parentRepoPath, registry: registry)
+            return
+        }
+        ProjectConfig.launchSetupScript(parentRepoPath: parentRepoPath, worktreePath: worktreePath, isTrusted: true)
+    }
+
     /// Clean up the worktree if it's not dirty. Slow (git, archive script up to 30 s): never call it
     /// while holding `lock` from the daemon's serial queue.
-    private static func cleanupWorktree(_ wt: WorktreeCleanup) {
+    private static func cleanupWorktree(_ wt: WorktreeCleanup, registry: SurfaceRegistry? = nil) {
         let mgr = WorktreeManager()
         let repoPath = wt.parent ?? mgr.repoRoot(for: wt.path) ?? wt.path
         guard !mgr.isDirty(worktreePath: wt.path) else { return }
@@ -711,7 +798,11 @@ public final class SurfaceRegistry: @unchecked Sendable {
         // the only point where the worktree still exists but the task is definitely ending.
         if let config = ProjectConfig.load(from: wt.path),
            let archive = config.archiveScript, !archive.isEmpty {
-            mgr.runArchiveScript(archive, cwd: wt.path, env: config.env)
+            if ProjectTrustStore.shared.needsApproval(repoPath: repoPath, configDirectory: wt.path) {
+                notifyUntrustedScript(kind: "archiveScript", repoPath: repoPath, registry: registry)
+            } else {
+                mgr.runArchiveScript(archive, cwd: wt.path, env: config.env)
+            }
         }
         if mgr.remove(repoPath: repoPath, worktreePath: wt.path),
            let branch, branch != "HEAD" {
@@ -724,7 +815,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
     }
 
     /// Worktree requests touch only `WorktreeManager`/`ProjectConfig`, never registry state.
-    private static func worktreeResponse(for request: IPCRequest) -> IPCResponse? {
+    private static func worktreeResponse(for request: IPCRequest, registry: SurfaceRegistry? = nil) -> IPCResponse? {
         switch request {
         case let .worktreeList(repoPath):
             return .worktrees(WorktreeManager().list(repoPath: repoPath).map(Self.worktreeInfoSummary))
@@ -736,7 +827,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
             }
             // Each worktree needs its own deps (never a symlinked node_modules — CASE-041), so
             // the project's setupScript runs here, detached, same as the in-app task path.
-            ProjectConfig.launchSetupScript(parentRepoPath: repoPath, worktreePath: path)
+            launchSetupScriptIfTrusted(parentRepoPath: repoPath, worktreePath: path, registry: registry)
             return .worktreePath(path)
         case let .worktreeRemove(repoPath, worktreePath, force):
             let ok = WorktreeManager().remove(repoPath: repoPath, worktreePath: worktreePath, force: force)
@@ -761,8 +852,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
             let (response, cleanups) = closeTabLocked(tabID)
             lock.unlock()
             guard !cleanups.isEmpty else { completion(response); return true }
-            queue.async {
-                for cleanup in cleanups { Self.cleanupWorktree(cleanup) }
+            queue.async { [weak self] in
+                for cleanup in cleanups { Self.cleanupWorktree(cleanup, registry: self) }
                 completion(response)
             }
             return true
@@ -771,8 +862,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
             let (response, cleanups) = closeSessionLocked(sessionID)
             lock.unlock()
             guard !cleanups.isEmpty else { completion(response); return true }
-            queue.async {
-                for cleanup in cleanups { Self.cleanupWorktree(cleanup) }
+            queue.async { [weak self] in
+                for cleanup in cleanups { Self.cleanupWorktree(cleanup, registry: self) }
                 completion(response)
             }
             return true
@@ -782,7 +873,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
             }
             return true
         case .worktreeList, .worktreeCreate, .worktreeRemove:
-            queue.async { completion(Self.worktreeResponse(for: request) ?? .error("unsupported request")) }
+            queue.async { [weak self] in
+                completion(Self.worktreeResponse(for: request, registry: self) ?? .error("unsupported request"))
+            }
             return true
         case let .automationRunNow(id):
             guard let a = automationStore.get(id: id), a.effectiveWorkspaceMode == "worktree" else {
@@ -807,7 +900,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
                     completion(.error("Daemon unavailable"))
                     return
                 }
-                guard let prepared = Self.prepareAutomationWorktree(a) else {
+                guard let prepared = Self.prepareAutomationWorktree(a, registry: self) else {
                     self.acquireRegistryLock()
                     self.inFlightAutomationIDs.remove(id)
                     self.lock.unlock()
@@ -1576,7 +1669,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
             onTasksChanged?()
             return .ok
         case .worktreeList, .worktreeCreate, .worktreeRemove:
-            return Self.worktreeResponse(for: request) ?? .error("unsupported request")
+            return Self.worktreeResponse(for: request, registry: self) ?? .error("unsupported request")
         case .automationList:
             return .automations(automationStore.list().map(Self.automationSummary))
         case let .automationGet(id):
@@ -2119,6 +2212,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
     /// Orderly shutdown, step 2 (RC-1): SIGHUP each shell's process group and close the PTYs so
     /// shells/agents/MCP children do not leak as orphans across daemon restarts.
     public func terminateAllSurfacesForShutdown() {
+        ProjectConfig.terminateAllSetupScripts()
         lock.lock()
         isShuttingDown = true
         let all = Array(sessions.values)
@@ -3827,7 +3921,11 @@ public final class SurfaceRegistry: @unchecked Sendable {
         let branch: String
     }
 
-    private static func prepareAutomationWorktree(_ automation: KouenAutomation, now: Date = Date()) -> PreparedWorktree? {
+    private static func prepareAutomationWorktree(
+        _ automation: KouenAutomation,
+        now: Date = Date(),
+        registry: SurfaceRegistry? = nil
+    ) -> PreparedWorktree? {
         let manager = WorktreeManager()
         let base = automation.baseBranch ?? manager.defaultBaseBranch(repoPath: automation.repoPath)
         let (folder, branch) = AutomationWorktreeNaming.names(automationID: automation.id, at: now)
@@ -3839,7 +3937,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         ) else {
             return nil
         }
-        ProjectConfig.launchSetupScript(parentRepoPath: automation.repoPath, worktreePath: path)
+        launchSetupScriptIfTrusted(parentRepoPath: automation.repoPath, worktreePath: path, registry: registry)
         return PreparedWorktree(path: path, parentRepo: automation.repoPath, branch: branch)
     }
 
@@ -3925,7 +4023,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
             }
             var prepared: PreparedWorktree?
             if latest.effectiveWorkspaceMode == "worktree" {
-                guard let wt = Self.prepareAutomationWorktree(latest) else {
+                guard let wt = Self.prepareAutomationWorktree(latest, registry: self) else {
                     clearInFlight()
                     self.automationStore.recordRun(id: automation.id, status: "error: worktree create failed")
                     return
@@ -4054,22 +4152,17 @@ public final class SurfaceRegistry: @unchecked Sendable {
             lastSessionID: automation.lastSessionID,
             transcriptExists: { AutomationSessionPlan.claudeTranscriptExists(sessionID: $0) }
         )
+        let baselineGeneration = currentOutputGeneration(surfaceKey: surfaceID)
         sessions[surfaceID]?.write(Self.automationLaunchCommand(for: resolvedAgent, automation: automation, plan: plan, settings: settings))
 
-        // ponytail: fixed 3s delay before typing the prompt — heuristic for CLI
-        // cold-start, not a readiness check. Ceiling: a slow/cold CLI start could still
-        // lose the prompt to the shell. Upgrade path: poll pane output for a ready
-        // marker (same idea as kouenSpawnAgent's waitForPaneOutput-based callers) if
-        // this proves flaky in practice.
         let prompt = automation.prompt
         let automationID = automation.id
-        hookQueue.asyncAfter(deadline: .now() + automationPromptDelay) { [weak self] in
-            guard let self else { return }
-            let response = self.handle(.send(surfaceID: surfaceID, text: prompt + "\n", origin: .automation))
-            if case let .error(message) = response {
-                self.automationStore.recordRun(id: automationID, status: "error: \(message)")
-            }
-        }
+        scheduleAutomationPromptWrite(
+            surfaceID: surfaceID,
+            automationID: automationID,
+            prompt: prompt,
+            baselineGeneration: baselineGeneration
+        )
         let status: String
         let newSessionID: String?
         switch plan {

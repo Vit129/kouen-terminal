@@ -69,17 +69,24 @@ final class StrayAgentWorktreeTests: XCTestCase {
     func testFindStrayAgentWorktreesFiltersActiveAndNonAgent() throws {
         let activePath = try XCTUnwrap(mgr.create(repoPath: repoPath, sessionID: "agent-active", branch: "agent/active", baseRef: "main"))
         let strayPath = try XCTUnwrap(mgr.create(repoPath: repoPath, sessionID: "agent-stray", branch: "agent/stray", baseRef: "main"))
+        let activeAutoPath = try XCTUnwrap(mgr.create(repoPath: repoPath, sessionID: "auto-active", branch: "auto/active", baseRef: "main"))
+        let strayAutoPath = try XCTUnwrap(mgr.create(repoPath: repoPath, sessionID: "auto-stray", branch: "auto/stray", baseRef: "main"))
+        let strayAutoBranchPath = try XCTUnwrap(mgr.create(repoPath: repoPath, sessionID: "run-1", branch: "auto/branch-only", baseRef: "main"))
         let nonAgentPath = try XCTUnwrap(mgr.create(repoPath: repoPath, sessionID: "feature-1", branch: "feat/one", baseRef: "main"))
 
-        let strays = mgr.findStrayAgentWorktrees(in: repoPath, activeWorktreePaths: [activePath])
+        let strays = mgr.findStrayAgentWorktrees(in: repoPath, activeWorktreePaths: [activePath, activeAutoPath])
         let strayPaths = Set(strays.map { URL(fileURLWithPath: $0.path).resolvingSymlinksInPath().path })
 
         let expectedStray = URL(fileURLWithPath: strayPath).resolvingSymlinksInPath().path
+        let expectedAuto = URL(fileURLWithPath: strayAutoPath).resolvingSymlinksInPath().path
+        let expectedAutoBranch = URL(fileURLWithPath: strayAutoBranchPath).resolvingSymlinksInPath().path
         let resolvedActive = URL(fileURLWithPath: activePath).resolvingSymlinksInPath().path
+        let resolvedActiveAuto = URL(fileURLWithPath: activeAutoPath).resolvingSymlinksInPath().path
         let resolvedNonAgent = URL(fileURLWithPath: nonAgentPath).resolvingSymlinksInPath().path
 
-        XCTAssertEqual(strayPaths, [expectedStray])
+        XCTAssertEqual(strayPaths, [expectedStray, expectedAuto, expectedAutoBranch])
         XCTAssertFalse(strayPaths.contains(resolvedActive))
+        XCTAssertFalse(strayPaths.contains(resolvedActiveAuto))
         XCTAssertFalse(strayPaths.contains(resolvedNonAgent))
     }
 

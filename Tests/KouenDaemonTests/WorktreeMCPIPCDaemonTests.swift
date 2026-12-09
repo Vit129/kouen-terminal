@@ -34,6 +34,7 @@ final class WorktreeMCPIPCDaemonTests: XCTestCase {
         try #"{"setupScript": "touch setup-ran"}"#.write(
             toFile: repoPath + "/kouen.json", atomically: true, encoding: .utf8
         )
+        try ProjectTrustStore.shared.trust(repoPath: repoPath)
         let registry = SurfaceRegistry()
         guard case let .worktreePath(created) = registry.handle(.worktreeCreate(
             repoPath: repoPath, sessionID: "setup-test", branch: "feat-setup", baseRef: nil
@@ -46,6 +47,34 @@ final class WorktreeMCPIPCDaemonTests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.05)
         }
         XCTAssertTrue(FileManager.default.fileExists(atPath: marker), "setupScript did not run in the worktree")
+    }
+
+    func testWorktreeCreateSkipsUntrustedSetupScriptAndNotifies() throws {
+        try #"{"setupScript": "touch setup-ran"}"#.write(
+            toFile: repoPath + "/kouen.json", atomically: true, encoding: .utf8
+        )
+        let exp = expectation(description: "untrusted setupScript notification posted")
+        let observer = NotificationCenter.default.addObserver(
+            forName: NotificationBus.shared.notificationPosted,
+            object: nil,
+            queue: .main
+        ) { note in
+            if let notif = note.userInfo?["notification"] as? AgentNotification,
+               notif.body.contains("kouen-cli project trust"),
+               notif.body.contains("setupScript") {
+                exp.fulfill()
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        let registry = SurfaceRegistry()
+        guard case let .worktreePath(created) = registry.handle(.worktreeCreate(
+            repoPath: repoPath, sessionID: "setup-untrusted", branch: "feat-untrusted", baseRef: nil
+        )), let path = created else {
+            return XCTFail("Expected .worktreePath from worktreeCreate")
+        }
+        wait(for: [exp], timeout: 2.0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path + "/setup-ran"), "Untrusted setupScript must not run")
     }
 
     func testCreateListRemoveRoundTripViaIPC() throws {

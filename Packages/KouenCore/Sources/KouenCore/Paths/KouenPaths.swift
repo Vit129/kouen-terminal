@@ -162,6 +162,16 @@ public enum KouenPaths {
         applicationSupport.appendingPathComponent("settings.json.lock")
     }
 
+    /// Trusted repository `kouen.json` hashes (canonical repo path + SHA-256 of `kouen.json`).
+    public static var projectTrustURL: URL {
+        applicationSupport.appendingPathComponent("project-trust.json")
+    }
+
+    /// Sidecar lock file guarding cross-process read-modify-write of `project-trust.json` (held via `flock`).
+    public static var projectTrustLockURL: URL {
+        applicationSupport.appendingPathComponent("project-trust.json.lock")
+    }
+
     /// Local sockets that SSH forwards to remote daemons (one per connected host). Kept short and
     /// under the runtime dir so the forwarded path comfortably fits `sockaddr_un.sun_path`.
     public static var tunnelsDirectory: URL {

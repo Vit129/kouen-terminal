@@ -286,8 +286,8 @@ public struct WorktreeManager: Sendable {
         return parseWorktreeList(output, in: repoPath)
     }
 
-    /// Locates `.kouen-worktrees/agent-*` worktrees in `repoPath` that are not referenced by any
-    /// live session/tab in `activeWorktreePaths`.
+    /// Locates `.kouen-worktrees/agent-*`, `auto-*`, and `auto/*` branch worktrees in `repoPath`
+    /// that are not referenced by any live session/tab in `activeWorktreePaths`.
     public func findStrayAgentWorktrees(in repoPath: String, activeWorktreePaths: Set<String>) -> [WorktreeInfo] {
         let normalizedActive = Set(activeWorktreePaths.map(Self.normalizedPath))
         let expectedDir = Self.normalizedPath(
@@ -296,10 +296,14 @@ public struct WorktreeManager: Sendable {
         return list(repoPath: repoPath).filter { info in
             guard !info.bare else { return false }
             let url = URL(fileURLWithPath: Self.normalizedPath(info.path))
-            guard url.deletingLastPathComponent().path == expectedDir,
-                  url.lastPathComponent.hasPrefix("agent-") else {
+            guard url.deletingLastPathComponent().path == expectedDir else {
                 return false
             }
+            let name = url.lastPathComponent
+            let isCandidate = name.hasPrefix("agent-")
+                || name.hasPrefix("auto-")
+                || (info.branch?.hasPrefix("auto/") == true)
+            guard isCandidate else { return false }
             return !normalizedActive.contains(url.path)
         }
     }

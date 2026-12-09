@@ -582,7 +582,7 @@ final class KouenSettingsTests: XCTestCase {
         close(baselineFD)
 
         for _ in 0..<5 {
-            XCTAssertFalse(ProjectConfig.launchSetupScript(parentRepoPath: repoDir.path, worktreePath: missingWorktree))
+            XCTAssertFalse(ProjectConfig.launchSetupScript(parentRepoPath: repoDir.path, worktreePath: missingWorktree, isTrusted: true))
         }
 
         let afterFD = open("/dev/null", O_RDONLY)
@@ -606,7 +606,7 @@ final class KouenSettingsTests: XCTestCase {
         let logPath = NSTemporaryDirectory() + "kouen-setup-\(worktreeDir.lastPathComponent).log"
         defer { try? FileManager.default.removeItem(atPath: logPath) }
 
-        XCTAssertTrue(ProjectConfig.launchSetupScript(parentRepoPath: repoDir.path, worktreePath: worktreeDir.path))
+        XCTAssertTrue(ProjectConfig.launchSetupScript(parentRepoPath: repoDir.path, worktreePath: worktreeDir.path, isTrusted: true))
 
         let deadline = Date().addingTimeInterval(2.0)
         var logText = ""
@@ -618,6 +618,75 @@ final class KouenSettingsTests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.02)
         }
         XCTAssertTrue(logText.contains("ok"), "Expected setup script output 'ok' in log, got: \(logText)")
+    }
+
+    func testLaunchSetupScriptKeepsProcessHandleAndTerminatesOnShutdown() throws {
+        let baseDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kouen-setup-proc-\(UUID().uuidString)", isDirectory: true)
+        let repoDir = baseDir.appendingPathComponent("repo", isDirectory: true)
+        let worktreeDir = baseDir.appendingPathComponent("wt-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: repoDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: worktreeDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseDir) }
+
+        let configData = try JSONEncoder().encode(ProjectConfig(setupScript: "sleep 30"))
+        try configData.write(to: repoDir.appendingPathComponent("kouen.json"))
+
+        let logPath = NSTemporaryDirectory() + "kouen-setup-\(worktreeDir.lastPathComponent).log"
+        defer { try? FileManager.default.removeItem(atPath: logPath) }
+
+        let proc = try XCTUnwrap(
+            ProjectConfig.launchSetupScriptProcess(parentRepoPath: repoDir.path, worktreePath: worktreeDir.path, isTrusted: true)
+        )
+        XCTAssertTrue(proc.isRunning)
+        XCTAssertGreaterThanOrEqual(ProjectConfig.activeSetupProcessCount, 1)
+
+        ProjectConfig.terminateAllSetupScripts(killGrace: 0.2)
+        XCTAssertFalse(proc.isRunning, "terminateAllSetupScripts must stop running setup processes")
+        XCTAssertEqual(ProjectConfig.activeSetupProcessCount, 0)
+    }
+
+    func testUntrustedSetupScriptDoesNotRunAndTrustInvalidatesOnChange() throws {
+        try withTemporaryKouenHome { _ in
+            let baseDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("kouen-trust-\(UUID().uuidString)", isDirectory: true)
+            let repoDir = baseDir.appendingPathComponent("repo", isDirectory: true)
+            let worktreeDir = baseDir.appendingPathComponent("wt", isDirectory: true)
+            try FileManager.default.createDirectory(at: repoDir, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: worktreeDir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: baseDir) }
+
+            let marker = worktreeDir.appendingPathComponent("ran.txt")
+            let config1 = try JSONEncoder().encode(ProjectConfig(setupScript: "touch \(marker.path)"))
+            let configURL = repoDir.appendingPathComponent("kouen.json")
+            try config1.write(to: configURL)
+
+            // Untrusted by default: launchSetupScript must refuse to run.
+            XCTAssertFalse(ProjectConfig.launchSetupScript(parentRepoPath: repoDir.path, worktreePath: worktreeDir.path))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+
+            // Trusting records (canonical path, sha256) and allows execution.
+            let entry = try ProjectTrustStore.shared.trust(repoPath: repoDir.path)
+            XCTAssertTrue(ProjectTrustStore.shared.isTrusted(repoPath: repoDir.path))
+            XCTAssertEqual(ProjectTrustStore.shared.list(), [entry])
+
+            XCTAssertTrue(ProjectConfig.launchSetupScript(
+                parentRepoPath: repoDir.path,
+                worktreePath: worktreeDir.path,
+                isTrusted: ProjectTrustStore.shared.isTrusted(repoPath: repoDir.path)
+            ))
+            XCTAssertTrue(ProjectConfig.waitForAllSetupScripts(timeout: 2.0))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+
+            // Changing kouen.json invalidates trust.
+            let config2 = try JSONEncoder().encode(ProjectConfig(setupScript: "echo changed"))
+            try config2.write(to: configURL)
+            XCTAssertFalse(ProjectTrustStore.shared.isTrusted(repoPath: repoDir.path))
+
+            // Untrust removes the entry.
+            XCTAssertTrue(ProjectTrustStore.shared.untrust(repoPath: repoDir.path))
+            XCTAssertTrue(ProjectTrustStore.shared.list().isEmpty)
+        }
     }
 
     func testLoadDoesNotCreateSettingsFileWhenAbsent() throws {
