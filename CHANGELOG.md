@@ -5,6 +5,46 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.29.0] - 2026-12-09
+
+### Added
+- Discover agent effort levels from the CLIs so new efforts need no Kouen release ([`d33cef4`](https://github.com/Vit129/kouen-terminal/commit/d33cef443ac99af05d9e879587bb4537ac822e35))
+
+### Fixed
+- Harden session restore and handle expired AI sessions ([`0d33794`](https://github.com/Vit129/kouen-terminal/commit/0d337949aa8e63272acf2e915e5380117d56f320))
+- Harden session restore and handle expired AI sessions (release v4.28.4) ([`4734aea`](https://github.com/Vit129/kouen-terminal/commit/4734aeaa37cec9a76b21c06af3447bec3ad057eb))
+- Handle unreadable antigravity DB, close probe pipe, clear exit code on bare 133;D ([`aabcd80`](https://github.com/Vit129/kouen-terminal/commit/aabcd809a9696c1312f81ae77708a63d1a35bd02))
+- Quote kouenErrors path before running the shell command ([`1590520`](https://github.com/Vit129/kouen-terminal/commit/159052054419facf167a0b0d226fcefd3c85481f))
+- Hold store lock across encode+write and log write failures ([`c5381bd`](https://github.com/Vit129/kouen-terminal/commit/c5381bd7e8608963575e14101039e4e0e2ef989a))
+- Add advisory flock to settings/options IO and keep load side-effect free ([`bab4a79`](https://github.com/Vit129/kouen-terminal/commit/bab4a795a4b1f7c3b193db080d7b57c94ccbb30c))
+- Harden automation runner origin errors, overlap guard, and worktree cleanup ([`50d5355`](https://github.com/Vit129/kouen-terminal/commit/50d5355cc5c771c739d01abf29960741a42b52eb))
+- Move isDirtyCached git status check outside SurfaceRegistry lock ([`673773b`](https://github.com/Vit129/kouen-terminal/commit/673773b05550efa8892272b96aae195f22ad0deb))
+- Stop remote control, harness, and precheck queue in reverse order on daemon stop ([`2489a6b`](https://github.com/Vit129/kouen-terminal/commit/2489a6bdb63aaaceff567bf8642bb488101c8d06))
+- Mark structured swarm worker failed when spawn or poll loses run ([`1e0c9a1`](https://github.com/Vit129/kouen-terminal/commit/1e0c9a17f940a6941bbbfa065da40d771968f00f))
+- Close prior automation session before second run in reuse test ([`4909618`](https://github.com/Vit129/kouen-terminal/commit/4909618fd084c1651a6e7ec4975233fa81e60576))
+- Re-check isShuttingDown before spawning automation after off-lock work ([`4eb89ef`](https://github.com/Vit129/kouen-terminal/commit/4eb89ef7e71c7334f156ded6519be96df6bfd178))
+- Guard AgentRemoteControlDaemonService spawnDaemon against stop() race ([`c453716`](https://github.com/Vit129/kouen-terminal/commit/c453716d921f4a889d0091779622d9ed95475989))
+- Run Now on a disabled worktree automation runs, as it does without a worktree ([`a60aa58`](https://github.com/Vit129/kouen-terminal/commit/a60aa58cffbf62a7a132b600a10a192964b6c056))
+- Daemon-error toast no longer crashes when no NSApplication exists ([`5780399`](https://github.com/Vit129/kouen-terminal/commit/57803999e5f0e38541b0e5b100bdcd1d0ef4c289))
+- Gate kouenSpawnAgent, kouenTask{Create,Update,Delete}, and openDiffReview in ToolPolicy ([`5e762f5`](https://github.com/Vit129/kouen-terminal/commit/5e762f54f7bd0abdca29194d17b017f6bac25bc1))
+- JSON-encode elementID in kouenBrowserInteract JS instead of hand-escaping ([`5825dd8`](https://github.com/Vit129/kouen-terminal/commit/5825dd857246e2dcf55484f046d85b5d9454fe70))
+- Gate browser cookies/storage/network in ToolPolicy and scope/redact cookies ([`6c0c499`](https://github.com/Vit129/kouen-terminal/commit/6c0c499296ada5cebeaf52ebd69eefdaeae1da99))
+- Restrict BrowserPaneView.navigate to http, https, and about:blank ([`93866a3`](https://github.com/Vit129/kouen-terminal/commit/93866a33c674d3e370e6d54c088396d364a2b17f))
+- Restrict readFile and listDirectory to session workspace roots ([`22556fe`](https://github.com/Vit129/kouen-terminal/commit/22556feb436fd3882c5e7f1c02186502deaabdc8))
+- Validate WorktreeManager sessionID/refs and pass -- to git ([`16441ab`](https://github.com/Vit129/kouen-terminal/commit/16441ab9c87fbe9a6afb912c87805a8a897c1d61))
+- Close log FileHandle in ProjectConfig.launchSetupScript ([`37a69e3`](https://github.com/Vit129/kouen-terminal/commit/37a69e3973f836b1b85572691d07193a98ea8b66))
+- Restrict kouenGrep path to session workspace roots ([`7c96842`](https://github.com/Vit129/kouen-terminal/commit/7c9684208889d3c3b941b591aa522ea99667129f))
+- Gate createTab and add WKNavigationDelegate policy check ([`ecc5673`](https://github.com/Vit129/kouen-terminal/commit/ecc56735a07ce198a223a9546647d203b805ba04))
+- Enforce isSecure and RFC 6265 path-match in filterCookies ([`20afea1`](https://github.com/Vit129/kouen-terminal/commit/20afea1a6c21516b3eda89ec371487a3e575e77b))
+- Allow safe subframe schemes and suppress banner on subframe blocks ([`ea5c879`](https://github.com/Vit129/kouen-terminal/commit/ea5c8794b74ff7d12f6f1d2c72e1baf83ef9fd49))
+- Resolve relative paths in readFile and listDirectory against session CWD ([`6b684f4`](https://github.com/Vit129/kouen-terminal/commit/6b684f41d58e6cc18f94ba7e6961a24131367ba3))
+- Reject disallowed URL schemes before opening browser pane ([`f45b44a`](https://github.com/Vit129/kouen-terminal/commit/f45b44a6a62717ab81c215a5e6d531531fe862c5))
+- A blocked URL keeps the current tab instead of opening an empty one ([`76ac903`](https://github.com/Vit129/kouen-terminal/commit/76ac903078262a507ca854133cc6086e48cabc7b))
+- KouenGrep falls back to grep only without rg, and never follows symlinks ([`265a870`](https://github.com/Vit129/kouen-terminal/commit/265a870fb4096d29fcdc113e78d5eff0c3cd5677))
+- Guard Darwin import and proc_pidinfo for Linux ([`7f41658`](https://github.com/Vit129/kouen-terminal/commit/7f416583d9f652434cb1421f61a730f70fe1b588))
+- Use fflush(nil) in ProjectCommandTests for Linux Swift 6 ([`0bea96c`](https://github.com/Vit129/kouen-terminal/commit/0bea96c27bfc97e284a5dc895295f836db1e980f))
+
+
 ## [4.28.4] - 2026-12-04
 
 ### Fixed
