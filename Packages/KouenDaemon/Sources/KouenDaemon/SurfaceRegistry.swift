@@ -671,6 +671,75 @@ public final class SurfaceRegistry: @unchecked Sendable {
         return (repoPaths, activeWorktreePaths)
     }
 
+    private func currentOutputGeneration(surfaceKey: String) -> UInt64 {
+        monitorLock.lock()
+        defer { monitorLock.unlock() }
+        return monitors[surfaceKey]?.outputGeneration ?? 0
+    }
+
+    private func isAutomationPaneReady(
+        surfaceKey: String,
+        baselineGeneration: UInt64,
+        idleInterval: TimeInterval
+    ) -> Bool {
+        monitorLock.lock()
+        defer { monitorLock.unlock() }
+        guard let m = monitors[surfaceKey], m.outputGeneration > baselineGeneration else { return false }
+        return Date().timeIntervalSince(m.lastOutput) >= idleInterval
+    }
+
+    /// Polls `surfaceID` until new output arrives and settles idle for `idleWindow` before typing
+    /// `prompt`. Falls back to sending anyway once `automationPromptDelay` elapses and logs it.
+    private func scheduleAutomationPromptWrite(
+        surfaceID: String,
+        automationID: UUID,
+        prompt: String,
+        baselineGeneration: UInt64,
+        idleWindow: TimeInterval = 0.25,
+        pollInterval: TimeInterval = 0.05
+    ) {
+        let timeout = max(automationPromptDelay, 0.01)
+        let deadline = Date().addingTimeInterval(timeout)
+
+        @Sendable func step() {
+            hookQueue.asyncAfter(deadline: .now() + pollInterval) { [weak self] in
+                guard let self else { return }
+                self.lock.lock()
+                let alive = !self.isShuttingDown && self.sessions[surfaceID] != nil
+                self.lock.unlock()
+                guard alive else { return }
+
+                if self.isAutomationPaneReady(
+                    surfaceKey: surfaceID,
+                    baselineGeneration: baselineGeneration,
+                    idleInterval: idleWindow
+                ) {
+                    let response = self.handle(.send(surfaceID: surfaceID, text: prompt + "\n", origin: .automation))
+                    if case let .error(message) = response {
+                        self.automationStore.recordRun(id: automationID, status: "error: \(message)")
+                    }
+                    return
+                }
+
+                let remaining = deadline.timeIntervalSinceNow
+                if remaining <= 0 {
+                    let msg = "KouenDaemon: automation \(automationID) readiness wait timed out after \(String(format: "%.2f", timeout))s for surface \(surfaceID); sending prompt anyway"
+                    self.log(msg)
+                    fputs(msg + "\n", kouenStderr)
+                    let response = self.handle(.send(surfaceID: surfaceID, text: prompt + "\n", origin: .automation))
+                    if case let .error(message) = response {
+                        self.automationStore.recordRun(id: automationID, status: "error: \(message)")
+                    }
+                    return
+                }
+
+                step()
+            }
+        }
+
+        step()
+    }
+
     /// Sweeps clean, unreferenced `.kouen-worktrees/agent-*`, `auto-*`, and `auto/*` worktrees for
     /// repos known from the restored snapshot. Never touches dirty worktrees or other worktrees.
     static func sweepStrayAgentWorktrees(repoPaths: Set<String>, activeWorktreePaths: Set<String>) {
@@ -4044,22 +4113,17 @@ public final class SurfaceRegistry: @unchecked Sendable {
             lastSessionID: automation.lastSessionID,
             transcriptExists: { AutomationSessionPlan.claudeTranscriptExists(sessionID: $0) }
         )
+        let baselineGeneration = currentOutputGeneration(surfaceKey: surfaceID)
         sessions[surfaceID]?.write(Self.automationLaunchCommand(for: resolvedAgent, automation: automation, plan: plan, settings: settings))
 
-        // ponytail: fixed 3s delay before typing the prompt — heuristic for CLI
-        // cold-start, not a readiness check. Ceiling: a slow/cold CLI start could still
-        // lose the prompt to the shell. Upgrade path: poll pane output for a ready
-        // marker (same idea as kouenSpawnAgent's waitForPaneOutput-based callers) if
-        // this proves flaky in practice.
         let prompt = automation.prompt
         let automationID = automation.id
-        hookQueue.asyncAfter(deadline: .now() + automationPromptDelay) { [weak self] in
-            guard let self else { return }
-            let response = self.handle(.send(surfaceID: surfaceID, text: prompt + "\n", origin: .automation))
-            if case let .error(message) = response {
-                self.automationStore.recordRun(id: automationID, status: "error: \(message)")
-            }
-        }
+        scheduleAutomationPromptWrite(
+            surfaceID: surfaceID,
+            automationID: automationID,
+            prompt: prompt,
+            baselineGeneration: baselineGeneration
+        )
         let status: String
         let newSessionID: String?
         switch plan {

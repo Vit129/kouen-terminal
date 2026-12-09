@@ -293,6 +293,45 @@ final class AutomationWorktreeDaemonTests: XCTestCase {
         wait(for: [exp], timeout: 6.0)
     }
 
+    func testAutomationPromptWaitsForPaneReadinessBeforeTimeout() throws {
+        let repo = try initGitRepo()
+        try Data("dirty\n".utf8).write(to: repo.appendingPathComponent("dirty.txt"))
+        let registry = SurfaceRegistry(automationPromptDelay: 5.0)
+
+        guard case let .automationInfo(created?) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: nil, agent: "claude", prompt: "ready prompt", intervalMinutes: 0
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+
+        guard case .ok = registry.handle(.automationRunNow(id: created.id)) else {
+            return XCTFail("Expected .ok")
+        }
+
+        guard case let .snapshot(snap) = registry.handle(.getSnapshot),
+              let surfaceID = snap.workspaces.first?.sessions.last?.tabs.first?.rootPane.allSurfaceIDs().first?.uuidString
+        else {
+            return XCTFail("Expected spawned automation surface")
+        }
+
+        // Simulate agent output arriving and going idle well before the 5s timeout.
+        registry.noteSurfaceOutput(surfaceKey: surfaceID, data: Data("Claude Code > ".utf8))
+
+        let exp = expectation(description: "prompt sent on readiness before 5s timeout")
+        DispatchQueue.global().async {
+            let deadline = Date().addingTimeInterval(1.5)
+            while Date() < deadline {
+                if case let .automationInfo(info?) = registry.handle(.automationGet(id: created.id)),
+                   let status = info.lastRunStatus, status.hasPrefix("error: locked:") {
+                    exp.fulfill()
+                    return
+                }
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+        }
+        wait(for: [exp], timeout: 2.0)
+    }
+
     func testAutomationOverlapGuardSkipsSecondTriggerWhileActive() throws {
         let repo = try initGitRepo()
         let registry = SurfaceRegistry(automationPromptDelay: 0.01)
