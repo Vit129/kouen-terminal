@@ -44,6 +44,7 @@ final class DaemonOffLockWorktreeTests: XCTestCase {
         let started = root.appendingPathComponent("started").path
         try #"{"archiveScript": "touch \#(started); sleep 3"}"#.write(toFile: wtPath + "/kouen.json", atomically: true, encoding: .utf8)
         shell("git add kouen.json && git commit -m cfg", in: wtPath)
+        try ProjectTrustStore.shared.trust(repoPath: repoPath, configDirectory: wtPath)
 
         guard case let .snapshot(snap) = try client.request(.getSnapshot, timeout: 2),
               let wsID = snap.workspaces.first?.id,

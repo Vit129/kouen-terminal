@@ -87,7 +87,9 @@ final class SessionLifecycleService {
                     }
                 }
             } else if let config = ProjectConfig.load(from: parentRepoPath ?? resolvedCWD), let setup = config.setupScript, !setup.isEmpty {
-                if let tab = coord.snapshot.activeWorkspace?.sessions.first(where: { $0.id == sessionID })?.tabs.first,
+                let repoForTrust = parentRepoPath ?? resolvedCWD
+                if ProjectTrustPrompt.ensureTrustedIfNeeded(repoPath: repoForTrust, config: config),
+                   let tab = coord.snapshot.activeWorkspace?.sessions.first(where: { $0.id == sessionID })?.tabs.first,
                    let surfaceID = tab.rootPane.allSurfaceIDs().first {
                     // Small delay to let shell initialize before sending command
                     try? await Task.sleep(for: .milliseconds(500))
@@ -105,6 +107,10 @@ final class SessionLifecycleService {
 
         if let wt = plan.worktree {
             Task {
+                if let config = ProjectConfig.load(from: wt.repoPath),
+                   !(config.setupScript ?? "").isEmpty || !(config.archiveScript ?? "").isEmpty {
+                    _ = ProjectTrustPrompt.ensureTrustedIfNeeded(repoPath: wt.repoPath, config: config)
+                }
                 guard case let .worktreePath(path?)? = await coord.requestDaemon(.worktreeCreate(
                     repoPath: wt.repoPath,
                     sessionID: wt.sessionFolder,

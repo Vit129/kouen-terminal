@@ -758,9 +758,38 @@ public final class SurfaceRegistry: @unchecked Sendable {
         _ = ProcessRunner.run(executable: "/usr/bin/git", arguments: ["branch", "-d", branch], in: repoPath, timeout: 10)
     }
 
+    private static func notifyUntrustedScript(kind: String, repoPath: String, registry: SurfaceRegistry?) {
+        let canonical = ProjectTrustStore.canonicalRepoPath(repoPath)
+        let message = "Skipped untrusted \(kind) in \(canonical). Approve with: kouen-cli project trust \"\(canonical)\""
+        fputs("KouenDaemon: \(message)\n", kouenStderr)
+        if let registry {
+            registry.log(message)
+            registry.postDisplayMessage(message)
+        } else {
+            NotificationBus.shared.post(AgentNotification(
+                surfaceID: nil,
+                daemonSurfaceID: nil,
+                title: "Kouen",
+                body: message
+            ))
+        }
+    }
+
+    private static func launchSetupScriptIfTrusted(
+        parentRepoPath: String,
+        worktreePath: String,
+        registry: SurfaceRegistry?
+    ) {
+        if ProjectTrustStore.shared.needsApproval(repoPath: parentRepoPath) {
+            notifyUntrustedScript(kind: "setupScript", repoPath: parentRepoPath, registry: registry)
+            return
+        }
+        ProjectConfig.launchSetupScript(parentRepoPath: parentRepoPath, worktreePath: worktreePath, isTrusted: true)
+    }
+
     /// Clean up the worktree if it's not dirty. Slow (git, archive script up to 30 s): never call it
     /// while holding `lock` from the daemon's serial queue.
-    private static func cleanupWorktree(_ wt: WorktreeCleanup) {
+    private static func cleanupWorktree(_ wt: WorktreeCleanup, registry: SurfaceRegistry? = nil) {
         let mgr = WorktreeManager()
         let repoPath = wt.parent ?? mgr.repoRoot(for: wt.path) ?? wt.path
         guard !mgr.isDirty(worktreePath: wt.path) else { return }
@@ -769,7 +798,11 @@ public final class SurfaceRegistry: @unchecked Sendable {
         // the only point where the worktree still exists but the task is definitely ending.
         if let config = ProjectConfig.load(from: wt.path),
            let archive = config.archiveScript, !archive.isEmpty {
-            mgr.runArchiveScript(archive, cwd: wt.path, env: config.env)
+            if ProjectTrustStore.shared.needsApproval(repoPath: repoPath, configDirectory: wt.path) {
+                notifyUntrustedScript(kind: "archiveScript", repoPath: repoPath, registry: registry)
+            } else {
+                mgr.runArchiveScript(archive, cwd: wt.path, env: config.env)
+            }
         }
         if mgr.remove(repoPath: repoPath, worktreePath: wt.path),
            let branch, branch != "HEAD" {
@@ -782,7 +815,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
     }
 
     /// Worktree requests touch only `WorktreeManager`/`ProjectConfig`, never registry state.
-    private static func worktreeResponse(for request: IPCRequest) -> IPCResponse? {
+    private static func worktreeResponse(for request: IPCRequest, registry: SurfaceRegistry? = nil) -> IPCResponse? {
         switch request {
         case let .worktreeList(repoPath):
             return .worktrees(WorktreeManager().list(repoPath: repoPath).map(Self.worktreeInfoSummary))
@@ -794,7 +827,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
             }
             // Each worktree needs its own deps (never a symlinked node_modules — CASE-041), so
             // the project's setupScript runs here, detached, same as the in-app task path.
-            ProjectConfig.launchSetupScript(parentRepoPath: repoPath, worktreePath: path)
+            launchSetupScriptIfTrusted(parentRepoPath: repoPath, worktreePath: path, registry: registry)
             return .worktreePath(path)
         case let .worktreeRemove(repoPath, worktreePath, force):
             let ok = WorktreeManager().remove(repoPath: repoPath, worktreePath: worktreePath, force: force)
@@ -819,8 +852,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
             let (response, cleanups) = closeTabLocked(tabID)
             lock.unlock()
             guard !cleanups.isEmpty else { completion(response); return true }
-            queue.async {
-                for cleanup in cleanups { Self.cleanupWorktree(cleanup) }
+            queue.async { [weak self] in
+                for cleanup in cleanups { Self.cleanupWorktree(cleanup, registry: self) }
                 completion(response)
             }
             return true
@@ -829,8 +862,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
             let (response, cleanups) = closeSessionLocked(sessionID)
             lock.unlock()
             guard !cleanups.isEmpty else { completion(response); return true }
-            queue.async {
-                for cleanup in cleanups { Self.cleanupWorktree(cleanup) }
+            queue.async { [weak self] in
+                for cleanup in cleanups { Self.cleanupWorktree(cleanup, registry: self) }
                 completion(response)
             }
             return true
@@ -840,7 +873,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
             }
             return true
         case .worktreeList, .worktreeCreate, .worktreeRemove:
-            queue.async { completion(Self.worktreeResponse(for: request) ?? .error("unsupported request")) }
+            queue.async { [weak self] in
+                completion(Self.worktreeResponse(for: request, registry: self) ?? .error("unsupported request"))
+            }
             return true
         case let .automationRunNow(id):
             guard let a = automationStore.get(id: id), a.effectiveWorkspaceMode == "worktree" else {
@@ -865,7 +900,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
                     completion(.error("Daemon unavailable"))
                     return
                 }
-                guard let prepared = Self.prepareAutomationWorktree(a) else {
+                guard let prepared = Self.prepareAutomationWorktree(a, registry: self) else {
                     self.acquireRegistryLock()
                     self.inFlightAutomationIDs.remove(id)
                     self.lock.unlock()
@@ -1634,7 +1669,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
             onTasksChanged?()
             return .ok
         case .worktreeList, .worktreeCreate, .worktreeRemove:
-            return Self.worktreeResponse(for: request) ?? .error("unsupported request")
+            return Self.worktreeResponse(for: request, registry: self) ?? .error("unsupported request")
         case .automationList:
             return .automations(automationStore.list().map(Self.automationSummary))
         case let .automationGet(id):
@@ -3886,7 +3921,11 @@ public final class SurfaceRegistry: @unchecked Sendable {
         let branch: String
     }
 
-    private static func prepareAutomationWorktree(_ automation: KouenAutomation, now: Date = Date()) -> PreparedWorktree? {
+    private static func prepareAutomationWorktree(
+        _ automation: KouenAutomation,
+        now: Date = Date(),
+        registry: SurfaceRegistry? = nil
+    ) -> PreparedWorktree? {
         let manager = WorktreeManager()
         let base = automation.baseBranch ?? manager.defaultBaseBranch(repoPath: automation.repoPath)
         let (folder, branch) = AutomationWorktreeNaming.names(automationID: automation.id, at: now)
@@ -3898,7 +3937,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         ) else {
             return nil
         }
-        ProjectConfig.launchSetupScript(parentRepoPath: automation.repoPath, worktreePath: path)
+        launchSetupScriptIfTrusted(parentRepoPath: automation.repoPath, worktreePath: path, registry: registry)
         return PreparedWorktree(path: path, parentRepo: automation.repoPath, branch: branch)
     }
 
@@ -3984,7 +4023,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
             }
             var prepared: PreparedWorktree?
             if latest.effectiveWorkspaceMode == "worktree" {
-                guard let wt = Self.prepareAutomationWorktree(latest) else {
+                guard let wt = Self.prepareAutomationWorktree(latest, registry: self) else {
                     clearInFlight()
                     self.automationStore.recordRun(id: automation.id, status: "error: worktree create failed")
                     return

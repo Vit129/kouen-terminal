@@ -125,6 +125,7 @@ final class WorktreeIsolationDaemonTests: XCTestCase {
         """
         try config.write(toFile: wtPath + "/kouen.json", atomically: true, encoding: .utf8)
         shell("git add kouen.json && git commit -m cfg", in: wtPath)
+        try ProjectTrustStore.shared.trust(repoPath: repoPath, configDirectory: wtPath)
 
         let response = registry.handle(.newSession(
             workspaceID: wsID, cwd: wtPath, name: "archive-session",
@@ -141,6 +142,47 @@ final class WorktreeIsolationDaemonTests: XCTestCase {
         // ...but the archiveScript ran first, with cwd inside the worktree and env injected.
         let markerContents = try String(contentsOfFile: markerPath, encoding: .utf8)
         XCTAssertEqual(markerContents.trimmingCharacters(in: .whitespacesAndNewlines), "done-abc123")
+    }
+
+    func testCloseSessionSkipsUntrustedArchiveScriptAndNotifies() throws {
+        let registry = SurfaceRegistry()
+        let wsID = try workspaceID(registry)
+
+        let mgr = WorktreeManager()
+        let wtPath = try XCTUnwrap(mgr.create(repoPath: repoPath, sessionID: "arch-untrusted", branch: "archive-untrusted"))
+
+        let markerPath = root.appendingPathComponent("untrusted-marker.txt").path
+        let config = #"{"archiveScript": "touch \#(markerPath)"}"#
+        try config.write(toFile: wtPath + "/kouen.json", atomically: true, encoding: .utf8)
+        shell("git add kouen.json && git commit -m cfg", in: wtPath)
+
+        let exp = expectation(description: "untrusted archiveScript notification posted")
+        let observer = NotificationCenter.default.addObserver(
+            forName: NotificationBus.shared.notificationPosted,
+            object: nil,
+            queue: .main
+        ) { note in
+            if let notif = note.userInfo?["notification"] as? AgentNotification,
+               notif.body.contains("kouen-cli project trust"),
+               notif.body.contains("archiveScript") {
+                exp.fulfill()
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        let response = registry.handle(.newSession(
+            workspaceID: wsID, cwd: wtPath, name: "untrusted-archive",
+            worktreePath: wtPath, parentRepoPath: repoPath
+        ))
+        guard case let .sessionID(sessionID) = response else {
+            return XCTFail("Expected sessionID")
+        }
+
+        _ = registry.handle(.closeSession(sessionID: sessionID))
+
+        wait(for: [exp], timeout: 2.0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: wtPath))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: markerPath), "Untrusted archiveScript must not run")
     }
 
     func testCloseSessionKeepsDirtyWorktree() throws {

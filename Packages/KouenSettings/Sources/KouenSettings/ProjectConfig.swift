@@ -81,14 +81,27 @@ public struct ProjectConfig: Codable, Sendable, Equatable {
     /// `npm install` would stall every other client; output goes to a temp log for diagnosis.
     /// Returns false when there is no script or it fails to spawn.
     @discardableResult
-    public static func launchSetupScript(parentRepoPath: String, worktreePath: String) -> Bool {
-        launchSetupScriptProcess(parentRepoPath: parentRepoPath, worktreePath: worktreePath) != nil
+    public static func launchSetupScript(
+        parentRepoPath: String,
+        worktreePath: String,
+        isTrusted: Bool = false
+    ) -> Bool {
+        launchSetupScriptProcess(
+            parentRepoPath: parentRepoPath,
+            worktreePath: worktreePath,
+            isTrusted: isTrusted
+        ) != nil
     }
 
     /// Starts the repo's `setupScript` and returns its `Process` handle while tracking it for
-    /// shutdown termination and awaiting.
+    /// shutdown termination and awaiting. Fail-closed: returns nil unless `isTrusted` is true.
     @discardableResult
-    public static func launchSetupScriptProcess(parentRepoPath: String, worktreePath: String) -> Process? {
+    public static func launchSetupScriptProcess(
+        parentRepoPath: String,
+        worktreePath: String,
+        isTrusted: Bool = false
+    ) -> Process? {
+        guard isTrusted else { return nil }
         guard let script = load(from: parentRepoPath)?.setupScript, !script.isEmpty else { return nil }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
