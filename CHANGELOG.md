@@ -5,6 +5,16 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.29.1] - 2026-12-09
+
+### Fixed
+- Stop WebKit Touch Bar crash on text selection
+
+
+### Fixed
+- Stop WebKit Touch Bar crash on text selection ([`80c6386`](https://github.com/Vit129/kouen-terminal/commit/80c6386f48242f2bba270f7d02605b8a0c6b41d9))
+
+
 ## [4.29.0] - 2026-12-09
 
 ### Added
