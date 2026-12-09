@@ -1,0 +1,26 @@
+Tests/KouenAppTests/WebViewTouchBarTests.swift
+  s_30ebe6ac41f644::t_05d0ad25984c73 1-15,28-51
+  s_30ebe6ac41f644::t_98644e9f2f0840 16-27
+Apps/Kouen/Sources/KouenApp/UI/Chrome/KouenWebView.swift
+  s_30ebe6ac41f644::t_a37d9c39f24297 1-13
+Apps/Kouen/Sources/KouenApp/UI/Chrome/BrowserPaneView.swift
+  s_30ebe6ac41f644::t_a105877fc052ef 112,562,1698
+Apps/Kouen/Sources/KouenApp/UI/FileEditor/MarkdownPreviewView.swift
+  s_30ebe6ac41f644::t_a0c25ea12e0a4c 76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "80c6386f48242f2bba270f7d02605b8a0c6b41d9",
+  "prompts": {},
+  "sessions": {
+    "s_30ebe6ac41f644": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5250a154-1c11-4fb4-995f-733911d4bc6d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
