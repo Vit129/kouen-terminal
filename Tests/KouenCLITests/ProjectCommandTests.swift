@@ -21,7 +21,7 @@ final class ProjectCommandTests: XCTestCase {
     }
 
     private func captureStdout(_ body: () throws -> Int32) throws -> (exitCode: Int32, stdout: String) {
-        fflush(stdout)
+        fflush(nil)
         let pipe = Pipe()
         let savedStdout = dup(STDOUT_FILENO)
         dup2(pipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
@@ -30,14 +30,14 @@ final class ProjectCommandTests: XCTestCase {
         do {
             exitCode = try body()
         } catch {
-            fflush(stdout)
+            fflush(nil)
             dup2(savedStdout, STDOUT_FILENO)
             close(savedStdout)
             try? pipe.fileHandleForWriting.close()
             throw error
         }
 
-        fflush(stdout)
+        fflush(nil)
         dup2(savedStdout, STDOUT_FILENO)
         close(savedStdout)
         try? pipe.fileHandleForWriting.close()
