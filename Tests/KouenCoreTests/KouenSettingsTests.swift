@@ -620,6 +620,32 @@ final class KouenSettingsTests: XCTestCase {
         XCTAssertTrue(logText.contains("ok"), "Expected setup script output 'ok' in log, got: \(logText)")
     }
 
+    func testLaunchSetupScriptKeepsProcessHandleAndTerminatesOnShutdown() throws {
+        let baseDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kouen-setup-proc-\(UUID().uuidString)", isDirectory: true)
+        let repoDir = baseDir.appendingPathComponent("repo", isDirectory: true)
+        let worktreeDir = baseDir.appendingPathComponent("wt-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: repoDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: worktreeDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseDir) }
+
+        let configData = try JSONEncoder().encode(ProjectConfig(setupScript: "sleep 30"))
+        try configData.write(to: repoDir.appendingPathComponent("kouen.json"))
+
+        let logPath = NSTemporaryDirectory() + "kouen-setup-\(worktreeDir.lastPathComponent).log"
+        defer { try? FileManager.default.removeItem(atPath: logPath) }
+
+        let proc = try XCTUnwrap(
+            ProjectConfig.launchSetupScriptProcess(parentRepoPath: repoDir.path, worktreePath: worktreeDir.path)
+        )
+        XCTAssertTrue(proc.isRunning)
+        XCTAssertGreaterThanOrEqual(ProjectConfig.activeSetupProcessCount, 1)
+
+        ProjectConfig.terminateAllSetupScripts(killGrace: 0.2)
+        XCTAssertFalse(proc.isRunning, "terminateAllSetupScripts must stop running setup processes")
+        XCTAssertEqual(ProjectConfig.activeSetupProcessCount, 0)
+    }
+
     func testLoadDoesNotCreateSettingsFileWhenAbsent() throws {
         try withTemporaryKouenHome { root in
             let url = root.appendingPathComponent("settings.json")

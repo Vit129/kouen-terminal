@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 /// Per-repository configuration read from `kouen.json` at the repo root.
 /// Teams commit this file to share project setup (agent auto-start, run scripts, etc.).
@@ -59,6 +64,16 @@ public struct ProjectConfig: Codable, Sendable, Equatable {
         return try? JSONDecoder().decode(ProjectConfig.self, from: data)
     }
 
+    private static let activeProcessesLock = NSLock()
+    private nonisolated(unsafe) static var activeProcesses: [ObjectIdentifier: Process] = [:]
+
+    /// Number of currently tracked setup script processes.
+    public static var activeSetupProcessCount: Int {
+        activeProcessesLock.lock()
+        defer { activeProcessesLock.unlock() }
+        return activeProcesses.count
+    }
+
     /// Starts the repo's `setupScript` in a freshly created worktree without waiting for it.
     /// Config is read from the PARENT repo — the worktree's own folder name is the task slug, so
     /// `load(from:)` would look up `~/.config/kouen/projects/<slug>.json` and miss the personal
@@ -67,7 +82,14 @@ public struct ProjectConfig: Codable, Sendable, Equatable {
     /// Returns false when there is no script or it fails to spawn.
     @discardableResult
     public static func launchSetupScript(parentRepoPath: String, worktreePath: String) -> Bool {
-        guard let script = load(from: parentRepoPath)?.setupScript, !script.isEmpty else { return false }
+        launchSetupScriptProcess(parentRepoPath: parentRepoPath, worktreePath: worktreePath) != nil
+    }
+
+    /// Starts the repo's `setupScript` and returns its `Process` handle while tracking it for
+    /// shutdown termination and awaiting.
+    @discardableResult
+    public static func launchSetupScriptProcess(parentRepoPath: String, worktreePath: String) -> Process? {
+        guard let script = load(from: parentRepoPath)?.setupScript, !script.isEmpty else { return nil }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", script]
@@ -82,11 +104,73 @@ public struct ProjectConfig: Codable, Sendable, Equatable {
         defer { try? log?.close() }
         process.standardOutput = log ?? FileHandle.nullDevice
         process.standardError = log ?? FileHandle.nullDevice
+
+        let key = ObjectIdentifier(process)
+        process.terminationHandler = { _ in
+            activeProcessesLock.lock()
+            activeProcesses.removeValue(forKey: key)
+            activeProcessesLock.unlock()
+        }
+        activeProcessesLock.lock()
+        activeProcesses[key] = process
+        activeProcessesLock.unlock()
+
         do {
             try process.run()
-            return true
+            return process
         } catch {
-            return false
+            activeProcessesLock.lock()
+            activeProcesses.removeValue(forKey: key)
+            activeProcessesLock.unlock()
+            return nil
         }
+    }
+
+    /// Waits up to `timeout` seconds for all tracked setup script processes to exit.
+    @discardableResult
+    public static func waitForAllSetupScripts(timeout: TimeInterval = 5.0) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            activeProcessesLock.lock()
+            let running = activeProcesses.values.filter { $0.isRunning }
+            activeProcessesLock.unlock()
+            if running.isEmpty { return true }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        activeProcessesLock.lock()
+        let remaining = activeProcesses.values.filter { $0.isRunning }
+        activeProcessesLock.unlock()
+        return remaining.isEmpty
+    }
+
+    /// Terminates all tracked setup script processes (SIGTERM, escalating to SIGKILL after `killGrace`).
+    public static func terminateAllSetupScripts(killGrace: TimeInterval = 1.0) {
+        activeProcessesLock.lock()
+        let processes = Array(activeProcesses.values)
+        activeProcessesLock.unlock()
+
+        for process in processes where process.isRunning {
+            process.terminate()
+        }
+
+        let graceDeadline = Date().addingTimeInterval(killGrace)
+        while Date() < graceDeadline {
+            if processes.allSatisfy({ !$0.isRunning }) { break }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+
+        for process in processes where process.isRunning {
+            let pid = process.processIdentifier
+            if pid > 1 {
+                _ = kill(pid, SIGKILL)
+            }
+            process.waitUntilExit()
+        }
+
+        activeProcessesLock.lock()
+        for process in processes where !process.isRunning {
+            activeProcesses.removeValue(forKey: ObjectIdentifier(process))
+        }
+        activeProcessesLock.unlock()
     }
 }

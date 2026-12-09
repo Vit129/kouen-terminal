@@ -2108,6 +2108,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
     /// Orderly shutdown, step 2 (RC-1): SIGHUP each shell's process group and close the PTYs so
     /// shells/agents/MCP children do not leak as orphans across daemon restarts.
     public func terminateAllSurfacesForShutdown() {
+        ProjectConfig.terminateAllSetupScripts()
         lock.lock()
         isShuttingDown = true
         let all = Array(sessions.values)
