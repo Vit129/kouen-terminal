@@ -44,17 +44,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Guard Darwin import and proc_pidinfo for Linux ([`7f41658`](https://github.com/Vit129/kouen-terminal/commit/7f416583d9f652434cb1421f61a730f70fe1b588))
 - Use fflush(nil) in ProjectCommandTests for Linux Swift 6 ([`0bea96c`](https://github.com/Vit129/kouen-terminal/commit/0bea96c27bfc97e284a5dc895295f836db1e980f))
 
-
-## [4.28.4] - 2026-12-04
-
-### Fixed
-- Harden session restore and handle expired AI sessions
-
-
-### Fixed
-- Harden session restore and handle expired AI sessions ([`0d33794`](https://github.com/Vit129/kouen-terminal/commit/0d337949aa8e63272acf2e915e5380117d56f320))
-
-
 ## [4.28.3] - 2026-12-04
 
 ### Fixed

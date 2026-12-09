@@ -2,6 +2,44 @@
 
 Older releases. See [CHANGELOG.md](../CHANGELOG.md) for recent versions.
 
+## [4.27.4] - 2026-12-03
+
+### Added
+- Display per-provider agent quota indicator ([`aa4e40c`](https://github.com/Vit129/kouen-terminal/commit/aa4e40c68eb60e269f6a4e0c6fb0157f793546b2))
+- Show per-session agent CPU and memory usage ([`126a4a3`](https://github.com/Vit129/kouen-terminal/commit/126a4a36d3c0451130bf836d64ada0e3ae0edf9c))
+
+### Fixed
+- Sort proc-stats pids so polls are deterministic ([`14e336a`](https://github.com/Vit129/kouen-terminal/commit/14e336a631b7e18c22202af707b7b5c7bfbc0832))
+
+## [4.27.2] - 2026-12-03
+
+### Added
+- Route PR feedback to owning agent session ([`2996178`](https://github.com/Vit129/kouen-terminal/commit/2996178bab82a9503f1dd5c53be08eb0582ea4db))
+
+## [4.27.1] - 2026-12-03
+
+### Fixed
+- Show listening ports without thousands separator on one line ([`f14fc19`](https://github.com/Vit129/kouen-terminal/commit/f14fc193772d3fd5e342c8b77c9b2e1e6974cc8f))
+
+## [4.27.0] - 2026-12-03
+
+### Added
+- Thread AgentExecutionProfile through swarmSpawn IPC v18 ([`ff2fcb9`](https://github.com/Vit129/kouen-terminal/commit/ff2fcb99b06899eaf07e0992f69d217e7b548d64))
+- Add Lane B headless readiness signal and PTY routing ([`85f94bd`](https://github.com/Vit129/kouen-terminal/commit/85f94bd0a6317071fa35efdb13a84cb069e4ad5b))
+
+### Changed
+- Add AgentProviderRegistry and Copilot profile enforcement ([`e74c88c`](https://github.com/Vit129/kouen-terminal/commit/e74c88c736ad08c354f039f8ee6fb3e922525689))
+
+### Documentation
+- Sync ARCHITECTURE, DESIGN, CONTEXT, and PRODUCT for v4.27.0 ([`70da41c`](https://github.com/Vit129/kouen-terminal/commit/70da41cc7b58732d8d9d5fd92e44c1818b3da742))
+
+### Fixed
+- Bound FTS DB growth, retention, and spool disk usage ([`3b8c4a2`](https://github.com/Vit129/kouen-terminal/commit/3b8c4a26369a9d8528443e73a4f6da9c8f95e4b8))
+- Bound FTS DB growth, retention, and spool disk usage (release v4.26.2) ([`3c538bd`](https://github.com/Vit129/kouen-terminal/commit/3c538bd76139ebd68cd8a37e08d1ab75e066f6f6))
+- Make issue/PR refs repo-aware and prevent URLDetection from hijacking filenames ([`9d4a8c9`](https://github.com/Vit129/kouen-terminal/commit/9d4a8c9df9a8c43173ffeb6901ac443c3e834bc3))
+- Split automationJSON dict for Linux Swift type-checker ([`8733e2c`](https://github.com/Vit129/kouen-terminal/commit/8733e2c38e946a10d1dff526671491549d1225fe))
+- Clean up stray agent worktrees and safe agent/* branches ([`3de9bbb`](https://github.com/Vit129/kouen-terminal/commit/3de9bbb3d8c6cb603abfb9ad5a46553aeda9d596))
+
 ## [4.26.1] - 2026-12-02
 
 ### Fixed
