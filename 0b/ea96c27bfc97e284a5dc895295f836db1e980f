@@ -1,0 +1,14 @@
+Tests/KouenCLITests/ProjectCommandTests.swift
+  h_d82339d8725694 24,33,40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0bea96c27bfc97e284a5dc895295f836db1e980f",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
