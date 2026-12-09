@@ -671,24 +671,13 @@ public final class SurfaceRegistry: @unchecked Sendable {
         return (repoPaths, activeWorktreePaths)
     }
 
-    /// Sweeps clean, unreferenced `.kouen-worktrees/agent-*` and `auto-*` worktrees for repos
-    /// known from the restored snapshot. Never touches dirty worktrees or other worktrees.
+    /// Sweeps clean, unreferenced `.kouen-worktrees/agent-*`, `auto-*`, and `auto/*` worktrees for
+    /// repos known from the restored snapshot. Never touches dirty worktrees or other worktrees.
     static func sweepStrayAgentWorktrees(repoPaths: Set<String>, activeWorktreePaths: Set<String>) {
         let mgr = WorktreeManager()
-        let normalizedActive = Set(activeWorktreePaths.map(Self.normalizedPath))
         for repoPath in repoPaths {
             let strays = mgr.findStrayAgentWorktrees(in: repoPath, activeWorktreePaths: activeWorktreePaths)
-            let expectedDir = Self.normalizedPath(
-                (repoPath as NSString).appendingPathComponent(WorktreeManager.worktreeDir)
-            )
-            let autoStrays = mgr.list(repoPath: repoPath).filter { info in
-                guard !info.bare else { return false }
-                let url = URL(fileURLWithPath: Self.normalizedPath(info.path))
-                return url.deletingLastPathComponent().path == expectedDir
-                    && url.lastPathComponent.hasPrefix("auto-")
-                    && !normalizedActive.contains(url.path)
-            }
-            for stray in strays + autoStrays {
+            for stray in strays {
                 guard !mgr.isDirty(worktreePath: stray.path) else { continue }
                 cleanupWorktree(WorktreeCleanup(path: stray.path, parent: repoPath))
             }
