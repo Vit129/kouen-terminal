@@ -689,6 +689,34 @@ final class KouenSettingsTests: XCTestCase {
         }
     }
 
+    func testProjectTrustReadOnlyQueriesDoNotBackupCorruptFile() throws {
+        let baseDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kouen-trust-corrupt-\(UUID().uuidString)", isDirectory: true)
+        let repoDir = baseDir.appendingPathComponent("repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: repoDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseDir) }
+
+        let configData = try JSONEncoder().encode(ProjectConfig(setupScript: "echo hi"))
+        try configData.write(to: repoDir.appendingPathComponent("kouen.json"))
+
+        let trustURL = baseDir.appendingPathComponent("project-trust.json")
+        let lockURL = baseDir.appendingPathComponent("project-trust.json.lock")
+        let corruptBackupURL = trustURL.appendingPathExtension("corrupt")
+        try Data("{corrupt-json".utf8).write(to: trustURL)
+
+        let store = ProjectTrustStore(fileURL: trustURL, lockURL: lockURL)
+        XCTAssertFalse(store.isTrusted(repoPath: repoDir.path))
+        XCTAssertTrue(store.list().isEmpty)
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: trustURL.path),
+            "Read-only trust queries must not move or mutate a corrupt trust store without the file lock"
+        )
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: corruptBackupURL.path),
+            "Read-only trust queries must not create .corrupt backup"
+        )
+    }
+
     func testLoadDoesNotCreateSettingsFileWhenAbsent() throws {
         try withTemporaryKouenHome { root in
             let url = root.appendingPathComponent("settings.json")
