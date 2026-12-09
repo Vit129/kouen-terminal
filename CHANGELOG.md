@@ -8,12 +8,8 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 ## [4.29.1] - 2026-12-09
 
 ### Fixed
-- Stop WebKit Touch Bar crash on text selection
-
-
-### Fixed
 - Stop WebKit Touch Bar crash on text selection ([`80c6386`](https://github.com/Vit129/kouen-terminal/commit/80c6386f48242f2bba270f7d02605b8a0c6b41d9))
-
+- Stop WebKit Touch Bar crash on text selection (release v4.29.1) ([`3ba75d7`](https://github.com/Vit129/kouen-terminal/commit/3ba75d7584c73461f40332afa21b8d525f6c0d43))
 
 ## [4.29.0] - 2026-12-09
 
