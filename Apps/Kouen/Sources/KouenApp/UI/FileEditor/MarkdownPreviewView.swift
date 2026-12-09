@@ -73,7 +73,7 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate {
         }
         config.userContentController = userController
 
-        let wv = WKWebView(frame: bounds, configuration: config)
+        let wv = KouenWebView(frame: bounds, configuration: config)
         wv.translatesAutoresizingMaskIntoConstraints = false
         wv.navigationDelegate = self
         wv.setValue(false, forKey: "drawsBackground")

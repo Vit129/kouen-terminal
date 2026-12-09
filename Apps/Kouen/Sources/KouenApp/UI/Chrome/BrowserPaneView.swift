@@ -109,7 +109,7 @@ public final class BrowserPaneView: NSView {
             config.disableExtensibleSSO()
             // Initialize with a non-zero viewport frame so WebKit's WebPageProxy allocates
             // a valid tile backing store even when navigate() is called before first layout.
-            web = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), configuration: config)
+            web = KouenWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), configuration: config)
             web.allowsMagnification = true
             web.allowsBackForwardNavigationGestures = true
             web.customUserAgent = Self.desktopSafariUserAgent
@@ -559,7 +559,7 @@ public final class BrowserPaneView: NSView {
             config.disableExtensibleSSO()
         }
         let initialFrame = webView.bounds.width > 0 ? webView.bounds : NSRect(x: 0, y: 0, width: 800, height: 600)
-        let newWeb = WKWebView(frame: initialFrame, configuration: config)
+        let newWeb = KouenWebView(frame: initialFrame, configuration: config)
         newWeb.ignoreWindowOcclusion()
         newWeb.setValue(false, forKey: "drawsBackground")
         newWeb.setValue(NSColor.clear, forKey: "underPageBackgroundColor")
@@ -1695,7 +1695,7 @@ public final class BrowserPaneRegistry {
         let config = WKWebViewConfiguration()
         config.limitsNavigationsToAppBoundDomains = false
         config.disableExtensibleSSO()
-        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), configuration: config)
+        let web = KouenWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), configuration: config)
         web.allowsMagnification = true
         web.allowsBackForwardNavigationGestures = true
         web.customUserAgent = BrowserPaneView.desktopSafariUserAgent
