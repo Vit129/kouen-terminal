@@ -76,7 +76,7 @@ public final class ProjectTrustStore: @unchecked Sendable {
         guard let hash = Self.configSHA256(forRepoPath: configRoot) else { return false }
         lock.lock()
         defer { lock.unlock() }
-        return loadLocked().contains { $0.repoPath == canonical && $0.sha256 == hash }
+        return loadLocked(backupOnCorrupt: false).contains { $0.repoPath == canonical && $0.sha256 == hash }
     }
 
     /// Returns `true` when `kouen.json` exists in `configDirectory ?? repoPath`, defines a
@@ -102,7 +102,7 @@ public final class ProjectTrustStore: @unchecked Sendable {
         let entry = TrustedProjectEntry(repoPath: canonical, sha256: hash, trustedAt: now)
         let saved: Bool = lock.withLock {
             KouenPaths.withFileLock(lockURL) {
-                var entries = loadLocked()
+                var entries = loadLocked(backupOnCorrupt: true)
                 if let idx = entries.firstIndex(where: { $0.repoPath == canonical }) {
                     entries[idx] = entry
                 } else {
@@ -120,7 +120,7 @@ public final class ProjectTrustStore: @unchecked Sendable {
         let canonical = Self.canonicalRepoPath(repoPath)
         return lock.withLock {
             KouenPaths.withFileLock(lockURL) {
-                var entries = loadLocked()
+                var entries = loadLocked(backupOnCorrupt: true)
                 let before = entries.count
                 entries.removeAll { $0.repoPath == canonical }
                 guard entries.count != before else { return false }
@@ -131,13 +131,13 @@ public final class ProjectTrustStore: @unchecked Sendable {
 
     public func list() -> [TrustedProjectEntry] {
         lock.withLock {
-            loadLocked().sorted { $0.repoPath < $1.repoPath }
+            loadLocked(backupOnCorrupt: false).sorted { $0.repoPath < $1.repoPath }
         }
     }
 
     // MARK: - Lock-held persistence
 
-    private func loadLocked() -> [TrustedProjectEntry] {
+    private func loadLocked(backupOnCorrupt: Bool) -> [TrustedProjectEntry] {
         let url = fileURL
         guard FileManager.default.fileExists(atPath: url.path),
               let data = try? Data(contentsOf: url)
@@ -147,7 +147,9 @@ public final class ProjectTrustStore: @unchecked Sendable {
         if let entries = try? decoder.decode([TrustedProjectEntry].self, from: data) {
             return entries
         }
-        KouenPaths.backupCorruptFile(at: url, label: "ProjectTrustStore")
+        if backupOnCorrupt {
+            KouenPaths.backupCorruptFile(at: url, label: "ProjectTrustStore")
+        }
         return []
     }
 

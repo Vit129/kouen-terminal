@@ -28,9 +28,28 @@ enum ProjectTrustPrompt {
             approved = presentAlert(canonicalRepoPath: canonical, setupScript: setup, archiveScript: archive)
         }
         if approved {
-            _ = try? store.trust(repoPath: canonical)
+            do {
+                try store.trust(repoPath: canonical)
+                return true
+            } catch {
+                fputs("ProjectTrustPrompt: failed to persist trust for \(canonical): \(error.localizedDescription)\n", kouenStderr)
+                presentWriteError(error, canonicalRepoPath: canonical)
+                return false
+            }
         }
-        return approved
+        return false
+    }
+
+    private static func presentWriteError(_ error: Error, canonicalRepoPath: String) {
+        if NSClassFromString("XCTest") != nil {
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Couldn't Save Repository Trust"
+        alert.informativeText = "Repository: \(canonicalRepoPath)\n\n\(error.localizedDescription)"
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 
     private static func presentAlert(

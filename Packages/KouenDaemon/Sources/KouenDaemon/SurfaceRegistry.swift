@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 import KouenCore
 import KouenSettings
@@ -3233,6 +3237,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         static let live = OrphanProcessSeam(
             isAlive: { pid in kill(pid, 0) == 0 },
             inspect: { pid in
+                #if canImport(Darwin)
                 var info = proc_bsdinfo()
                 let size = MemoryLayout<proc_bsdinfo>.stride
                 let read = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(size))
@@ -3253,6 +3258,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
                     }
                 }
                 return OrphanProcessInfo(ppid: info.pbi_ppid, startTime: startTime, execName: execName)
+                #else
+                return nil
+                #endif
             },
             claudeSessionID: { pid in ClaudeSessionLocator.sessionID(pid: pid) },
             sendSignal: { pid, sig in kill(pid, sig) },
