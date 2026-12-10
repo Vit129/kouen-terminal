@@ -73,124 +73,53 @@ public enum ProcessScan {
         processInfo(pid)?.ppid ?? 0
     }
 
+    /// Single-pass system process snapshot (`proc_listpids` + `proc_pidinfo`) that multiple
+    /// callers (e.g. every active `RealPty`) can query without repeating `proc_listpids`.
+    public struct ProcessSnapshot: Sendable {
+        public let childrenByParent: [Int32: [Int32]]
+        public let tokens: [Int32: ProcessStartToken]
+
+        public static func capture() -> ProcessSnapshot {
+            var childrenByParent: [Int32: [Int32]] = [:]
+            var tokens: [Int32: ProcessStartToken] = [:]
+            for pid in ProcessScan.livePIDs() where pid > 1 {
+                guard let info = ProcessScan.processInfo(pid) else { continue }
+                tokens[pid] = info.startToken
+                if info.ppid > 1 {
+                    childrenByParent[info.ppid, default: []].append(pid)
+                }
+            }
+            return ProcessSnapshot(childrenByParent: childrenByParent, tokens: tokens)
+        }
+
+        /// Descendant processes of `rootPID` (excluding `rootPID` itself) in bottom-up order
+        /// (deepest children first) along with each process's start-time token.
+        public func descendantTreeBottomUp(
+            rootedAt rootPID: Int32
+        ) -> [(pid: Int32, startToken: ProcessStartToken)] {
+            guard rootPID > 1 else { return [] }
+            var result: [(pid: Int32, startToken: ProcessStartToken)] = []
+            var visited: Set<Int32> = [rootPID]
+
+            func visit(_ parent: Int32) {
+                for child in childrenByParent[parent] ?? [] where visited.insert(child).inserted {
+                    visit(child)
+                    if let token = tokens[child] {
+                        result.append((pid: child, startToken: token))
+                    }
+                }
+            }
+
+            visit(rootPID)
+            return result
+        }
+    }
+
     /// Snapshot all descendant processes of `rootPID` (excluding `rootPID` itself) in bottom-up
     /// order (deepest children first) along with each process's start-time token.
     public static func descendantTreeBottomUp(
         rootedAt rootPID: Int32
     ) -> [(pid: Int32, startToken: ProcessStartToken)] {
-        guard rootPID > 1 else { return [] }
-        var childrenByParent: [Int32: [Int32]] = [:]
-        var tokens: [Int32: ProcessStartToken] = [:]
-        for pid in livePIDs() where pid > 1 {
-            guard let info = processInfo(pid) else { continue }
-            tokens[pid] = info.startToken
-            if info.ppid > 1 {
-                childrenByParent[info.ppid, default: []].append(pid)
-            }
-        }
-
-        var result: [(pid: Int32, startToken: ProcessStartToken)] = []
-        var visited: Set<Int32> = [rootPID]
-
-        func visit(_ parent: Int32) {
-            for child in childrenByParent[parent] ?? [] where visited.insert(child).inserted {
-                visit(child)
-                if let token = tokens[child] {
-                    result.append((pid: child, startToken: token))
-                }
-            }
-        }
-
-        visit(rootPID)
-        return result
+        ProcessSnapshot.capture().descendantTreeBottomUp(rootedAt: rootPID)
     }
-
-    /// Snapshot all live processes owned by the current user whose environment contains `marker`
-    /// (e.g. `"KOUEN_SURFACE=<id>"`), excluding `pid <= 1`, the current process, and `excludingPIDs`.
-    public static func processesWithEnvironmentMarker(
-        _ marker: String,
-        excludingPIDs: Set<Int32> = []
-    ) -> [(pid: Int32, startToken: ProcessStartToken)] {
-        guard !marker.isEmpty else { return [] }
-        let selfPID = getpid()
-        let currentUID = getuid()
-        var result: [(pid: Int32, startToken: ProcessStartToken)] = []
-        for pid in livePIDs() where pid > 1 && pid != selfPID && !excludingPIDs.contains(pid) {
-            #if canImport(Darwin)
-            var info = proc_bsdinfo()
-            let infoSize = Int32(MemoryLayout<proc_bsdinfo>.size)
-            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, infoSize) == infoSize,
-                  info.pbi_uid == currentUID,
-                  processHasEnvironmentMarker(pid: pid, marker: marker) else {
-                continue
-            }
-            let token = ProcessStartToken(
-                sec: UInt64(info.pbi_start_tvsec),
-                usec: UInt64(info.pbi_start_tvusec)
-            )
-            result.append((pid: pid, startToken: token))
-            #else
-            guard let info = processInfo(pid),
-                  let data = try? Data(contentsOf: URL(fileURLWithPath: "/proc/\(pid)/environ")),
-                  let markerData = marker.data(using: .utf8),
-                  data.split(separator: 0).contains(where: { $0 == markerData }) else {
-                continue
-            }
-            result.append((pid: pid, startToken: info.startToken))
-            #endif
-        }
-        return result
-    }
-
-    #if canImport(Darwin)
-    private static let maxArgSize: Int = {
-        var mib: [Int32] = [CTL_KERN, KERN_ARGMAX]
-        var argmax: Int32 = 0
-        var size = MemoryLayout<Int32>.size
-        if sysctl(&mib, 2, &argmax, &size, nil, 0) == 0, argmax > 0 {
-            return Int(argmax)
-        }
-        return 262_144
-    }()
-
-    private static func processHasEnvironmentMarker(pid: Int32, marker: String) -> Bool {
-        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
-        var size = maxArgSize
-        var buffer = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0,
-              size > MemoryLayout<Int32>.size else {
-            return false
-        }
-
-        let argc = buffer.withUnsafeBytes { $0.load(as: Int32.self) }
-        guard argc >= 0 else { return false }
-
-        var offset = MemoryLayout<Int32>.size
-        // Skip exec_path and any trailing NUL padding before argv[0].
-        while offset < size && buffer[offset] != 0 { offset += 1 }
-        while offset < size && buffer[offset] == 0 { offset += 1 }
-
-        // Skip argv[0..<argc].
-        for _ in 0..<argc {
-            while offset < size && buffer[offset] != 0 { offset += 1 }
-            offset += 1
-            if offset >= size { return false }
-        }
-
-        let markerBytes = Array(marker.utf8)
-        while offset < size {
-            if buffer[offset] == 0 {
-                offset += 1
-                continue
-            }
-            var end = offset
-            while end < size && buffer[end] != 0 { end += 1 }
-            if end - offset == markerBytes.count && buffer[offset..<end].elementsEqual(markerBytes) {
-                return true
-            }
-            offset = end + 1
-        }
-        return false
-    }
-    #endif
 }

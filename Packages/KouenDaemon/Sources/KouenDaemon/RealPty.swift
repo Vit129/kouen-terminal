@@ -89,7 +89,123 @@ public final class RealPty: @unchecked Sendable {
     /// escalation is still pending (see `pendingEscalations`) — a fixed cap alone could drop a
     /// reaped generation that still has a live timer when ≥cap reaps land inside one grace window.
     private static let maxReapedGenerationsTracked = 32
+    /// Descendant PIDs (with start-time tokens) observed while this PTY was alive, so processes
+    /// that later double-fork / reparent to `launchd` (`ppid == 1`) are still terminated on close.
+    /// Known limit: a process that daemonizes faster than one `descendantTrackingInterval` tick
+    /// before being observed cannot be recovered via `ppid` walk. Guarded by `lifecycleLock`.
+    private var rememberedDescendants: [Int32: ProcessStartToken] = [:]
     private let lifecycleLock = NSLock()
+
+    /// Shared periodic tracker across all live `RealPty` instances: performs a single
+    /// `ProcessScan.ProcessSnapshot.capture()` (`proc_listpids`) per tick and updates every
+    /// active PTY's `rememberedDescendants`. Runs only while at least one PTY is registered.
+    static let descendantTrackingInterval: TimeInterval = 1.0
+    private static let descendantTracker = DescendantTracker()
+
+    private final class WeakPtyRef {
+        weak var pty: RealPty?
+        init(_ pty: RealPty) { self.pty = pty }
+    }
+
+    private final class DescendantTracker: @unchecked Sendable {
+        private let lock = NSLock()
+        private let queue = DispatchQueue(label: "com.vit129.kouen.realpty.descendant-tracker")
+        private var trackedPtys: [ObjectIdentifier: WeakPtyRef] = [:]
+        private var timer: DispatchSourceTimer?
+
+        func register(_ pty: RealPty) {
+            let key = ObjectIdentifier(pty)
+            lock.lock()
+            trackedPtys[key] = WeakPtyRef(pty)
+            if timer == nil {
+                let source = DispatchSource.makeTimerSource(queue: queue)
+                source.schedule(
+                    deadline: .now() + RealPty.descendantTrackingInterval,
+                    repeating: RealPty.descendantTrackingInterval,
+                    leeway: .milliseconds(150)
+                )
+                source.setEventHandler { [weak self] in
+                    self?.tick()
+                }
+                source.resume()
+                timer = source
+            }
+            lock.unlock()
+        }
+
+        func unregister(_ pty: RealPty) {
+            let key = ObjectIdentifier(pty)
+            lock.lock()
+            trackedPtys.removeValue(forKey: key)
+            if trackedPtys.isEmpty {
+                timer?.cancel()
+                timer = nil
+            }
+            lock.unlock()
+        }
+
+        private func tick() {
+            lock.lock()
+            var activePtys: [RealPty] = []
+            var deadKeys: [ObjectIdentifier] = []
+            for (key, ref) in trackedPtys {
+                if let pty = ref.pty {
+                    activePtys.append(pty)
+                } else {
+                    deadKeys.append(key)
+                }
+            }
+            for key in deadKeys { trackedPtys.removeValue(forKey: key) }
+            if trackedPtys.isEmpty {
+                timer?.cancel()
+                timer = nil
+            }
+            lock.unlock()
+
+            guard !activePtys.isEmpty else { return }
+
+            var targets: [(pty: RealPty, pid: pid_t)] = []
+            for pty in activePtys {
+                pty.lifecycleLock.lock()
+                let closed = pty.isClosed
+                let pid = pty.childPID
+                pty.lifecycleLock.unlock()
+                if !closed && pid > 1 {
+                    targets.append((pty: pty, pid: pid))
+                }
+            }
+            guard !targets.isEmpty else { return }
+
+            // Single proc_listpids pass shared across every live PTY.
+            let snapshot = ProcessScan.ProcessSnapshot.capture()
+            let selfPID = getpid()
+
+            for target in targets {
+                let descendants = snapshot.descendantTreeBottomUp(rootedAt: target.pid)
+                target.pty.lifecycleLock.lock()
+                guard !target.pty.isClosed, target.pty.childPID == target.pid else {
+                    target.pty.lifecycleLock.unlock()
+                    continue
+                }
+                // Prune exited processes or PIDs whose start token changed (PID reuse).
+                target.pty.rememberedDescendants = target.pty.rememberedDescendants.filter { pid, token in
+                    snapshot.tokens[pid] == token
+                }
+                for desc in descendants where desc.pid > 1 && desc.pid != selfPID && desc.pid != target.pid {
+                    target.pty.rememberedDescendants[desc.pid] = desc.startToken
+                }
+                target.pty.lifecycleLock.unlock()
+            }
+        }
+    }
+
+    private static func registerForDescendantTracking(_ pty: RealPty) {
+        descendantTracker.register(pty)
+    }
+
+    private static func unregisterFromDescendantTracking(_ pty: RealPty) {
+        descendantTracker.unregister(pty)
+    }
 
     private let readQueue = DispatchQueue(label: "com.vit129.kouen.realpty.read")
     private var readSource: DispatchSourceRead?
@@ -362,6 +478,7 @@ public final class RealPty: @unchecked Sendable {
         lifecycleLock.unlock()
         startReading(fd: fd, generation: gen)
         watchForExit(pid: pid, generation: gen)
+        Self.registerForDescendantTracking(self)
     }
 
     /// No-spawn initializer for deterministic unit tests of the reap-record bookkeeping
@@ -508,13 +625,15 @@ public final class RealPty: @unchecked Sendable {
         master = -1
         childPID = -1
         isClosed = false
+        let oldRemembered = rememberedDescendants
+        rememberedDescendants.removeAll()
         lifecycleLock.unlock()
 
         // Probe the old child's cwd while it may still be alive — after SIGTERM the PID
         // disappears and proc_pidinfo fails, which would lose the directory the user was in.
         let inheritedCwd = oldPID > 0 ? Self.cwd(for: oldPID) : nil
         if oldPID > 0 {
-            terminateProcessTree(rootPID: oldPID, dyingGeneration: dyingGeneration)
+            terminateProcessTree(rootPID: oldPID, dyingGeneration: dyingGeneration, remembered: oldRemembered)
         }
         if let oldSource {
             oldSource.cancel()
@@ -620,6 +739,7 @@ public final class RealPty: @unchecked Sendable {
         AgentDetector.registerRootPID(spawned.pid, forSurfaceKey: id)
         startReading(fd: spawned.master, generation: gen)
         watchForExit(pid: spawned.pid, generation: gen)
+        Self.registerForDescendantTracking(self)
     }
 
     /// Spawn a shell on a fresh PTY and return its master fd + child pid, or nil on failure.
@@ -869,21 +989,28 @@ public final class RealPty: @unchecked Sendable {
     /// `kill(pid, …)` on a possibly-recycled PID. `watchForExit` stays the SOLE reaper — we never
     /// `waitpid` here; SIGKILL just unblocks its pending `waitpid(…,0)`, which then returns and
     /// reaps the zombie.
-    /// Snapshot the full descendant process tree (walking `ppid`) and per-PID start-time tokens
-    /// *before* signaling or closing the PTY master fd, then send `SIGTERM` bottom-up and arm
-    /// `SIGKILL` escalation. Catches processes that ignore `SIGHUP` or start their own session
-    /// (e.g. Chromium/Playwright, `nohup`, background workers).
-    private func terminateProcessTree(rootPID: pid_t, dyingGeneration: UInt64) {
-        guard rootPID > 1, rootPID != getpid() else { return }
-        let rootStartToken = ProcessScan.startToken(for: rootPID)
-        let descendants = ProcessScan.descendantTreeBottomUp(rootedAt: rootPID)
-        let marker = "KOUEN_SURFACE=\(id)"
-        let marked = ProcessScan.processesWithEnvironmentMarker(
-            marker,
-            excludingPIDs: Set(descendants.map(\.pid)).union([rootPID])
-        )
-        let allTargets = descendants + marked
+    /// Snapshot the full descendant process tree (walking `ppid`) and merge with
+    /// `rememberedDescendants` (token-verified) *before* signaling or closing the PTY master fd,
+    /// then send `SIGTERM` bottom-up and arm `SIGKILL` escalation. Catches processes that ignore
+    /// `SIGHUP`, start their own session (e.g. Chromium/Playwright, `nohup`, background workers),
+    /// or double-forked after being observed by the descendant tracker.
+    private func terminateProcessTree(
+        rootPID: pid_t,
+        dyingGeneration: UInt64,
+        remembered: [Int32: ProcessStartToken]
+    ) {
         let selfPID = getpid()
+        guard rootPID > 1, rootPID != selfPID else { return }
+        let rootStartToken = ProcessScan.startToken(for: rootPID)
+        let currentDescendants = ProcessScan.descendantTreeBottomUp(rootedAt: rootPID)
+        let currentPIDs = Set(currentDescendants.map(\.pid)).union([rootPID, selfPID])
+        var rememberedLive: [(pid: Int32, startToken: ProcessStartToken)] = []
+        for (pid, token) in remembered where pid > 1 && !currentPIDs.contains(pid) {
+            if ProcessScan.startToken(for: pid) == token {
+                rememberedLive.append((pid: pid, startToken: token))
+            }
+        }
+        let allTargets = currentDescendants + rememberedLive
         for desc in allTargets where desc.pid > 1 && desc.pid != selfPID {
             kill(desc.pid, SIGTERM)
         }
@@ -920,13 +1047,9 @@ public final class RealPty: @unchecked Sendable {
             let knownPIDs = Set(descendants.map(\.pid)).union([pid, selfPID])
             let freshDescendants = ProcessScan.descendantTreeBottomUp(rootedAt: pid)
                 .filter { !knownPIDs.contains($0.pid) }
-            let freshMarked = ProcessScan.processesWithEnvironmentMarker(
-                "KOUEN_SURFACE=\(self.id)",
-                excludingPIDs: knownPIDs.union(freshDescendants.map(\.pid))
-            )
-            let escalationTargets = descendants + freshDescendants + freshMarked
+            let escalationTargets = descendants + freshDescendants
 
-            // Descendants & marker-matched orphans (e.g. setsid/double-forked agents & external
+            // Descendants & remembered orphans (e.g. setsid/double-forked agents & external
             // browsers): escalate to SIGKILL only when the PID is still alive AND its start-time
             // token matches our snapshot (guards against PID reuse).
             for desc in escalationTargets where desc.pid > 1 && desc.pid != selfPID && kill(desc.pid, 0) == 0 {
@@ -956,14 +1079,17 @@ public final class RealPty: @unchecked Sendable {
         let pid = childPID
         let source = readSource
         let fd = master
+        let remembered = rememberedDescendants
+        rememberedDescendants.removeAll()
         readSource = nil
         master = -1
         childPID = -1
         lifecycleLock.unlock()
 
+        Self.unregisterFromDescendantTracking(self)
         AgentDetector.unregisterRootPID(forSurfaceKey: id)
         if pid > 0 {
-            terminateProcessTree(rootPID: pid, dyingGeneration: dyingGeneration)
+            terminateProcessTree(rootPID: pid, dyingGeneration: dyingGeneration, remembered: remembered)
         }
         if let source {
             source.cancel()
@@ -1498,10 +1624,12 @@ public final class RealPty: @unchecked Sendable {
         let source = readSource
         let fd = master
         let pid = childPID
+        rememberedDescendants.removeAll()
         readSource = nil
         master = -1
         childPID = -1
         lifecycleLock.unlock()
+        Self.unregisterFromDescendantTracking(self)
 
         // The read loop's EOF usually wins the race against the `waitpid` watcher, so an
         // EOF-path call carries no status — and it cannot reap the zombie itself, because the

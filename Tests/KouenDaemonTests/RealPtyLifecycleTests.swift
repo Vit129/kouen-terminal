@@ -435,9 +435,11 @@ final class RealPtyLifecycleTests: XCTestCase {
         XCTAssertFalse(stillAlive, "setsid+SIGHUP/SIGTERM-ignoring grandchild must be killed on pty.close()")
     }
 
-    /// A grandchild that double-forks (`setsid` + intermediate parent exits, so `ppid == 1`)
-    /// is invisible to a `ppid` tree walk. `RealPty.close()` must still find and kill it via its
-    /// inherited `KOUEN_SURFACE` environment marker.
+    /// A grandchild that double-forks (`setsid` + intermediate parents exit, so `ppid == 1`)
+    /// is invisible to a `ppid` tree walk once reparented. As long as it stayed in the tree for
+    /// at least one continuous tracking tick (`RealPty.descendantTrackingInterval`), `RealPty.close()`
+    /// must still find and kill it from `rememberedDescendants`.
+    /// Known limit: a process that daemonizes faster than one tracking tick is not tracked.
     func testCloseKillsDoubleForkedDaemonizedGrandchildReparentedToLaunchd() throws {
         let pty = try makePty()
 
@@ -445,7 +447,8 @@ final class RealPtyLifecycleTests: XCTestCase {
             .appendingPathComponent("kouen-doublefork-\(UUID().uuidString).pid")
         defer { try? FileManager.default.removeItem(at: pidFile) }
 
-        let perlCmd = "/usr/bin/perl -MPOSIX=setsid -e 'my $c = fork(); exit 0 if $c; setsid(); my $g = fork(); exit 0 if $g; open(my $f, \">\", \"\(pidFile.path)\") or die; print $f $$; close($f); sleep 60' &\n"
+        let holdSeconds = String(format: "%.2f", RealPty.descendantTrackingInterval + 0.4)
+        let perlCmd = "/usr/bin/perl -MPOSIX=setsid -e 'my $c = fork(); if ($c) { select(undef, undef, undef, \(holdSeconds)); exit 0; } setsid(); my $g = fork(); if ($g) { select(undef, undef, undef, \(holdSeconds)); exit 0; } open(my $f, \">\", \"\(pidFile.path)\") or die; print $f $$; close($f); sleep 60' &\n"
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
             pty.write(perlCmd)
         }
@@ -464,8 +467,8 @@ final class RealPtyLifecycleTests: XCTestCase {
         defer { if gcPID > 1 { _ = kill(gcPID, SIGKILL) } }
         XCTAssertEqual(kill(gcPID, 0), 0, "double-forked grandchild should be alive before pty.close()")
 
-        // Wait briefly for the intermediate parent to exit so ppid == 1.
-        let reparentDeadline = Date().addingTimeInterval(3)
+        // Wait for the intermediate parents to exit (after one tracking tick) so ppid == 1.
+        let reparentDeadline = Date().addingTimeInterval(RealPty.descendantTrackingInterval + 3.0)
         while Date() < reparentDeadline, ProcessScan.parentPID(gcPID) != 1 {
             Thread.sleep(forTimeInterval: 0.05)
         }
@@ -482,11 +485,10 @@ final class RealPtyLifecycleTests: XCTestCase {
             }
             Thread.sleep(forTimeInterval: 0.1)
         }
-        XCTAssertFalse(stillAlive, "double-forked grandchild with KOUEN_SURFACE marker must be killed on pty.close()")
+        XCTAssertFalse(stillAlive, "tracked double-forked grandchild must be killed on pty.close()")
     }
 
-    /// A process started without this surface's `KOUEN_SURFACE` marker (and not a descendant of
-    /// the PTY) must survive `RealPty.close()`.
+    /// An unrelated process (not a descendant of the PTY) must survive `RealPty.close()`.
     func testCloseDoesNotKillProcessWithoutSurfaceMarker() throws {
         let pty = try makePty()
 
