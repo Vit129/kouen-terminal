@@ -188,12 +188,20 @@ public final class RealPty: @unchecked Sendable {
                     continue
                 }
                 // Prune exited processes or PIDs whose start token changed (PID reuse).
-                target.pty.rememberedDescendants = target.pty.rememberedDescendants.filter { pid, token in
+                var surviving = target.pty.rememberedDescendants.filter { pid, token in
                     snapshot.tokens[pid] == token
                 }
+                let rememberedPIDs = Array(surviving.keys)
                 for desc in descendants where desc.pid > 1 && desc.pid != selfPID && desc.pid != target.pid {
-                    target.pty.rememberedDescendants[desc.pid] = desc.startToken
+                    surviving[desc.pid] = desc.startToken
                 }
+                for remPID in rememberedPIDs {
+                    for desc in snapshot.descendantTreeBottomUp(rootedAt: remPID)
+                        where desc.pid > 1 && desc.pid != selfPID && desc.pid != target.pid {
+                        surviving[desc.pid] = desc.startToken
+                    }
+                }
+                target.pty.rememberedDescendants = surviving
                 target.pty.lifecycleLock.unlock()
             }
         }
@@ -241,9 +249,10 @@ public final class RealPty: @unchecked Sendable {
     /// no userspace buffering ⇒ no dropped input.
     private let writeQueue = DispatchQueue(label: "com.vit129.kouen.realpty.write")
     /// Delayed-SIGKILL escalation timers (`scheduleKillEscalation`) run here, off every
-    /// hot path. A child that ignores SIGTERM+SIGHUP would otherwise leave the `watchForExit`
+    /// hot path. Shared (static) so escalations cleanly outlive a closed and deallocated `RealPty`.
+    /// A child that ignores SIGTERM+SIGHUP would otherwise leave the `watchForExit`
     /// `waitpid(pid, …, 0)` blocked forever, leaking that thread for the daemon's lifetime.
-    private let killQueue = DispatchQueue(label: "com.vit129.kouen.realpty.kill")
+    private static let killQueue = DispatchQueue(label: "com.vit129.kouen.realpty.kill")
     /// Grace period after SIGTERM before escalating to SIGKILL. Long enough for a well-behaved
     /// shell to drain and exit on its own (so we don't `SIGKILL` it mid-teardown), short enough
     /// that a TERM-ignoring child is reaped promptly.
@@ -1001,17 +1010,22 @@ public final class RealPty: @unchecked Sendable {
     ) {
         let selfPID = getpid()
         guard rootPID > 1, rootPID != selfPID else { return }
-        let rootStartToken = ProcessScan.startToken(for: rootPID)
-        let currentDescendants = ProcessScan.descendantTreeBottomUp(rootedAt: rootPID)
-        let currentPIDs = Set(currentDescendants.map(\.pid)).union([rootPID, selfPID])
-        var rememberedLive: [(pid: Int32, startToken: ProcessStartToken)] = []
-        for (pid, token) in remembered where pid > 1 && !currentPIDs.contains(pid) {
-            if ProcessScan.startToken(for: pid) == token {
-                rememberedLive.append((pid: pid, startToken: token))
+        let snapshot = ProcessScan.ProcessSnapshot.capture()
+        let rootStartToken = snapshot.tokens[rootPID] ?? ProcessScan.startToken(for: rootPID)
+        var allTargets = snapshot.descendantTreeBottomUp(rootedAt: rootPID)
+            .filter { $0.pid > 1 && $0.pid != selfPID && $0.pid != rootPID }
+        var seenPIDs = Set(allTargets.map(\.pid)).union([rootPID, selfPID])
+        for (pid, token) in remembered where pid > 1 && !seenPIDs.contains(pid) {
+            guard snapshot.tokens[pid] == token else { continue }
+            for child in snapshot.descendantTreeBottomUp(rootedAt: pid)
+                where child.pid > 1 && seenPIDs.insert(child.pid).inserted {
+                allTargets.append(child)
+            }
+            if seenPIDs.insert(pid).inserted {
+                allTargets.append((pid: pid, startToken: token))
             }
         }
-        let allTargets = currentDescendants + rememberedLive
-        for desc in allTargets where desc.pid > 1 && desc.pid != selfPID {
+        for desc in allTargets {
             kill(desc.pid, SIGTERM)
         }
         kill(rootPID, SIGTERM)
@@ -1035,19 +1049,64 @@ public final class RealPty: @unchecked Sendable {
         lifecycleLock.lock()
         pendingEscalations.insert(dyingGeneration)
         lifecycleLock.unlock()
-        killQueue.asyncAfter(deadline: .now() + killGrace) { [weak self] in
-            guard let self else { return }
-            self.lifecycleLock.lock()
-            let alreadyReaped = self.reapedGenerations.contains(dyingGeneration)
-            self.pendingEscalations.remove(dyingGeneration)
-            self.lifecycleLock.unlock()
+        Self.killQueue.asyncAfter(deadline: .now() + killGrace) { [weak self] in
+            // In the live daemon, `SurfaceRegistry.closeSurfaces` removes the `RealPty` from
+            // `sessions` and drops its reference right after calling `close()`. Once the shell
+            // exits (e.g. on SIGTERM or PTY master EOF), `watchForExit` returns and `self`
+            // deallocates well before `killGrace` elapses. Do NOT bail out when `self == nil` —
+            // HUP/TERM-ignoring descendants captured at close time still need SIGKILL escalation.
+            let alreadyReaped: Bool
+            let checkRootWithTokenOnly: Bool
+            if let self {
+                self.lifecycleLock.lock()
+                alreadyReaped = self.reapedGenerations.contains(dyingGeneration)
+                self.pendingEscalations.remove(dyingGeneration)
+                self.lifecycleLock.unlock()
+                checkRootWithTokenOnly = false
+            } else {
+                alreadyReaped = true
+                checkRootWithTokenOnly = (rootStartToken != nil)
+            }
 
             let selfPID = getpid()
-            // Re-scan once at escalation time to catch processes spawned during the grace window.
-            let knownPIDs = Set(descendants.map(\.pid)).union([pid, selfPID])
-            let freshDescendants = ProcessScan.descendantTreeBottomUp(rootedAt: pid)
-                .filter { !knownPIDs.contains($0.pid) }
-            let escalationTargets = descendants + freshDescendants
+            let rootMaybeAlive = (!alreadyReaped || checkRootWithTokenOnly) && kill(pid, 0) == 0
+            let liveDescendants = descendants.filter { $0.pid > 1 && $0.pid != selfPID && kill($0.pid, 0) == 0 }
+            guard rootMaybeAlive || !liveDescendants.isEmpty else { return }
+
+            let snapshot = ProcessScan.ProcessSnapshot.capture()
+            let rootAliveAndMatches: Bool
+            if rootMaybeAlive {
+                if let rootStartToken {
+                    rootAliveAndMatches = snapshot.tokens[pid] == rootStartToken
+                } else {
+                    rootAliveAndMatches = !alreadyReaped
+                }
+            } else {
+                rootAliveAndMatches = false
+            }
+
+            // Re-scan once at escalation time to catch processes spawned during the grace window:
+            // walk under `pid` ONLY while the root shell is still verified live/unreaped (guards
+            // against walking children of an unrelated process that recycled `pid`), and also walk
+            // under any still-live, start-token-verified captured descendant.
+            var escalationTargets: [(pid: Int32, startToken: ProcessStartToken)] = []
+            var seenPIDs: Set<Int32> = [pid, selfPID]
+            if rootAliveAndMatches {
+                for fresh in snapshot.descendantTreeBottomUp(rootedAt: pid)
+                    where fresh.pid > 1 && seenPIDs.insert(fresh.pid).inserted {
+                    escalationTargets.append(fresh)
+                }
+            }
+            for desc in liveDescendants {
+                guard snapshot.tokens[desc.pid] == desc.startToken else { continue }
+                for fresh in snapshot.descendantTreeBottomUp(rootedAt: desc.pid)
+                    where fresh.pid > 1 && seenPIDs.insert(fresh.pid).inserted {
+                    escalationTargets.append(fresh)
+                }
+                if seenPIDs.insert(desc.pid).inserted {
+                    escalationTargets.append(desc)
+                }
+            }
 
             // Descendants & remembered orphans (e.g. setsid/double-forked agents & external
             // browsers): escalate to SIGKILL only when the PID is still alive AND its start-time
@@ -1059,7 +1118,7 @@ public final class RealPty: @unchecked Sendable {
 
             // Already reaped ⇒ the watcher's waitpid returned and the PID may be recycled — don't
             // signal it. Still unreaped but the process is gone (kill(pid,0)!=0) ⇒ nothing to do.
-            guard !alreadyReaped, kill(pid, 0) == 0 else { return }
+            guard rootAliveAndMatches, kill(pid, 0) == 0 else { return }
             if let rootStartToken, let current = ProcessScan.startToken(for: pid), current != rootStartToken {
                 return
             }

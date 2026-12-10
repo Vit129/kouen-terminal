@@ -512,4 +512,134 @@ final class RealPtyLifecycleTests: XCTestCase {
         Thread.sleep(forTimeInterval: 3.0)
         XCTAssertEqual(kill(unrelatedPID, 0), 0, "process without KOUEN_SURFACE marker must survive pty.close()")
     }
+
+    /// Regression: in the live daemon, `SurfaceRegistry.closeSurfaces` removes the `RealPty` from
+    /// `sessions` and drops its strong reference right after calling `close()`. When the pane shell
+    /// exits promptly (e.g. EOF on the closed PTY master), `watchForExit` returns and `RealPty`
+    /// deallocates before `killGrace` (2.5s) elapses. The delayed SIGKILL escalation must STILL
+    /// terminate HUP/TERM-ignoring descendants even after `RealPty` has been deallocated.
+    func testCloseEscalatesToSIGKILLForChildEvenAfterPtyDeallocates() throws {
+        var pty: RealPty? = try makePty()
+        weak let weakPty = pty
+
+        let pidFile = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("kouen-dealloc-child-\(UUID().uuidString).pid")
+        defer { try? FileManager.default.removeItem(at: pidFile) }
+
+        let cmd = "trap '' HUP TERM; sh -c 'trap \"\" HUP TERM; echo $$ > \"\(pidFile.path)\"; exec sleep 300' &\n"
+        Thread.sleep(forTimeInterval: 0.2)
+        pty?.write(cmd)
+
+        var childPID: pid_t = 0
+        let spawnDeadline = Date().addingTimeInterval(6)
+        while Date() < spawnDeadline {
+            if let text = try? String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+               let parsed = Int32(text), parsed > 1 {
+                childPID = parsed
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertGreaterThan(childPID, 1, "child process should have started")
+        defer { if childPID > 1 { _ = kill(childPID, SIGKILL) } }
+        XCTAssertEqual(kill(childPID, 0), 0, "child should be alive before pty.close()")
+
+        // Let the shell return to prompt and let at least one descendant-tracking tick run.
+        Thread.sleep(forTimeInterval: RealPty.descendantTrackingInterval + 0.3)
+
+        // Mirror SurfaceRegistry.closeSurfaces: close and immediately release the caller's ref.
+        pty?.close()
+        pty = nil
+
+        // The shell exits on PTY EOF, so RealPty deallocates well before killGrace (2.5s).
+        let deallocDeadline = Date().addingTimeInterval(1.5)
+        while Date() < deallocDeadline, weakPty != nil {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertNil(weakPty, "RealPty should deallocate promptly once closed and dropped")
+
+        // Escalation must still SIGKILL the HUP/TERM-ignoring descendant after killGrace.
+        let killDeadline = Date().addingTimeInterval(6)
+        var stillAlive = true
+        while Date() < killDeadline {
+            if kill(childPID, 0) != 0 {
+                stillAlive = false
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertFalse(stillAlive, "HUP/TERM-ignoring child must be SIGKILLed even after RealPty deallocates")
+    }
+
+    /// End-to-end daemon-path regression (`closeSessionLocked -> closeSurfaces -> RealPty.close()`):
+    /// reproduces the live `kouen-cli new-session` / `send` / `close-session` sequence against a
+    /// `SurfaceRegistry` with a child process ignoring SIGHUP and SIGTERM.
+    func testSurfaceRegistryCloseSessionKillsTermIgnoringChild() throws {
+        let previousHome = getenv("KOUEN_HOME").map { String(cString: $0) }
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kouen-close-session-repro-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        setenv("KOUEN_HOME", root.path, 1)
+        defer {
+            if let previousHome { setenv("KOUEN_HOME", previousHome, 1) } else { unsetenv("KOUEN_HOME") }
+            try? FileManager.default.removeItem(at: root)
+        }
+        try KouenPaths.ensureDirectories()
+
+        let registry = SurfaceRegistry()
+        defer {
+            registry.stopMonitoring()
+            registry.terminateAllSurfacesForShutdown()
+        }
+
+        let workspaceID = try XCTUnwrap(registry.snapshot.workspaces.first?.id)
+        guard case let .sessionID(sessionID) = registry.handle(
+            .newSession(workspaceID: workspaceID, cwd: root.path, name: "orphan-repro", shell: "/bin/sh")
+        ) else {
+            return XCTFail("Expected .sessionID from newSession")
+        }
+        let session = try XCTUnwrap(
+            registry.snapshot.workspaces.flatMap(\.sessions).first(where: { $0.id == sessionID })
+        )
+        let surfaceID = try XCTUnwrap(session.tabs.first?.rootPane.allSurfaceIDs().first?.uuidString)
+
+        let pidFile = root.appendingPathComponent("a.pid")
+        let cmd = "trap '' HUP TERM; sh -c 'trap \"\" HUP TERM; echo $$ > \"\(pidFile.path)\"; exec sleep 300' &\n"
+        Thread.sleep(forTimeInterval: 0.3)
+        guard case .ok = registry.handle(.send(surfaceID: surfaceID, text: cmd, origin: .human)) else {
+            return XCTFail("Expected .ok from send")
+        }
+
+        var childPID: pid_t = 0
+        let spawnDeadline = Date().addingTimeInterval(6)
+        while Date() < spawnDeadline {
+            if let text = try? String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+               let parsed = Int32(text), parsed > 1 {
+                childPID = parsed
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertGreaterThan(childPID, 1, "child process should have started")
+        defer { if childPID > 1 { _ = kill(childPID, SIGKILL) } }
+        XCTAssertEqual(kill(childPID, 0), 0, "child should be alive before closeSession")
+
+        // Wait past one tracking tick so the child is both a live ppid child and tracked.
+        Thread.sleep(forTimeInterval: RealPty.descendantTrackingInterval + 0.5)
+
+        guard case .ok = registry.handle(.closeSession(sessionID: sessionID)) else {
+            return XCTFail("Expected .ok from closeSession")
+        }
+
+        let killDeadline = Date().addingTimeInterval(6)
+        var stillAlive = true
+        while Date() < killDeadline {
+            if kill(childPID, 0) != 0 {
+                stillAlive = false
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertFalse(stillAlive, "closeSession must SIGKILL HUP/TERM-ignoring descendants after killGrace")
+    }
 }

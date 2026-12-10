@@ -25,11 +25,12 @@ public enum ProcessScan {
         #if canImport(Darwin)
         let count = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
         guard count > 0 else { return [] }
-        let bufferCount = Int(count) / MemoryLayout<pid_t>.size
+        let bufferCount = Int(count) / MemoryLayout<pid_t>.size + 64
         var pids = [pid_t](repeating: 0, count: bufferCount)
         let bytes = proc_listpids(
             UInt32(PROC_ALL_PIDS), 0, &pids, Int32(MemoryLayout<pid_t>.size * bufferCount))
-        let actual = Int(bytes) / MemoryLayout<pid_t>.size
+        guard bytes > 0 else { return [] }
+        let actual = min(bufferCount, Int(bytes) / MemoryLayout<pid_t>.size)
         return Array(pids.prefix(actual).filter { $0 > 0 }).map { Int32($0) }
         #else
         guard let entries = try? FileManager.default.contentsOfDirectory(atPath: "/proc") else { return [] }
