@@ -18,6 +18,13 @@ struct AgentBrowserPaneTracker {
         panes.removeValue(forKey: origin) ?? []
     }
 
+    /// Returns and forgets all tracked panes across every origin.
+    mutating func drainAll() -> Set<PaneID> {
+        let all = panes.values.reduce(into: Set<PaneID>()) { $0.formUnion($1) }
+        panes.removeAll()
+        return all
+    }
+
     /// Forgets a single pane wherever it is tracked. Called when the pane is closed by any
     /// means so a later `drain` cannot try to close it again.
     mutating func untrack(_ paneID: PaneID) {
@@ -230,15 +237,31 @@ final class SplitPaneCoordinator {
 
     func killActivePane() {
         guard let workspace = coord.snapshot.activeWorkspace,
-              let tab = workspace.activeTab,
-              let paneID = coord.activeSurfaceID.flatMap({ paneID(for: $0, in: tab.rootPane) })
+              let tab = workspace.activeTab
+        else { return }
+        // If a browser pane is currently active in the tab, close that browser pane directly
+        // rather than killing the underlying terminal pane.
+        let activeBrowserPaneID = tab.activePaneID.flatMap { activeID in
+            tab.rootPane.allBrowserLeaves().contains(where: { $0.id == activeID }) ? activeID : nil
+        }
+        guard let paneID = activeBrowserPaneID
+                ?? coord.activeSurfaceID.flatMap({ paneID(for: $0, in: tab.rootPane) })
                 ?? tab.rootPane.allPaneIDs().last
         else { return }
-        coord.requestDaemon(.killPane(paneID: paneID))
-        coord.syncFromDaemon()
+        killPane(paneID: paneID)
     }
 
     func killPane(paneID: PaneID) {
+        if coord.snapshot.workspaces.contains(where: { ws in
+            ws.sessions.contains(where: { session in
+                session.tabs.contains(where: { tab in
+                    tab.rootPane.allBrowserLeaves().contains(where: { $0.id == paneID })
+                })
+            })
+        }) {
+            closeBrowserPane(paneID: paneID)
+            return
+        }
         // An agent's browser panes are owned by the terminal surface(s) it ran in — if the
         // agent's pane is killed, those browser panes must not outlive it.
         for surfaceID in surfaceIDs(forPaneID: paneID) {
@@ -246,6 +269,34 @@ final class SplitPaneCoordinator {
         }
         coord.requestDaemon(.killPane(paneID: paneID))
         coord.syncFromDaemon()
+    }
+
+    /// Dispose and unregister every browser pane inside `tabs`, and drain any agent-owned
+    /// browser panes belonging to those tabs' terminal surfaces.
+    func disposeBrowserPanes(in tabs: [Tab]) {
+        for tab in tabs {
+            for browserLeaf in tab.rootPane.allBrowserLeaves() {
+                BrowserPaneRegistry.shared.get(browserLeaf.id)?.prepareForDisposal()
+                agentBrowserPanes.untrack(browserLeaf.id)
+                BrowserPaneRegistry.shared.unregister(browserLeaf.id)
+            }
+            for surfaceID in tab.rootPane.allSurfaceIDs() {
+                closeAgentBrowserPanes(origin: surfaceID)
+            }
+        }
+    }
+
+    /// Tear down all registered browser panes and drain tracker state on app quit (`⌘Q`).
+    func disposeAllBrowserPanesForQuit() {
+        let tracked = agentBrowserPanes.drainAll()
+        for paneID in tracked {
+            BrowserPaneRegistry.shared.get(paneID)?.prepareForDisposal()
+            BrowserPaneRegistry.shared.unregister(paneID)
+        }
+        for pane in BrowserPaneRegistry.shared.allRegisteredPanes() {
+            pane.prepareForDisposal()
+            BrowserPaneRegistry.shared.unregister(pane.paneID)
+        }
     }
 
     /// Every surface hosted anywhere in `paneID`'s leaf, across all workspaces/sessions/tabs.

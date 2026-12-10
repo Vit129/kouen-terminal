@@ -176,16 +176,21 @@ public final class BrowserPaneView: NSView {
         guard !isDisposed else { return }
         isDisposed = true
         BrowserPanePersistence.removeURL(paneID: paneID)
+        BrowserPaneRegistry.shared.unregister(paneID)
 
         cancelRetry()
+        progressObservation?.invalidate()
         progressObservation = nil
+        isLoadingObservation?.invalidate()
         isLoadingObservation = nil
+        titleObservation?.invalidate()
         titleObservation = nil
         designModePopover?.close()
         designModePopover = nil
         isDesignModeActive = false
-        tabs.forEach { disposeWebView($0.webView) }
+        let disposedTabs = tabs
         tabs.removeAll()
+        disposedTabs.forEach { disposeWebView($0.webView) }
     }
 
     private func disposeWebView(_ webView: WKWebView) {
@@ -194,6 +199,18 @@ public final class BrowserPaneView: NSView {
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         webView.stopLoading()
+        // Only strip script message handlers & user scripts when no surviving tab in this pane
+        // shares the same WKUserContentController (popup tabs via window.open share the opener's).
+        let controller = webView.configuration.userContentController
+        let sharedWithSurvivor = tabs.contains {
+            $0.webView !== webView && $0.webView.configuration.userContentController === controller
+        }
+        if !sharedWithSurvivor {
+            controller.removeScriptMessageHandler(forName: "kouenConsoleLog")
+            controller.removeScriptMessageHandler(forName: "kouenCompositorKick")
+            controller.removeScriptMessageHandler(forName: "kouenDesignModeSelect")
+            controller.removeAllUserScripts()
+        }
         webView.removeFromSuperview()
     }
 
@@ -1720,6 +1737,19 @@ public final class BrowserPaneRegistry {
 
     public func get(_ paneID: PaneID) -> BrowserPaneView? {
         return panes[paneID]?.view
+    }
+
+    /// All currently alive registered browser panes (pruning any deallocated weak entries).
+    public func allRegisteredPanes() -> [BrowserPaneView] {
+        var result: [BrowserPaneView] = []
+        for (id, entry) in panes {
+            if let view = entry.view {
+                result.append(view)
+            } else {
+                panes.removeValue(forKey: id)
+            }
+        }
+        return result
     }
 }
 

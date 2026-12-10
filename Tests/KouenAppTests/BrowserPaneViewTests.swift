@@ -733,6 +733,29 @@ final class BrowserPaneViewTests: XCTestCase {
         XCTAssertEqual(subframeJS.policy, .cancel)
         XCTAssertNil(subframeJS.blockedScheme)
     }
+
+    func testPrepareForDisposalUnregistersFromRegistryAndTearsDownWebView() {
+        let paneID = PaneID()
+        let config = WKWebViewConfiguration()
+        config.userContentController.addUserScript(
+            WKUserScript(source: "window.__test = 1;", injectionTime: .atDocumentStart, forMainFrameOnly: false)
+        )
+        let mockWebView = MockWebView(frame: .zero, configuration: config)
+        let paneView = BrowserPaneView(url: URL(string: "about:blank")!, paneID: paneID, webView: mockWebView)
+
+        XCTAssertTrue(BrowserPaneRegistry.shared.get(paneID) === paneView)
+        XCTAssertFalse(config.userContentController.userScripts.isEmpty)
+
+        paneView.prepareForDisposal()
+
+        XCTAssertNil(BrowserPaneRegistry.shared.get(paneID),
+                     "prepareForDisposal must unregister the pane from BrowserPaneRegistry")
+        XCTAssertTrue(config.userContentController.userScripts.isEmpty,
+                      "prepareForDisposal must remove WKUserContentController user scripts")
+        XCTAssertNil(mockWebView.navigationDelegate)
+        XCTAssertNil(mockWebView.uiDelegate)
+        XCTAssertTrue(mockWebView.stopLoadingCalled)
+    }
 }
 
 private final class MockNavigationAction: WKNavigationAction {

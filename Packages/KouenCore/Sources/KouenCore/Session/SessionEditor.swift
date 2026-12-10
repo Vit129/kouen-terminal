@@ -949,6 +949,20 @@ public struct SessionEditor: Sendable {
         return nil
     }
 
+    /// All surface IDs hosted by `paneID` (a leaf can hold multiple `PaneSurface`s).
+    public func surfaceIDs(forPaneID paneID: PaneID) -> [SurfaceID] {
+        for workspace in snapshot.workspaces {
+            for session in workspace.sessions {
+                for tab in session.tabs {
+                    if let leaf = leaf(in: tab.rootPane, paneID: paneID) {
+                        return leaf.surfaceIDs
+                    }
+                }
+            }
+        }
+        return []
+    }
+
     /// The workspace + tab that contains `paneID`, if any.
     public func tab(containingPaneID paneID: PaneID) -> (workspaceID: WorkspaceID, tabID: TabID)? {
         for workspace in snapshot.workspaces {

@@ -351,6 +351,7 @@ final class SessionLifecycleService {
     func closeActiveTabOnly() {
         guard let tab = coord.snapshot.activeWorkspace?.activeTab else { return }
         rememberTabForReopen(tab)
+        coord.splitPaneCoordinator.disposeBrowserPanes(in: [tab])
         let surfaces = tab.rootPane.allSurfaceIDs()
         for surfaceID in surfaces {
             coord.terminalHosts.removeHost(for: surfaceID)
@@ -366,6 +367,7 @@ final class SessionLifecycleService {
 
     func closeSession(_ session: SessionGroup) {
         if let tab = session.activeTab { rememberTabForReopen(tab) }
+        coord.splitPaneCoordinator.disposeBrowserPanes(in: session.tabs)
         let surfaces = session.tabs.flatMap { $0.rootPane.allSurfaceIDs() }
         for surfaceID in surfaces {
             coord.terminalHosts.removeHost(for: surfaceID)
@@ -385,6 +387,7 @@ final class SessionLifecycleService {
         if let session = workspace.activeSession, let tab = session.activeTab {
             rememberTabForReopen(tab)
         }
+        coord.splitPaneCoordinator.disposeBrowserPanes(in: workspace.sessions.flatMap(\.tabs))
         let surfaces = workspace.sessions.flatMap { session in
             session.tabs.flatMap { $0.rootPane.allSurfaceIDs() }
         }
@@ -399,6 +402,7 @@ final class SessionLifecycleService {
         guard let workspace = coord.snapshot.activeWorkspace, let session = workspace.activeSession else { return }
         let others = session.tabs.filter { $0.id != keepID }
         guard !others.isEmpty else { return }
+        coord.splitPaneCoordinator.disposeBrowserPanes(in: others)
         for tab in others {
             for surfaceID in tab.rootPane.allSurfaceIDs() {
                 coord.terminalHosts.removeHost(for: surfaceID)
@@ -411,23 +415,24 @@ final class SessionLifecycleService {
 
     func closeTabs(under path: String) async {
         let standardParent = (path as NSString).standardizingPath
-        var tabsToClose: [(tabID: TabID, surfaceIDs: [SurfaceID])] = []
+        var tabsToClose: [Tab] = []
         for workspace in coord.snapshot.workspaces {
             for session in workspace.sessions {
                 for tab in session.tabs {
                     let standardTabPath = (tab.cwd as NSString).standardizingPath
                     if standardTabPath == standardParent || standardTabPath.hasPrefix(standardParent + "/") {
-                        tabsToClose.append((tab.id, tab.rootPane.allSurfaceIDs()))
+                        tabsToClose.append(tab)
                     }
                 }
             }
         }
         guard !tabsToClose.isEmpty else { return }
-        for item in tabsToClose {
-            for surfaceID in item.surfaceIDs {
+        coord.splitPaneCoordinator.disposeBrowserPanes(in: tabsToClose)
+        for tab in tabsToClose {
+            for surfaceID in tab.rootPane.allSurfaceIDs() {
                 coord.terminalHosts.removeHost(for: surfaceID)
             }
-            _ = await coord.requestDaemon(.closeTab(tabID: item.tabID))
+            _ = await coord.requestDaemon(.closeTab(tabID: tab.id))
         }
         _ = await coord.syncFromDaemon()
     }

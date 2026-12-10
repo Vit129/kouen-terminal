@@ -264,6 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // — a crash or force-quit leaves everything running (the daemon can't tell a crash from
         // "keep my work"), and the next clean quit will reap them. Synchronous + longer-timeout +
         // single retry so a momentarily busy daemon still reaps before the process exits.
+        SessionCoordinator.shared.splitPaneCoordinator.disposeAllBrowserPanesForQuit()
         SessionCoordinator.shared.closeEphemeralSessionsBeforeQuit()
         AIProviderAwakeService.shared.stop()
         ActivityAssertionManager.shared.releaseAll()
