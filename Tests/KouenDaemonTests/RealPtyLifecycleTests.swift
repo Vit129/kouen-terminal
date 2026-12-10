@@ -434,4 +434,80 @@ final class RealPtyLifecycleTests: XCTestCase {
         }
         XCTAssertFalse(stillAlive, "setsid+SIGHUP/SIGTERM-ignoring grandchild must be killed on pty.close()")
     }
+
+    /// A grandchild that double-forks (`setsid` + intermediate parent exits, so `ppid == 1`)
+    /// is invisible to a `ppid` tree walk. `RealPty.close()` must still find and kill it via its
+    /// inherited `KOUEN_SURFACE` environment marker.
+    func testCloseKillsDoubleForkedDaemonizedGrandchildReparentedToLaunchd() throws {
+        let pty = try makePty()
+
+        let pidFile = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("kouen-doublefork-\(UUID().uuidString).pid")
+        defer { try? FileManager.default.removeItem(at: pidFile) }
+
+        let perlCmd = "/usr/bin/perl -MPOSIX=setsid -e 'my $c = fork(); exit 0 if $c; setsid(); my $g = fork(); exit 0 if $g; open(my $f, \">\", \"\(pidFile.path)\") or die; print $f $$; close($f); sleep 60' &\n"
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
+            pty.write(perlCmd)
+        }
+
+        var gcPID: pid_t = 0
+        let spawnDeadline = Date().addingTimeInterval(6)
+        while Date() < spawnDeadline {
+            if let text = try? String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+               let parsed = Int32(text), parsed > 1 {
+                gcPID = parsed
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertGreaterThan(gcPID, 1, "double-forked grandchild should have started")
+        defer { if gcPID > 1 { _ = kill(gcPID, SIGKILL) } }
+        XCTAssertEqual(kill(gcPID, 0), 0, "double-forked grandchild should be alive before pty.close()")
+
+        // Wait briefly for the intermediate parent to exit so ppid == 1.
+        let reparentDeadline = Date().addingTimeInterval(3)
+        while Date() < reparentDeadline, ProcessScan.parentPID(gcPID) != 1 {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertEqual(ProcessScan.parentPID(gcPID), 1, "double-forked grandchild should be reparented to launchd (ppid=1)")
+
+        pty.close()
+
+        let killDeadline = Date().addingTimeInterval(6)
+        var stillAlive = true
+        while Date() < killDeadline {
+            if kill(gcPID, 0) != 0 {
+                stillAlive = false
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertFalse(stillAlive, "double-forked grandchild with KOUEN_SURFACE marker must be killed on pty.close()")
+    }
+
+    /// A process started without this surface's `KOUEN_SURFACE` marker (and not a descendant of
+    /// the PTY) must survive `RealPty.close()`.
+    func testCloseDoesNotKillProcessWithoutSurfaceMarker() throws {
+        let pty = try makePty()
+
+        let unrelated = Process()
+        unrelated.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        unrelated.arguments = ["60"]
+        var env = ProcessInfo.processInfo.environment
+        env.removeValue(forKey: "KOUEN_SURFACE")
+        unrelated.environment = env
+        try unrelated.run()
+        let unrelatedPID = unrelated.processIdentifier
+        defer {
+            if unrelated.isRunning {
+                unrelated.terminate()
+            }
+        }
+        XCTAssertEqual(kill(unrelatedPID, 0), 0, "unrelated process should be alive")
+
+        pty.close()
+        // Wait past killGrace (2.5s) to ensure escalation also leaves the unmarked process alone.
+        Thread.sleep(forTimeInterval: 3.0)
+        XCTAssertEqual(kill(unrelatedPID, 0), 0, "process without KOUEN_SURFACE marker must survive pty.close()")
+    }
 }

@@ -874,17 +874,24 @@ public final class RealPty: @unchecked Sendable {
     /// `SIGKILL` escalation. Catches processes that ignore `SIGHUP` or start their own session
     /// (e.g. Chromium/Playwright, `nohup`, background workers).
     private func terminateProcessTree(rootPID: pid_t, dyingGeneration: UInt64) {
-        guard rootPID > 0 else { return }
+        guard rootPID > 1, rootPID != getpid() else { return }
         let rootStartToken = ProcessScan.startToken(for: rootPID)
         let descendants = ProcessScan.descendantTreeBottomUp(rootedAt: rootPID)
-        for desc in descendants {
+        let marker = "KOUEN_SURFACE=\(id)"
+        let marked = ProcessScan.processesWithEnvironmentMarker(
+            marker,
+            excludingPIDs: Set(descendants.map(\.pid)).union([rootPID])
+        )
+        let allTargets = descendants + marked
+        let selfPID = getpid()
+        for desc in allTargets where desc.pid > 1 && desc.pid != selfPID {
             kill(desc.pid, SIGTERM)
         }
         kill(rootPID, SIGTERM)
         scheduleKillEscalation(
             pid: rootPID,
             rootStartToken: rootStartToken,
-            descendants: descendants,
+            descendants: allTargets,
             dyingGeneration: dyingGeneration
         )
     }
@@ -895,7 +902,7 @@ public final class RealPty: @unchecked Sendable {
         descendants: [(pid: Int32, startToken: ProcessStartToken)],
         dyingGeneration: UInt64
     ) {
-        guard pid > 0 else { return }
+        guard pid > 1, pid != getpid() else { return }
         // Mark this generation as having a live escalation BEFORE arming the timer, so the reap
         // bookkeeping won't evict its (eventual) reaped-record out from under the query below.
         lifecycleLock.lock()
@@ -908,10 +915,21 @@ public final class RealPty: @unchecked Sendable {
             self.pendingEscalations.remove(dyingGeneration)
             self.lifecycleLock.unlock()
 
-            // Descendants (e.g. setsid/SIGHUP-ignoring agents & external browsers): escalate to
-            // SIGKILL only when the PID is still alive AND its start-time token matches our
-            // pre-close snapshot (guards against PID reuse).
-            for desc in descendants where desc.pid > 1 && kill(desc.pid, 0) == 0 {
+            let selfPID = getpid()
+            // Re-scan once at escalation time to catch processes spawned during the grace window.
+            let knownPIDs = Set(descendants.map(\.pid)).union([pid, selfPID])
+            let freshDescendants = ProcessScan.descendantTreeBottomUp(rootedAt: pid)
+                .filter { !knownPIDs.contains($0.pid) }
+            let freshMarked = ProcessScan.processesWithEnvironmentMarker(
+                "KOUEN_SURFACE=\(self.id)",
+                excludingPIDs: knownPIDs.union(freshDescendants.map(\.pid))
+            )
+            let escalationTargets = descendants + freshDescendants + freshMarked
+
+            // Descendants & marker-matched orphans (e.g. setsid/double-forked agents & external
+            // browsers): escalate to SIGKILL only when the PID is still alive AND its start-time
+            // token matches our snapshot (guards against PID reuse).
+            for desc in escalationTargets where desc.pid > 1 && desc.pid != selfPID && kill(desc.pid, 0) == 0 {
                 guard ProcessScan.startToken(for: desc.pid) == desc.startToken else { continue }
                 kill(desc.pid, SIGKILL)
             }
