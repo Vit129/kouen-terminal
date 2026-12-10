@@ -1,0 +1,18 @@
+Packages/KouenCore/Sources/KouenCore/Platform/ProcessScan.swift
+  h_d82339d8725694 107-195
+Packages/KouenDaemon/Sources/KouenDaemon/RealPty.swift
+  h_d82339d8725694 877,880-887,894,905,918-932
+Tests/KouenDaemonTests/RealPtyLifecycleTests.swift
+  h_d82339d8725694 437-512
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f774176b2c05590eff01718a0cf7c342f8815231",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
