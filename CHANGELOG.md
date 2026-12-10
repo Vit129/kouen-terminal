@@ -8,14 +8,10 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 ## [4.29.2] - 2026-12-10
 
 ### Fixed
-- Kill agent and browser process trees on pane and session close
-
-
-### Fixed
 - Kill full descendant process tree and dispose browser panes on close/quit ([`763fdb9`](https://github.com/Vit129/kouen-terminal/commit/763fdb9179e4630eaf047323d297f8d3ddd3c649))
 - Scan KOUEN_SURFACE env marker and re-scan before SIGKILL ([`f774176`](https://github.com/Vit129/kouen-terminal/commit/f774176b2c05590eff01718a0cf7c342f8815231))
 - Keep descendant SIGKILL escalation alive after RealPty deallocates ([`a48257f`](https://github.com/Vit129/kouen-terminal/commit/a48257ffef8cbb8d5b72d0e13b2f955a7ba2646a))
-
+- Kill agent and browser process trees on pane and session close (release v4.29.2) ([`3423806`](https://github.com/Vit129/kouen-terminal/commit/3423806762f048fa8fd7edc039f42b50a144f881))
 
 ## [4.29.1] - 2026-12-09
 
