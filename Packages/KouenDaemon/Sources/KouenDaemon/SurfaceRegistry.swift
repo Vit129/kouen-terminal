@@ -1514,11 +1514,12 @@ public final class SurfaceRegistry: @unchecked Sendable {
             fireHookLocked(.windowUnlinked)
             return .ok
         case let .killPane(paneID):
-            let killedSurfaceID = editor.surfaceID(forPaneID: paneID)?.uuidString
+            let primarySurfaceID = editor.surfaceID(forPaneID: paneID)?.uuidString
+            let killedSurfaceIDs = editor.surfaceIDs(forPaneID: paneID).map(\.uuidString)
             guard editor.killPane(paneID) else { return .error("Pane not found") }
-            if let killedSurfaceID { closeSurfaces([killedSurfaceID]) }
+            if !killedSurfaceIDs.isEmpty { closeSurfaces(killedSurfaceIDs) }
             commit()
-            fireHookLocked(.afterKillPane, surfaceKey: killedSurfaceID)
+            fireHookLocked(.afterKillPane, surfaceKey: primarySurfaceID ?? killedSurfaceIDs.first)
             return .ok
         case let .swapPanes(srcID, dstID):
             guard editor.swapPanes(srcID, dstID) else { return .error("Panes not found") }
@@ -2213,8 +2214,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
         isShuttingDown = true
     }
 
-    /// Orderly shutdown, step 2 (RC-1): SIGHUP each shell's process group and close the PTYs so
-    /// shells/agents/MCP children do not leak as orphans across daemon restarts.
+    /// Orderly shutdown, step 2 (RC-1): close every PTY (which snapshots and terminates its full
+    /// descendant process tree with `SIGTERM` → `SIGKILL` escalation) and SIGHUP the foreground
+    /// process group so shells/agents/MCP/external-browser children do not leak across restarts.
     public func terminateAllSurfacesForShutdown() {
         ProjectConfig.terminateAllSetupScripts()
         lock.lock()
@@ -2223,8 +2225,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
         lock.unlock()
         for pty in all {
             let pid = pty.currentChildPID
-            if pid > 1 { _ = kill(-pid, SIGHUP) }
+            // Close first so RealPty snapshots the full ppid tree before SIGHUP reparents children.
             pty.close()
+            if pid > 1 { _ = kill(-pid, SIGHUP) }
         }
     }
 

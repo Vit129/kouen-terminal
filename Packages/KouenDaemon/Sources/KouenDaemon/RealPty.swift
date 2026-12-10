@@ -514,8 +514,7 @@ public final class RealPty: @unchecked Sendable {
         // disappears and proc_pidinfo fails, which would lose the directory the user was in.
         let inheritedCwd = oldPID > 0 ? Self.cwd(for: oldPID) : nil
         if oldPID > 0 {
-            kill(oldPID, SIGTERM)
-            scheduleKillEscalation(pid: oldPID, dyingGeneration: dyingGeneration)
+            terminateProcessTree(rootPID: oldPID, dyingGeneration: dyingGeneration)
         }
         if let oldSource {
             oldSource.cancel()
@@ -870,7 +869,32 @@ public final class RealPty: @unchecked Sendable {
     /// `kill(pid, …)` on a possibly-recycled PID. `watchForExit` stays the SOLE reaper — we never
     /// `waitpid` here; SIGKILL just unblocks its pending `waitpid(…,0)`, which then returns and
     /// reaps the zombie.
-    private func scheduleKillEscalation(pid: pid_t, dyingGeneration: UInt64) {
+    /// Snapshot the full descendant process tree (walking `ppid`) and per-PID start-time tokens
+    /// *before* signaling or closing the PTY master fd, then send `SIGTERM` bottom-up and arm
+    /// `SIGKILL` escalation. Catches processes that ignore `SIGHUP` or start their own session
+    /// (e.g. Chromium/Playwright, `nohup`, background workers).
+    private func terminateProcessTree(rootPID: pid_t, dyingGeneration: UInt64) {
+        guard rootPID > 0 else { return }
+        let rootStartToken = ProcessScan.startToken(for: rootPID)
+        let descendants = ProcessScan.descendantTreeBottomUp(rootedAt: rootPID)
+        for desc in descendants {
+            kill(desc.pid, SIGTERM)
+        }
+        kill(rootPID, SIGTERM)
+        scheduleKillEscalation(
+            pid: rootPID,
+            rootStartToken: rootStartToken,
+            descendants: descendants,
+            dyingGeneration: dyingGeneration
+        )
+    }
+
+    private func scheduleKillEscalation(
+        pid: pid_t,
+        rootStartToken: ProcessStartToken?,
+        descendants: [(pid: Int32, startToken: ProcessStartToken)],
+        dyingGeneration: UInt64
+    ) {
         guard pid > 0 else { return }
         // Mark this generation as having a live escalation BEFORE arming the timer, so the reap
         // bookkeeping won't evict its (eventual) reaped-record out from under the query below.
@@ -883,9 +907,21 @@ public final class RealPty: @unchecked Sendable {
             let alreadyReaped = self.reapedGenerations.contains(dyingGeneration)
             self.pendingEscalations.remove(dyingGeneration)
             self.lifecycleLock.unlock()
+
+            // Descendants (e.g. setsid/SIGHUP-ignoring agents & external browsers): escalate to
+            // SIGKILL only when the PID is still alive AND its start-time token matches our
+            // pre-close snapshot (guards against PID reuse).
+            for desc in descendants where desc.pid > 1 && kill(desc.pid, 0) == 0 {
+                guard ProcessScan.startToken(for: desc.pid) == desc.startToken else { continue }
+                kill(desc.pid, SIGKILL)
+            }
+
             // Already reaped ⇒ the watcher's waitpid returned and the PID may be recycled — don't
             // signal it. Still unreaped but the process is gone (kill(pid,0)!=0) ⇒ nothing to do.
             guard !alreadyReaped, kill(pid, 0) == 0 else { return }
+            if let rootStartToken, let current = ProcessScan.startToken(for: pid), current != rootStartToken {
+                return
+            }
             kill(pid, SIGKILL)
         }
     }
@@ -909,8 +945,7 @@ public final class RealPty: @unchecked Sendable {
 
         AgentDetector.unregisterRootPID(forSurfaceKey: id)
         if pid > 0 {
-            kill(pid, SIGTERM)
-            scheduleKillEscalation(pid: pid, dyingGeneration: dyingGeneration)
+            terminateProcessTree(rootPID: pid, dyingGeneration: dyingGeneration)
         }
         if let source {
             source.cancel()

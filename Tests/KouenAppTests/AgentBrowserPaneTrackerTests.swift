@@ -56,4 +56,20 @@ final class AgentBrowserPaneTrackerTests: XCTestCase {
 
         XCTAssertEqual(tracker.drain(origin: origin), [pane])
     }
+
+    func testDrainAllReturnsAllTrackedPanesAndClearsTracker() {
+        var tracker = AgentBrowserPaneTracker()
+        let (a, b) = (SurfaceID(), SurfaceID())
+        let (paneA, paneB, paneC) = (PaneID(), PaneID(), PaneID())
+        tracker.track(paneA, origin: a)
+        tracker.track(paneB, origin: b)
+        tracker.track(paneC, origin: b)
+
+        let drained = tracker.drainAll()
+
+        XCTAssertEqual(drained, [paneA, paneB, paneC])
+        XCTAssertTrue(tracker.drain(origin: a).isEmpty)
+        XCTAssertTrue(tracker.drain(origin: b).isEmpty)
+        XCTAssertTrue(tracker.drainAll().isEmpty)
+    }
 }

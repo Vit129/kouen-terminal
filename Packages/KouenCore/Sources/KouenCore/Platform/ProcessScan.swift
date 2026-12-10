@@ -5,6 +5,17 @@ import Glibc
 #endif
 import Foundation
 
+/// Opaque per-process start-time identity used to guard against PID reuse between snapshot and SIGKILL.
+public struct ProcessStartToken: Equatable, Sendable {
+    public let sec: UInt64
+    public let usec: UInt64
+
+    public init(sec: UInt64, usec: UInt64) {
+        self.sec = sec
+        self.usec = usec
+    }
+}
+
 /// Cross-platform process-tree primitives shared by the agent scanner (KouenCore) and the PTY
 /// layer (KouenDaemonCore). Darwin uses libproc (`proc_listpids`/`proc_pidinfo`); Linux reads
 /// `/proc`. Kept in one place so the two callers can't drift apart.
@@ -26,23 +37,71 @@ public enum ProcessScan {
         #endif
     }
 
-    /// Parent PID of `pid`, or 0 when it can't be determined.
-    public static func parentPID(_ pid: Int32) -> Int32 {
+    /// Parent PID and start-time token for `pid` in a single syscall/read, or `nil` when unavailable.
+    public static func processInfo(_ pid: Int32) -> (ppid: Int32, startToken: ProcessStartToken)? {
+        guard pid > 0 else { return nil }
         #if canImport(Darwin)
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         let bytes = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size)
-        guard bytes == size else { return 0 }
-        return Int32(info.pbi_ppid)
+        guard bytes == size else { return nil }
+        return (
+            ppid: Int32(info.pbi_ppid),
+            startToken: ProcessStartToken(sec: UInt64(info.pbi_start_tvsec), usec: UInt64(info.pbi_start_tvusec))
+        )
         #else
-        // /proc/<pid>/stat: "pid (comm) state ppid …"; comm can contain spaces/parens, so split
-        // after the last ')'. ppid is the 2nd whitespace field after that (state, then ppid).
+        // /proc/<pid>/stat: "pid (comm) state ppid ... starttime ..."; comm can contain spaces/parens,
+        // so split after the last ')'. Fields after ')': [0]=state, [1]=ppid, ..., [19]=starttime.
         guard let stat = try? String(contentsOfFile: "/proc/\(pid)/stat", encoding: .utf8),
-              let close = stat.lastIndex(of: ")") else { return 0 }
+              let close = stat.lastIndex(of: ")") else { return nil }
         let fields = stat[stat.index(after: close)...]
             .split(separator: " ", omittingEmptySubsequences: true)
-        guard fields.count >= 2, let ppid = Int32(fields[1]) else { return 0 }
-        return ppid
+        guard fields.count >= 20,
+              let ppid = Int32(fields[1]),
+              let ticks = UInt64(fields[19]) else { return nil }
+        return (ppid: ppid, startToken: ProcessStartToken(sec: ticks, usec: 0))
         #endif
+    }
+
+    /// Start-time identity of `pid`, or `nil` when the process has exited / cannot be inspected.
+    public static func startToken(for pid: Int32) -> ProcessStartToken? {
+        processInfo(pid)?.startToken
+    }
+
+    /// Parent PID of `pid`, or 0 when it can't be determined.
+    public static func parentPID(_ pid: Int32) -> Int32 {
+        processInfo(pid)?.ppid ?? 0
+    }
+
+    /// Snapshot all descendant processes of `rootPID` (excluding `rootPID` itself) in bottom-up
+    /// order (deepest children first) along with each process's start-time token.
+    public static func descendantTreeBottomUp(
+        rootedAt rootPID: Int32
+    ) -> [(pid: Int32, startToken: ProcessStartToken)] {
+        guard rootPID > 1 else { return [] }
+        var childrenByParent: [Int32: [Int32]] = [:]
+        var tokens: [Int32: ProcessStartToken] = [:]
+        for pid in livePIDs() where pid > 1 {
+            guard let info = processInfo(pid) else { continue }
+            tokens[pid] = info.startToken
+            if info.ppid > 1 {
+                childrenByParent[info.ppid, default: []].append(pid)
+            }
+        }
+
+        var result: [(pid: Int32, startToken: ProcessStartToken)] = []
+        var visited: Set<Int32> = [rootPID]
+
+        func visit(_ parent: Int32) {
+            for child in childrenByParent[parent] ?? [] where visited.insert(child).inserted {
+                visit(child)
+                if let token = tokens[child] {
+                    result.append((pid: child, startToken: token))
+                }
+            }
+        }
+
+        visit(rootPID)
+        return result
     }
 }

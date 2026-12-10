@@ -385,4 +385,53 @@ final class RealPtyLifecycleTests: XCTestCase {
         XCTAssertNotEqual(canonical(pty.currentWorkingDirectory()), worktree.path,
                           "shell's own cwd must stay put while the agent works elsewhere")
     }
+
+    /// A descendant that calls `setsid()` and ignores `SIGHUP` (e.g. Playwright/Chromium or a
+    /// `nohup` worker) survives master-fd close and PGID SIGHUP. `RealPty.close()` must walk the
+    /// `ppid` tree and terminate it with `SIGTERM` (and escalate to `SIGKILL` if it traps `SIGTERM`).
+    func testCloseKillsDescendantInSeparateSessionIgnoringHUPAndTERM() throws {
+        let pty = try makePty()
+
+        let pidFile = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("kouen-gc-\(UUID().uuidString).pid")
+        defer { try? FileManager.default.removeItem(at: pidFile) }
+
+        // Spawn a grandchild in its own session (`setsid`) that ignores SIGHUP + SIGTERM,
+        // so only the full descendant-tree SIGTERM->SIGKILL escalation can reap it.
+        let perlCmd = "/usr/bin/perl -MPOSIX=setsid -e 'setsid(); $SIG{HUP}=\"IGNORE\"; $SIG{TERM}=\"IGNORE\"; open(my $f, \">\", \"\(pidFile.path)\") or die; print $f $$; close($f); sleep 60' &\n"
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
+            pty.write(perlCmd)
+        }
+
+        // Wait for the grandchild PID file to appear.
+        var gcPID: pid_t = 0
+        let spawnDeadline = Date().addingTimeInterval(6)
+        while Date() < spawnDeadline {
+            if let text = try? String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+               let parsed = Int32(text), parsed > 1 {
+                gcPID = parsed
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertGreaterThan(gcPID, 1, "grandchild process should have started")
+        defer { if gcPID > 1 { _ = kill(gcPID, SIGKILL) } }
+        XCTAssertEqual(kill(gcPID, 0), 0, "grandchild should be alive before pty.close()")
+
+        // Give the grandchild a moment to settle into its own session before closing.
+        Thread.sleep(forTimeInterval: 0.15)
+        pty.close()
+
+        // Wait past killGrace (2.5s) for SIGKILL escalation to terminate the TERM-ignoring grandchild.
+        let killDeadline = Date().addingTimeInterval(6)
+        var stillAlive = true
+        while Date() < killDeadline {
+            if kill(gcPID, 0) != 0 {
+                stillAlive = false
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertFalse(stillAlive, "setsid+SIGHUP/SIGTERM-ignoring grandchild must be killed on pty.close()")
+    }
 }
