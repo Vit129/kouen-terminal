@@ -34,6 +34,8 @@ commit/push/merge via `commit-push-merge.sh`, graceful install (`install-gracefu
 `CHANGELOG.md` with git-cliff and create the tag and GitHub release. Older minor versions roll into
 `docs/CHANGELOG-archive.md` automatically. The run ends by comparing the running daemon's build with
 the app's; on mismatch it offers to run `kouen-cli install`.
+Confirm the result with `kouen-cli version --json` after the run: a mismatch warning printed during the
+run can be stale (the daemon may finish restarting after it), so the live version is the proof.
 
 ## Full local signing path (needs a Developer ID cert; not currently used)
 
