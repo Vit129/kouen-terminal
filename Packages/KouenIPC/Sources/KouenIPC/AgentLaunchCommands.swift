@@ -176,6 +176,11 @@ public enum AgentLaunchCommands {
         return launch(kind: kind, mode: mode, cwd: cwd)
     }
 
+    /// Opens Claude Code's interactive picker of the account's cloud sessions (including ones
+    /// started from the phone or claude.ai/code, which never leave a transcript on this Mac) and
+    /// pulls the chosen one, with its branch, into the pane.
+    public static let claudeTeleportPicker = "claude --teleport"
+
     public static func resume(kind: AgentKind, sessionID: String, mode: AgentSessionMode = .local) -> String {
         resume(kind: kind, sessionID: sessionID, mode: mode, model: nil, effort: nil)
     }

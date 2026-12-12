@@ -520,7 +520,7 @@ final class RealPtyLifecycleTests: XCTestCase {
     /// terminate HUP/TERM-ignoring descendants even after `RealPty` has been deallocated.
     func testCloseEscalatesToSIGKILLForChildEvenAfterPtyDeallocates() throws {
         var pty: RealPty? = try makePty()
-        weak let weakPty = pty
+        weak var weakPty = pty  // `weak let` (SE-0481) needs Swift 6.2; Linux CI toolchain is older
 
         let pidFile = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("kouen-dealloc-child-\(UUID().uuidString).pid")

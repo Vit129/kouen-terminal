@@ -9,6 +9,7 @@ public struct AgentSessionHistoryView: View {
     var onResume: ((AgentSessionRecord) -> Void)?
     var onHandoff: ((AgentSessionRecord, AgentKind) -> Void)?
     var onGoToTab: ((AgentSessionRecord) -> Void)?
+    var onTeleportCloudSession: (() -> Void)?
     var isVisible: () -> Bool
 
     @FocusState private var isSearchFocused: Bool
@@ -19,12 +20,14 @@ public struct AgentSessionHistoryView: View {
         onResume: ((AgentSessionRecord) -> Void)? = nil,
         onHandoff: ((AgentSessionRecord, AgentKind) -> Void)? = nil,
         onGoToTab: ((AgentSessionRecord) -> Void)? = nil,
+        onTeleportCloudSession: (() -> Void)? = nil,
         isVisible: @escaping () -> Bool = { true }
     ) {
         self.model = model
         self.onResume = onResume
         self.onHandoff = onHandoff
         self.onGoToTab = onGoToTab
+        self.onTeleportCloudSession = onTeleportCloudSession
         self.isVisible = isVisible
     }
 
@@ -65,13 +68,27 @@ public struct AgentSessionHistoryView: View {
             .padding(.bottom, KouenDesign.Spacing.xs)
 
             // Scope selector follows the active workspace, project, or full history index.
-            Picker("", selection: $model.selectedScope) {
-                ForEach(HistoryScope.allCases) { scope in
-                    Text(scope.rawValue).tag(scope)
+            HStack(spacing: 6) {
+                Picker("", selection: $model.selectedScope) {
+                    ForEach(HistoryScope.allCases) { scope in
+                        Text(scope.rawValue).tag(scope)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                if let onTeleportCloudSession {
+                    // Sessions started from the phone or claude.ai/code leave nothing on this Mac to
+                    // scan, so History can't list them; the CLI's own picker can.
+                    Button(action: onTeleportCloudSession) {
+                        Image(systemName: "icloud.and.arrow.down")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color(nsColor: c.textSecondary))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Teleport a cloud session (phone / claude.ai) into a new tab — claude --teleport")
+                    .accessibilityLabel("Teleport cloud session")
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
             .padding(.horizontal, KouenDesign.Spacing.sm)
             .padding(.bottom, KouenDesign.Spacing.xs)
 
