@@ -250,7 +250,7 @@ kouen/
 │   └── kouen-mcp/Sources/KouenMCP/ # MCP server (77 tools): ToolRegistry, KouenBrowserTools,
 │                                     # KouenDaemonTools, stdio + SSE transports, ToolPolicy
 ├── Tests/                         # one dir per package/tool + KouenAppTests, KouenCLITests,
-│                                  # KouenMCPTests, KouenRobotTests, robot/ (Robot Framework)
+│                                  # KouenMCPTests, KouenUITests (XCUITest via project.yml)
 ├── Scripts/                       # build-release, package-app, preview.sh, install-graceful.sh,
 │                                  # full-cycle.sh, bump-version.sh, generate-release-notes.swift,
 │                                  # create-dmg.sh, sign-and-notarize.sh, finalize-release.sh, completions/

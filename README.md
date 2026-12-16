@@ -15,7 +15,7 @@ make preview   # run an isolated development build
 
 ```sh
 swift test
-Tests/robot/run.sh
+xcodegen generate && xcodebuild test -project Kouen.xcodeproj -scheme Kouen -destination platform=macOS -only-testing:KouenUITests
 ```
 
 ## Folders
@@ -23,7 +23,7 @@ Tests/robot/run.sh
 - `Apps/Kouen/Sources/KouenApp/` — macOS application and UI
 - `Packages/` — shared core, settings, terminal, daemon, and supporting libraries
 - `Tools/` — CLI and MCP server
-- `Tests/` — Swift test targets and Robot Framework checks
+- `Tests/` — Swift test targets (`swift test`) and XCUITests (`Tests/KouenUITests/`)
 - `docs/` — user guides and reference documentation
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for package dependencies and [docs/USAGE.md](docs/USAGE.md) for install and CLI instructions.
