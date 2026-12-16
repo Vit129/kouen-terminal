@@ -1,0 +1,23 @@
+Packages/KouenCore/Sources/KouenCore/Shell/ShellIntegration.swift
+  s_26df41bb3c0722::t_741c57336770ae 156,326
+docs/shell-integration/kouen.bash
+  s_26df41bb3c0722::t_741c57336770ae 32
+docs/shell-integration/kouen.zsh
+  s_26df41bb3c0722::t_741c57336770ae 38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "38d24ca28fc9ab86bf16e845d4a2105895b4c96a",
+  "prompts": {},
+  "sessions": {
+    "s_26df41bb3c0722": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "89ae6011-916a-41fd-8194-27e060bdfb6d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
