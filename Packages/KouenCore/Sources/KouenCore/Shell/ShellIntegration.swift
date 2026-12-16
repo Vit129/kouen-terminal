@@ -153,7 +153,7 @@ public enum ShellIntegration {
       claude() {
         local a resume=0 rc=0
         case "$1" in
-          agents|attach|auth|auto-mode|doctor|gateway|import|install|logs|mcp|plugin|plugins|project|respawn|rm|setup-token|stop|kill|ultrareview|update|upgrade) __kouen_claude_next "$@"; return ;;
+          agents|attach|auth|auto-mode|doctor|gateway|import|install|logs|mcp|plugin|plugins|project|respawn|rm|setup-token|stop|kill|ultrareview|update|upgrade|remote-control|rc) __kouen_claude_next "$@"; return ;;
         esac
         for a in "$@"; do
           case "$a" in
@@ -323,7 +323,7 @@ public enum ShellIntegration {
       claude() {
         local a resume=0 rc=0
         case "$1" in
-          agents|attach|auth|auto-mode|doctor|gateway|import|install|logs|mcp|plugin|plugins|project|respawn|rm|setup-token|stop|kill|ultrareview|update|upgrade) __kouen_claude_next "$@"; return ;;
+          agents|attach|auth|auto-mode|doctor|gateway|import|install|logs|mcp|plugin|plugins|project|respawn|rm|setup-token|stop|kill|ultrareview|update|upgrade|remote-control|rc) __kouen_claude_next "$@"; return ;;
         esac
         for a in "$@"; do
           case "$a" in
