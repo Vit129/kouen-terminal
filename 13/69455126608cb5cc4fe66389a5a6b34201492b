@@ -1,0 +1,14 @@
+rules/build-release.md
+  h_d82339d8725694 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1369455126608cb5cc4fe66389a5a6b34201492b",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
