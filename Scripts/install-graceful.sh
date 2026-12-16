@@ -14,6 +14,21 @@
 #   Scripts/install-graceful.sh --no-build # skip build, install existing Kouen.app
 set -euo pipefail
 
+# Run a bash snippet fully detached: own session and process group, no controlling tty.
+# The install may restart the daemon, which tears down the Kouen pane running this script and
+# kills that pane's whole process group — `nohup … &` stayed in it and died before copying
+# the app. `setsid` (via the system perl; macOS ships no setsid binary) puts the installer out
+# of reach of that teardown.
+detach_run() {
+  local snippet="$1" log="$2"
+  /usr/bin/perl -MPOSIX=setsid -e 'fork and exit; setsid; exec @ARGV' \
+    /bin/bash -c "$snippet" </dev/null >>"$log" 2>&1
+}
+
+if [[ "${KOUEN_INSTALL_LIB_ONLY:-0}" == "1" ]]; then
+  return 0 2>/dev/null || exit 0
+fi
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
@@ -121,7 +136,7 @@ if pgrep -x Kouen > /dev/null 2>&1; then
 
   echo "==> Scheduling background installer..."
   # Hand install + relaunch off to a process that survives Kouen dying.
-  nohup bash -c "
+  detach_run "
     echo '-- waiting for Kouen GUI to exit'
     for i in \$(seq 1 600); do
       pgrep -x Kouen > /dev/null 2>&1 || break
@@ -151,7 +166,7 @@ $STOP_DAEMON_LINES
     echo '-- launching'
     open '$DEST_ABS'
     echo '-- done'
-  " >> "$LOG" 2>&1 &
+  " "$LOG"
 
   echo "==> Quitting Kouen — will restart with new build momentarily..."
   echo "    (log: $LOG)"
