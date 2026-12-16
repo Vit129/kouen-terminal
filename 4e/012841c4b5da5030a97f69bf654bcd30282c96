@@ -1,0 +1,55 @@
+ARCHITECTURE.md
+  s_7babe3fb073c0d::t_1d6098235bb8b7 68,77,99,284-285,365
+CONTEXT.md
+  s_7babe3fb073c0d::t_ba182b1a04bcf6 95,98
+PRODUCT.md
+  s_7babe3fb073c0d::t_893be0e7ce3edb 31,54
+Packages/KouenDaemon/Sources/KouenDaemon/ClaudeAdapter.swift
+  s_7babe3fb073c0d::t_0884ef0dd0f9ce 47
+Packages/KouenDaemon/Sources/KouenDaemon/CodexAdapter.swift
+  s_7babe3fb073c0d::t_7cfe38bbec6b81 19
+Packages/KouenDaemon/Sources/KouenDaemon/RealPty.swift
+  s_7babe3fb073c0d::t_79c216b6c4a6d5 1512,1519-1520,1523
+Packages/KouenIPC/Sources/KouenIPC/AgentExecutionProfile.swift
+  s_7babe3fb073c0d::t_c13e495fc2e0d5 4
+Packages/KouenIPC/Sources/KouenIPC/AgentProviderDescriptor.swift
+  s_7babe3fb073c0d::t_c004dc80d71e72 60
+Packages/KouenIPC/Sources/KouenIPC/IPCMessage.swift
+  s_7babe3fb073c0d::t_574e1ce2ad6316 57,87-88
+Scripts/kouen-parallel-team.sh
+  s_7babe3fb073c0d::t_b41455adab6ab0 333,335
+Tests/KouenCoreTests/IPCCodecTests.swift
+  s_7babe3fb073c0d::t_d839dbb64f7657 46
+Tests/KouenDaemonTests/DaemonAsyncReplyRoutingTests.swift
+  s_7babe3fb073c0d::t_47e71d85d2f0c9 5
+Tests/KouenDaemonTests/RealPtyLifecycleTests.swift
+  s_7babe3fb073c0d::t_6aebfe79cd6d80 284
+Tools/kouen-mcp/Sources/KouenMCP/KouenDaemonTools.swift
+  s_7babe3fb073c0d::t_0f99ffb2cc09bf 508
+Tools/kouen-mcp/Sources/KouenMCP/ToolRegistry.swift
+  s_7babe3fb073c0d::t_33cc928d3462d2 1201
+docs/features.md
+  s_7babe3fb073c0d::t_ea22f34d22f589 25
+docs/mcp-tools.md
+  s_7babe3fb073c0d::t_5f4042d6dc93e0 43
+docs/orca-and-parallel-teams.md
+  s_7babe3fb073c0d::t_f0df583889d176 67
+docs/orchestrator-contract.md
+  s_7babe3fb073c0d::t_cb6ac3ddc59852 174,197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4e012841c4b5da5030a97f69bf654bcd30282c96",
+  "prompts": {},
+  "sessions": {
+    "s_7babe3fb073c0d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7cc20209-180d-4dda-b95d-51a3083614f9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
