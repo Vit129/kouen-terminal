@@ -1,0 +1,19 @@
+Packages/KouenCore/Sources/KouenCore/ReleaseNotes/GeneratedReleaseNotes.swift
+  s_b05d22bbbdb8b9::t_5b4a9e8a36067b 1,8-9,12-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "07a5c5c92ce9194e3cec6074458d4db047fa5363",
+  "prompts": {},
+  "sessions": {
+    "s_b05d22bbbdb8b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da52fce2-bc46-4776-a649-1571455217aa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
