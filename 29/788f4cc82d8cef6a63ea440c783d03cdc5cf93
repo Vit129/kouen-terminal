@@ -1,0 +1,28 @@
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/KouenSidebarPanelViewController+SessionMenu.swift
+  s_ae797928e3751e::t_a0f8937b250ab6 65
+Apps/Kouen/Sources/KouenApp/UI/Terminal/TerminalTabBarView.swift
+  s_ae797928e3751e::t_ee0a626b8447fd 622,683,685
+CHANGELOG.md
+  h_d82339d8725694 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "29788f4cc82d8cef6a63ea440c783d03cdc5cf93",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_ae797928e3751e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fa717e4f-f774-42d2-84de-aea6a382fa0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
