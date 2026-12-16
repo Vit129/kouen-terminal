@@ -619,7 +619,7 @@ private struct TabPillView: View {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(Color(c.accent))
-                    .help("Kept running after quit")
+                    .help("Pinned: kept running after quit")
             }
 
             if isHovered {
@@ -680,9 +680,9 @@ private struct TabPillView: View {
                 model.delegate?.tabBarDidRequestTogglePersistent(tabID: tab.id)
             } label: {
                 if tab.persistent {
-                        Label("Keep Tab Running After Quit", systemImage: "checkmark")
+                        Label("Pin Tab — Keep Running After Quit", systemImage: "checkmark")
                     } else {
-                        Text("Keep Tab Running After Quit")
+                        Text("Pin Tab — Keep Running After Quit")
                     }
             }
             Divider()

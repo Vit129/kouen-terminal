@@ -62,7 +62,7 @@ extension KouenSidebarPanelViewController {
         // so the title says as much rather than hiding the control.
         let globallyKept = SessionCoordinator.shared.snapshot.keepSessionsOnQuit
         let pin = NSMenuItem(
-            title: globallyKept ? "Keep running after quit (all sessions kept)" : "Keep running after quit",
+            title: globallyKept ? "Pin Session — Keep Running After Quit (all sessions kept)" : "Pin Session — Keep Running After Quit",
             action: #selector(toggleSessionPersistent(_:)),
             keyEquivalent: ""
         )
