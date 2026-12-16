@@ -6,10 +6,10 @@
 extension ReleaseNotes {
     public static let current = ReleaseNotes(
         version: "4.30.1",
-        changelogDigest: "9306e77feb08b436",
+        changelogDigest: "a3e1346830baf1aa",
         sections: [
             Section(title: "Fixed", items: [
-                "Join soft-wrapped rows when copying selection",
+                "Join soft-wrapped rows when copying selection (release v4.30.1) (fda5e7a)",
             ]),
         ]
     )
