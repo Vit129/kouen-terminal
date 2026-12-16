@@ -5,6 +5,23 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.30.2] - 2026-12-16
+
+### Fixed
+- Pass claude rc/remote-control subcommands through
+
+
+### Changed
+- Structure KouenUITests with Screen Objects and SharedFixtures ([`8371901`](https://github.com/Vit129/kouen-terminal/commit/83719018b16e1e1741cbc3484086b5249085bdf7))
+
+### Documentation
+- Point pre-build guard gate at XCTest suites ([`c634fef`](https://github.com/Vit129/kouen-terminal/commit/c634fef5b99da18a140b86fc9e26193420394bbb))
+
+### Fixed
+- Regenerate release notes for v4.30.1 ([`7f98232`](https://github.com/Vit129/kouen-terminal/commit/7f9823274db3b1028219ddaca23811a3be114966))
+- Pass claude rc/remote-control subcommands through unchanged ([#237](https://github.com/Vit129/kouen-terminal/pull/237)) ([`7310a88`](https://github.com/Vit129/kouen-terminal/commit/7310a88f447a885bdd8e2f39051a620c904d0bf2))
+
+
 ## [4.30.1] - 2026-12-16
 
 ### Fixed
