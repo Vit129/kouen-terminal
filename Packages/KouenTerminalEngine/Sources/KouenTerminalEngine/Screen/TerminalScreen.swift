@@ -444,6 +444,13 @@ final class TerminalScreen {
         return Array(cells[row * cols ..< (row + 1) * cols])
     }
 
+    /// Whether virtual line `index` ended in a soft autowrap onto `index + 1`.
+    func bufferLineWrapped(_ index: Int) -> Bool {
+        guard index >= 0, index < bufferLineCount else { return false }
+        if index < history.count { return history[index].wrapped }
+        return rowWrapped[index - history.count]
+    }
+
     // MARK: - Semantic prompts (OSC 133 shell integration)
 
     /// OSC 133;A — mark the cursor's row as a shell prompt line (exit unknown until 133;D).

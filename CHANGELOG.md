@@ -5,6 +5,12 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.30.1] - 2026-12-16
+
+### Fixed
+- Join soft-wrapped rows when copying selection
+
+
 ## [4.30.0] - 2026-12-16
 
 ### Added

@@ -66,6 +66,9 @@ public final class KouenGridTerminal {
     public var bufferLineCount: Int { emulator.bufferLineCount }
     public func bufferLine(_ index: Int) -> [TerminalGridCell] { emulator.bufferLine(index) }
 
+    /// Whether virtual line `index` ended in a soft autowrap onto `index + 1`.
+    public func isBufferLineWrapped(_ index: Int) -> Bool { emulator.isBufferLineWrapped(index) }
+
     /// OSC 133 shell-prompt rows (copy-mode view space), oldest first.
     public var promptRows: [Int] { emulator.promptRows }
     /// The OSC 133 semantic mark on a copy-mode-space line, or nil.

@@ -291,4 +291,39 @@ final class CopyModeReducerTests: XCTestCase {
         XCTAssertEqual(s.viewportCursor(rows: 4)?.row, 2)
         XCTAssertEqual(s.scrollbackOffset(historyCount: 4), 0) // viewTop4, hist4 → offset 0 (live)
     }
+
+    func testCharAndLineSelectionJoinsSoftWrappedRows() {
+        struct WrappedGrid: CopyModeGridSource {
+            let rows: [String]
+            let wrapped: Set<Int>
+            var totalLines: Int { rows.count }
+            var viewportRows: Int { rows.count }
+            var columns: Int { 6 }
+            func line(_ index: Int) -> [TerminalGridCell] {
+                var cells = Array(repeating: TerminalGridCell.blank, count: 6)
+                for (i, ch) in rows[index].prefix(6).enumerated() {
+                    cells[i] = TerminalGridCell(codepoint: ch.unicodeScalars.first!.value)
+                }
+                return cells
+            }
+            func isLineWrapped(_ index: Int) -> Bool { wrapped.contains(index) }
+        }
+        let grid = WrappedGrid(rows: ["abcdef", "ghij  ", "klm   "], wrapped: [0])
+
+        var s = CopyModeReducer.initialState(grid: grid, cursorLine: 0, cursorColumn: 0)
+        s = reduce(s, .beginSelection, grid)
+        s = reduce(s, .cursorDown, grid)
+        s = reduce(s, .cursorDown, grid)
+        s = reduce(s, .cursorRight, grid)
+        s = reduce(s, .cursorRight, grid)
+        XCTAssertEqual(CopyModeReducer.reduce(s, .copySelectionAndCancel, grid: grid).effect,
+                       .copyAndCancel("abcdefghij\nklm"))
+
+        var lineSel = CopyModeReducer.initialState(grid: grid, cursorLine: 0, cursorColumn: 0)
+        lineSel = reduce(lineSel, .selectLine, grid)
+        lineSel = reduce(lineSel, .cursorDown, grid)
+        lineSel = reduce(lineSel, .cursorDown, grid)
+        XCTAssertEqual(CopyModeReducer.reduce(lineSel, .copySelectionAndCancel, grid: grid).effect,
+                       .copyAndCancel("abcdefghij\nklm"))
+    }
 }

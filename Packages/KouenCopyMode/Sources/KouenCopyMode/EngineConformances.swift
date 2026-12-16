@@ -9,6 +9,7 @@ extension TerminalEmulator: CopyModeGridSource {
     public var viewportRows: Int { rows }
     public var columns: Int { cols }
     public func line(_ index: Int) -> [TerminalGridCell] { bufferLine(index) }
+    public func isLineWrapped(_ index: Int) -> Bool { isBufferLineWrapped(index) }
 }
 
 extension KouenGridTerminal: CopyModeGridSource {
@@ -16,4 +17,5 @@ extension KouenGridTerminal: CopyModeGridSource {
     public var viewportRows: Int { rowCount }
     // `columns` is already a member of KouenGridTerminal and satisfies the requirement.
     public func line(_ index: Int) -> [TerminalGridCell] { bufferLine(index) }
+    public func isLineWrapped(_ index: Int) -> Bool { isBufferLineWrapped(index) }
 }
