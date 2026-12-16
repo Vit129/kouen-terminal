@@ -1,0 +1,23 @@
+Packages/KouenTerminalKit/Sources/KouenTerminalKit/KouenTerminalSurfaceView+Find.swift
+  s_7babe3fb073c0d::t_813c50de99f777 483-484,487,491-505,510-515,525-526,540-542
+Tests/KouenCopyModeTests/CopyModeReducerTests.swift
+  s_7babe3fb073c0d::t_b6cac9b525291d 294-328
+Tests/KouenTerminalKitTests/SoftWrapCopyTests.swift
+  s_7babe3fb073c0d::t_d90fa3f83642c2 1-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fda5e7a9029777f59acf8299d006525470b5ee5b",
+  "prompts": {},
+  "sessions": {
+    "s_7babe3fb073c0d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7cc20209-180d-4dda-b95d-51a3083614f9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
