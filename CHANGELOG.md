@@ -5,6 +5,13 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.30.3] - 2026-12-16
+
+### Fixed
+- Pin labels and session pin icon on tabs
+
+
+
 ## [4.30.2] - 2026-12-16
 
 ### Changed
