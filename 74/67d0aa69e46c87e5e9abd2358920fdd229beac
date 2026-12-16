@@ -1,0 +1,16 @@
+README.md
+  h_d82339d8725694 18,26
+docs/AGENT-HANDBOOK.md
+  h_d82339d8725694 253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7467d0aa69e46c87e5e9abd2358920fdd229beac",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
