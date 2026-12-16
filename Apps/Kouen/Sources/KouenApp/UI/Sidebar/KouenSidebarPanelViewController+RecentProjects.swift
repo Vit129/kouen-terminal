@@ -28,6 +28,20 @@ extension KouenSidebarPanelViewController {
                 item.representedObject = path
                 menu.addItem(item)
             }
+            // Pull a cloud session (phone / claude.ai) back into a chosen project: teleport only
+            // finds a session whose repo matches the cwd, so pick the project here.
+            menu.addItem(.separator())
+            let teleport = NSMenuItem(title: "Teleport Cloud Session Into", action: nil, keyEquivalent: "")
+            let submenu = NSMenu()
+            for path in recents {
+                let item = NSMenuItem(title: (path as NSString).lastPathComponent, action: #selector(teleportIntoRecentProject(_:)), keyEquivalent: "")
+                item.target = self
+                item.toolTip = path
+                item.representedObject = path
+                submenu.addItem(item)
+            }
+            teleport.submenu = submenu
+            menu.addItem(teleport)
         }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height), in: sender)
     }
@@ -40,6 +54,11 @@ extension KouenSidebarPanelViewController {
             return
         }
         SessionCoordinator.shared.addSession(to: id, cwd: path, name: (path as NSString).lastPathComponent)
+    }
+
+    @objc private func teleportIntoRecentProject(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+        teleportCloudSession(projectPath: path)
     }
 
     @objc func sessionDoubleClick() {

@@ -20,4 +20,10 @@ final class TeleportCloudSessionTests: XCTestCase {
             NSHomeDirectory()
         )
     }
+
+    func testTeleportDirectoryUsesProjectPathOverActivePane() {
+        let project = FileManager.default.temporaryDirectory.path
+        // The Recent Projects menu passes the project root in place of the active pane cwd.
+        XCTAssertEqual(KouenSidebarPanelViewController.teleportDirectory(activeCWD: project), project)
+    }
 }

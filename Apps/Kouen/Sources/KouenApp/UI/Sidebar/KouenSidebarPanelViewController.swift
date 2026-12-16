@@ -661,8 +661,9 @@ final class KouenSidebarPanelViewController: NSViewController {
     /// Opens `claude --teleport` in a new session at the active pane's directory, so a cloud
     /// session started from the phone or claude.ai/code (invisible to History's scan) can be
     /// picked and pulled into this Mac. Teleport needs the matching repo as its cwd.
-    private func teleportCloudSession() {
-        let cwd = Self.teleportDirectory(activeCWD: sessionHistoryModel.activeCWDProvider())
+    /// `projectPath` pins the directory to a project root (Recent Projects menu); nil uses the active pane.
+    func teleportCloudSession(projectPath: String? = nil) {
+        let cwd = Self.teleportDirectory(activeCWD: projectPath ?? sessionHistoryModel.activeCWDProvider())
         let req = DefaultTerminalLaunchRequest(
             command: AgentLaunchCommands.claudeTeleportPicker,
             cwd: cwd,
