@@ -1,0 +1,21 @@
+Apps/Kouen/Sources/KouenApp/UI/Chrome/ContentAreaViewController.swift
+  s_ae797928e3751e::t_098100316065b6 224,246
+Apps/Kouen/Sources/KouenApp/UI/Terminal/TerminalTabBarView.swift
+  s_ae797928e3751e::t_098100316065b6 51-52,122,126,130,134,141,149,623
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "306cd7f9507cda655cbed8aadc97e46ace287f94",
+  "prompts": {},
+  "sessions": {
+    "s_ae797928e3751e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fa717e4f-f774-42d2-84de-aea6a382fa0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
