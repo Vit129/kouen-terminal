@@ -48,6 +48,8 @@ private final class TerminalTabBarModel {
     var tabs: [Tab] = []
     var activeTabID: TabID?
     var activeSessionID: SessionID?
+    /// The active session is pinned (kept after quit): every tab in it survives, so each shows the pin.
+    var sessionPersistent = false
     var leadingInset: CGFloat = 0
     var trailingInset: CGFloat = 0
     var chromeEpoch: Int = 0
@@ -117,24 +119,26 @@ final class TerminalTabBarView: NSView {
         super.mouseUp(with: event)
     }
 
-    func reload(tabs: [Tab], activeTabID: TabID?, activeSessionID: SessionID? = nil) {
+    func reload(tabs: [Tab], activeTabID: TabID?, activeSessionID: SessionID? = nil, sessionPersistent: Bool = false) {
         if model.tabs != tabs { model.tabs = tabs }
         if model.activeTabID != activeTabID { model.activeTabID = activeTabID }
         if model.activeSessionID != activeSessionID { model.activeSessionID = activeSessionID }
+        if model.sessionPersistent != sessionPersistent { model.sessionPersistent = sessionPersistent }
         resetDrag()
     }
 
-    func refreshMetadata(tabs: [Tab], activeTabID: TabID?, activeSessionID: SessionID? = nil) {
+    func refreshMetadata(tabs: [Tab], activeTabID: TabID?, activeSessionID: SessionID? = nil, sessionPersistent: Bool = false) {
         let currentIDs = model.tabs.map(\.id)
         let newIDs = tabs.map(\.id)
         if currentIDs != newIDs {
-            reload(tabs: tabs, activeTabID: activeTabID, activeSessionID: activeSessionID)
+            reload(tabs: tabs, activeTabID: activeTabID, activeSessionID: activeSessionID, sessionPersistent: sessionPersistent)
             return
         }
 
         guard !tabs.isStableEqual(to: model.tabs)
             || activeTabID != model.activeTabID
             || activeSessionID != model.activeSessionID
+            || sessionPersistent != model.sessionPersistent
         else {
             return
         }
@@ -142,6 +146,7 @@ final class TerminalTabBarView: NSView {
         if model.tabs != tabs { model.tabs = tabs }
         if model.activeTabID != activeTabID { model.activeTabID = activeTabID }
         if model.activeSessionID != activeSessionID { model.activeSessionID = activeSessionID }
+        if model.sessionPersistent != sessionPersistent { model.sessionPersistent = sessionPersistent }
     }
 
     private var heightConstraint: NSLayoutConstraint?
@@ -615,11 +620,11 @@ private struct TabPillView: View {
                 .help(tasks.taskTooltipSummary)
             }
 
-            if tab.persistent {
+            if tab.persistent || model.sessionPersistent {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(Color(c.accent))
-                    .help("Kept running after quit")
+                    .help("Pinned: kept running after quit")
             }
 
             if isHovered {
@@ -680,9 +685,9 @@ private struct TabPillView: View {
                 model.delegate?.tabBarDidRequestTogglePersistent(tabID: tab.id)
             } label: {
                 if tab.persistent {
-                        Label("Keep Tab Running After Quit", systemImage: "checkmark")
+                        Label("Pin Tab — Keep Running After Quit", systemImage: "checkmark")
                     } else {
-                        Text("Keep Tab Running After Quit")
+                        Text("Pin Tab — Keep Running After Quit")
                     }
             }
             Divider()

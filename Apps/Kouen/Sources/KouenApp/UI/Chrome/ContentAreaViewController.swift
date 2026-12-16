@@ -221,7 +221,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
             return tab
         }
         let activeTabID = workspace.activeSession?.activeTab?.id ?? workspace.activeSession?.tabs.first?.id
-        tabBar.reload(tabs: sessionTabs, activeTabID: activeTabID, activeSessionID: workspace.activeSession?.id)
+        tabBar.reload(tabs: sessionTabs, activeTabID: activeTabID, activeSessionID: workspace.activeSession?.id, sessionPersistent: workspace.activeSession?.persistent ?? false)
     }
 
     /// The window-level sidebar toggle (`MainSplitViewController.sidebarToggle`) now lives in
@@ -243,7 +243,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
             return tab
         }
         let activeTabID = workspace.activeSession?.activeTab?.id ?? workspace.activeSession?.tabs.first?.id
-        tabBar.refreshMetadata(tabs: sessionTabs, activeTabID: activeTabID, activeSessionID: workspace.activeSession?.id)
+        tabBar.refreshMetadata(tabs: sessionTabs, activeTabID: activeTabID, activeSessionID: workspace.activeSession?.id, sessionPersistent: workspace.activeSession?.persistent ?? false)
     }
 
     // MARK: - TerminalTabBarDelegate
