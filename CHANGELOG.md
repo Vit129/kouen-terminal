@@ -7,10 +7,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
 ## [4.30.2] - 2026-12-16
 
-### Fixed
-- Pass claude rc/remote-control subcommands through
-
-
 ### Changed
 - Structure KouenUITests with Screen Objects and SharedFixtures ([`8371901`](https://github.com/Vit129/kouen-terminal/commit/83719018b16e1e1741cbc3484086b5249085bdf7))
 
@@ -20,7 +16,7 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 ### Fixed
 - Regenerate release notes for v4.30.1 ([`7f98232`](https://github.com/Vit129/kouen-terminal/commit/7f9823274db3b1028219ddaca23811a3be114966))
 - Pass claude rc/remote-control subcommands through unchanged ([#237](https://github.com/Vit129/kouen-terminal/pull/237)) ([`7310a88`](https://github.com/Vit129/kouen-terminal/commit/7310a88f447a885bdd8e2f39051a620c904d0bf2))
-
+- Pass claude rc/remote-control subcommands through (release v4.30.2) ([`07a5c5c`](https://github.com/Vit129/kouen-terminal/commit/07a5c5c92ce9194e3cec6074458d4db047fa5363))
 
 ## [4.30.1] - 2026-12-16
 
