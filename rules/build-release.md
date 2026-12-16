@@ -11,7 +11,7 @@
 | `swift build --product Kouen` | GUI app only |
 | `swift test` | Full test suite |
 | `swift test --filter <name>` | Filtered test |
-| `Tests/robot/run.sh` | Run BEFORE every build — regression invariants |
+| `swift test --filter BrowserPaneGuardTests --filter MemoryLeakGuardTests --filter EmbeddedAISDLCRemovalTests` | Run BEFORE every build — regression guards (replaces `Tests/robot/run.sh`) |
 | `EXPORT_THEMES=1 swift test --filter ThemeCatalogEmbedTests` | Regenerate `BundledThemesData.swift` after theme edits |
 
 **Release entry point: always `make start`** — never bump version manually.
