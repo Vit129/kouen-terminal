@@ -16,7 +16,7 @@ import KouenCore
 /// always generates its own `thread_id` (visible only in `thread.started`), so unlike Claude,
 /// `id` here is never actually passed to the process. Resuming a specific run would need the
 /// engine to capture and store that reported `thread_id` separately from `id`, which is a
-/// separate not-yet-built slice (see agent-memory/plans/agent-swarm-core/design.md).
+/// separate not-yet-built slice.
 /// `resumeSessionID` therefore only continues an existing Codex session by its own id (e.g.
 /// from History), via `exec resume <id>`.
 ///

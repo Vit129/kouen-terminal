@@ -22,7 +22,7 @@ None of this is a knock on the original — it's a different, more actively-main
 - Embedded browser pane with `kouen-mcp` — AI agents can open URLs, read DOM snapshots, click elements, fill forms, capture screenshots, and inspect network/storage without a separate Playwright process.
 - Headless Claude Code runs — `kouen cc run` (CLI) or `kouenCCRun`/`kouenCCStatus` (`kouen-mcp`) drive `claude` as a real subprocess for one-shot prompts/automations, no pane or human supervision needed.
 - Multi-agent workflows — run Claude Code, Codex, and Gemini CLI in parallel panes with per-agent statusline showing model, context usage, and rate limits.
-- Orchestrator and Agent Swarm — an agent decomposes a goal into Tasks, spawns Worker sessions (interactive or headless via `kouenSpawnWorker`), and drives each toward merge-ready with a bounded auto-fix loop; task status shows inline on tabs and the sidebar. Headless workers accept follow-up turns.
+- Orchestrator — an agent decomposes a goal into Tasks, spawns Worker sessions via `kouenSpawnWorker`, and drives each toward merge-ready with a bounded auto-fix loop; task status shows inline on tabs and the sidebar.
 - Automations — scheduled agent launches with a Jobs fleet view and result viewer (`kouenAutomation*` MCP tools).
 - Worktree-first sessions — lineage and drift tracking per worktree, and auto-isolate that keeps the primary checkout on its own branch.
 - Unified History — Claude Code, Codex, Antigravity, Copilot and VS Code Copilot Chat sessions in one list; resume in place or hand a session off to another agent. ◀ ▶ next to the sidebar toggle step to the previous/next session in list order (same action as ⌘⇧[ / ⌘⇧], not a switch-history stack).

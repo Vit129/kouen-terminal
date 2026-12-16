@@ -281,7 +281,7 @@ final class RealPtyLifecycleTests: XCTestCase {
         XCTAssertEqual(group.wait(timeout: .now() + 8), .success)
     }
 
-    /// Agent Swarm Core Slice 3: OSC 26 is only parsed client-side today
+    /// OSC 26 is only parsed client-side today
     /// (`TerminalEmulator.handleAgentStatus`, driving the GUI's approval-bar UI) — a headless
     /// surface has no GUI to run that parse in. This proves the daemon-side scan added to
     /// `RealPty.handleOutput` updates `AgentDetector`'s daemon-process copy on its own, with

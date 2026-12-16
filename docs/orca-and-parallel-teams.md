@@ -27,11 +27,6 @@ Or via `kouen-mcp` (`kouenWorktreeCreate` requires `repoPath` and `sessionId`, c
 3. `kouenSpawnWorker(agent: "claude", cwd: "<repo>/.kouen-worktrees/feat-my-task", worktreePath: "<repo>/.kouen-worktrees/feat-my-task", parentRepoPath: "<repo>", prompt: "...")`
 4. `kouenSpawnWorker(agent: "agy", cwd: "<repo>/.kouen-worktrees/bugfix-my-task", worktreePath: "<repo>/.kouen-worktrees/bugfix-my-task", parentRepoPath: "<repo>", prompt: "...")`
 
-For background/headless teams, pass `headless: true` with `cwd` (headless workers use `cwd` directly and ignore `worktreePath`) and manage them with `kouenSwarmList`, `kouenSwarmInput`, and `kouenSwarmTerminate`:
-```text
-kouenSpawnWorker(agent: "claude", headless: true, cwd: "<repo>/.kouen-worktrees/bugfix-my-task", prompt: "...")
-```
-
 ---
 
 ## 2. Worktree Sync, Environment Isolation & Merge Preflight
@@ -69,7 +64,7 @@ set -a && source "<repo>/.kouen-worktrees/.env-<role>-<slug>" && set +a
 Because both Kouen and Orca own their own PTY daemon and worktree lifecycle, **do not share or splice their daemons directly**. Connect them at the **MCP / CLI** layer instead:
 
 ### A. Expose `kouen-mcp` to agents running inside Orca
-Add `kouen` to your agent's MCP configuration (for example `~/.claude.json` under `mcpServers`). Mutating tools (`kouenSpawnWorker`, `kouenWorktreeCreate`, `kouenSwarm*`, `kouenBrowser*`) are gated by `ToolPolicy` unless `KOUEN_MCP_ALLOW_CONTROL=1` is set (or allowed in `~/Library/Application Support/Kouen/mcp-policy.json`):
+Add `kouen` to your agent's MCP configuration (for example `~/.claude.json` under `mcpServers`). Mutating tools (`kouenSpawnWorker`, `kouenWorktreeCreate`, `kouenBrowser*`) are gated by `ToolPolicy` unless `KOUEN_MCP_ALLOW_CONTROL=1` is set (or allowed in `~/Library/Application Support/Kouen/mcp-policy.json`):
 ```json
 {
   "mcpServers": {
@@ -106,5 +101,3 @@ When returning to a task or switching between Kouen, Orca, or another terminal:
   ```bash
   agy --conversation <conversation_id>
   ```
-- **Finished Lane A headless swarm worker in Kouen**:
-  Call `kouenSwarmInput(taskId: "<taskId>", text: "<follow-up prompt>")` to resume its CLI session in place.

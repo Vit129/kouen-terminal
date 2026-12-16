@@ -40,7 +40,7 @@ AI agents (Claude Code, Codex, Kiro) can see and interact with the embedded brow
 | Files and commands | `readFile`, `writeFile`, `listDirectory`, `runCommand` |
 | Git | `gitStatus`, `gitDiff`, `gitLog`, `kouenPRStatus` |
 | Code navigation | `kouenFind`, `kouenGrep`, `kouenRecent`, `kouenErrors` |
-| Agents and swarm | `kouenSpawnAgent`, `kouenSpawnWorker`, `kouenSwarmList`, `kouenSwarmInput`, `kouenSwarmTerminate` |
+| Agents | `kouenSpawnAgent`, `kouenSpawnWorker` |
 | Tasks | `kouenTaskList`, `kouenTaskGet`, `kouenTaskCreate`, `kouenTaskUpdate`, `kouenTaskDelete` |
 | Context | `kouenContextResolve` |
 | Worktrees, hosts, projects | `kouenWorktreeList`, `kouenWorktreeCreate`, `kouenWorktreeRemove`, `kouenHostList`, `kouenProjectsList` |

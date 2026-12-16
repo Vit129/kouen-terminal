@@ -330,11 +330,9 @@ Next (via kouen-mcp):
        set -a && source "$REPO_ROOT/.kouen-worktrees/.env-<role>-$SLUG" && set +a
   2. Interactive pane per worktree (pass both cwd and worktreePath):
        kouenSpawnWorker(agent="claude", cwd="<wt_path>", worktreePath="<wt_path>", parentRepoPath="$REPO_ROOT", prompt="...")
-  3. Or headless swarm workers:
-       kouenSpawnWorker(agent="claude", headless=true, cwd="<wt_path>", prompt="...")
-  4. Preflight before merging branches:
+  3. Preflight before merging branches:
        Scripts/kouen-parallel-team.sh $SLUG --repo "$REPO_ROOT" --check
-  5. Resume later from any terminal:
+  4. Resume later from any terminal:
        cd <wt_path> && claude --resume <session_id>
        agy --conversation <conversation_id>
 EOF

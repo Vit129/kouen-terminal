@@ -1020,8 +1020,6 @@ public final class SurfaceRegistry: @unchecked Sendable {
             return .ok // intercepted at connection layer; never reaches here
         case .ccRunStart, .ccRunGet, .ccRunList, .ccRunCancel:
             return .ok // intercepted at connection layer; never reaches here
-        case .swarmSpawn, .swarmSend, .swarmTerminate, .swarmList:
-            return .ok // intercepted at connection layer; never reaches here
         case .workspaceOpen:
             return .error("Workspace open requires asynchronous dispatch")
         case .ping:

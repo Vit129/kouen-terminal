@@ -14,12 +14,6 @@ public final class DaemonServer: @unchecked Sendable {
     /// automation runs. Dispatched directly (see `.ccRunStart` etc. in `handle`), off the
     /// `registry` lock — same reasoning as `handleWaitFor`, its work is genuinely async.
     public let claudeCodeHarness: ClaudeCodeHarness
-    /// Agent Swarm Core: shared fleet DAG both worker lanes report into.
-    public let swarmDAGStore = SwarmDAGStore()
-    /// Agent Swarm Core: fleet spawn/send/terminate, dispatched via `.swarm*` (see `handle`).
-    /// Wired in `init` (not a property initializer) because its closures need `registry`/
-    /// `claudeCodeHarness`, which must already exist.
-    public let swarmWorkerManager: SwarmWorkerManager
     private var listener: DispatchSourceRead?
     private let queue = DispatchQueue(label: "com.vit129.kouen.daemon")
     private var clientBuffers: [Int32: Data] = [:]
@@ -109,59 +103,6 @@ public final class DaemonServer: @unchecked Sendable {
     ) {
         self.claudeCodeHarness = claudeCodeHarness
         registry = SurfaceRegistry(enableVersionBanner: enableVersionBanner, log: log)
-
-        // Built before `registry.onSnapshotCommitted` below: that closure captures `self`
-        // (even weakly), which a class initializer cannot allow until every stored property —
-        // `swarmWorkerManager` included — already has a value. Local aliases (not
-        // `self.registry`/`self.claudeCodeHarness`) so these particular closures don't need to
-        // capture `self` at all — both are reference types, so the alias is the same instance.
-        let registryRef = registry
-        let harness = claudeCodeHarness
-        swarmWorkerManager = SwarmWorkerManager(
-            dagStore: swarmDAGStore,
-            createPTYSurface: { cwd in
-                guard case let .surfaceID(surfaceID) = registryRef.handle(.createSurface(cwd: cwd, shell: nil)) else { return nil }
-                return surfaceID
-            },
-            sendToSurface: { surfaceID, text in
-                _ = registryRef.handle(.send(surfaceID: surfaceID, text: text, origin: .automation))
-            },
-            closeSurface: { surfaceID in
-                _ = registryRef.handle(.closeSurface(surfaceID: surfaceID))
-            },
-            waitForSurfaceReady: { surfaceID, agentKind, timeout in
-                let clock = ContinuousClock()
-                let deadline = clock.now + timeout
-                while clock.now < deadline {
-                    let activity: AgentActivity?
-                    if case let .agentInfo(snapshot) = registryRef.handle(.detectAgent(surfaceID: surfaceID)) {
-                        activity = snapshot?.activity
-                    } else {
-                        activity = nil
-                    }
-                    let output: String
-                    if case let .text(text) = registryRef.handle(.capturePane(surfaceID: surfaceID, includeScrollback: false)) {
-                        output = text
-                    } else {
-                        output = ""
-                    }
-                    if AgentReadinessDetector.isReady(activity: activity, output: output, agentKind: agentKind) {
-                        return true
-                    }
-                    try? await Task.sleep(for: .milliseconds(200))
-                }
-                return false
-            },
-            startHarnessRun: { id, agentKind, prompt, cwd, profile, resumeSessionID in
-                await harness.start(id: id, agentKind: agentKind, prompt: prompt, cwd: cwd, profile: profile, model: nil, effort: nil, resumeSessionID: resumeSessionID)
-            },
-            cancelHarnessRun: { id in
-                await harness.cancel(id: id)
-            },
-            getHarnessRun: { id in
-                await harness.get(id: id)
-            }
-        )
 
         // Push layout changes to snapshot subscribers (the attach-window compositor),
         // replacing its old 0.5s poll. Hop onto the serial queue for FD-safe sends.
@@ -580,60 +521,6 @@ public final class DaemonServer: @unchecked Sendable {
                     self.replyAsync(cancelled ? .ok : .error("run not found or already finished"), to: fd, connection: connectionID)
                 }
                 continue
-            case let .swarmSpawn(lane, agentKindRaw, cwd, initialCommand, role, profile):
-                Task { [weak self] in
-                    guard let self else { return }
-                    let resolvedLane: SwarmLane = lane == "pty" ? .pty : .structured
-                    let agentKind = AgentProviderRegistry.resolveKind(from: agentKindRaw) ?? .generic
-                    let resolvedProfile: AgentExecutionProfile
-                    if let profile {
-                        guard let parsed = AgentExecutionProfile(rawValue: profile) else {
-                            self.replyAsync(.error("invalid profile '\(profile)' — expected 'readonly' or 'edit'"), to: fd, connection: connectionID)
-                            return
-                        }
-                        resolvedProfile = parsed
-                    } else {
-                        resolvedProfile = AgentProviderRegistry.descriptor(for: agentKind).defaultWorkerProfile
-                    }
-                    if resolvedLane == .structured && !ClaudeCodeHarness.hasAdapter(for: agentKind) {
-                        let supported = ClaudeCodeHarness.registeredAgentKinds.map(\.rawValue).joined(separator: ", ")
-                        let msg = "headless: true has no adapter for '\(agentKindRaw)' — supported: \(supported). Pass headless: false (or omit it) to use the interactive pty path."
-                        self.replyAsync(.error(msg), to: fd, connection: connectionID)
-                        return
-                    }
-                    if resolvedLane == .pty && !AgentProviderRegistry.descriptor(for: agentKind).supportsInteractivePrompt {
-                        let msg = "agent '\(agentKindRaw)' does not support interactive prompts and cannot run in pty mode"
-                        self.replyAsync(.error(msg), to: fd, connection: connectionID)
-                        return
-                    }
-                    let node = await self.swarmWorkerManager.spawn(SwarmSpawnSpec(
-                        lane: resolvedLane, agentKind: agentKind, cwd: cwd,
-                        initialCommand: initialCommand, role: role, profile: resolvedProfile
-                    ))
-                    self.replyAsync(.swarmTaskNode(DaemonServer.wireSwarmNode(node)), to: fd, connection: connectionID)
-                }
-                continue
-            case let .swarmSend(taskID, text):
-                Task { [weak self] in
-                    guard let self else { return }
-                    let result = await self.swarmWorkerManager.send(taskID: taskID, text: text)
-                    self.replyAsync(.swarmActionResult(result), to: fd, connection: connectionID)
-                }
-                continue
-            case let .swarmTerminate(taskID):
-                Task { [weak self] in
-                    guard let self else { return }
-                    let result = await self.swarmWorkerManager.terminate(taskID: taskID)
-                    self.replyAsync(.swarmActionResult(result), to: fd, connection: connectionID)
-                }
-                continue
-            case .swarmList:
-                Task { [weak self] in
-                    guard let self else { return }
-                    let snapshot = await self.swarmWorkerManager.snapshot()
-                    self.replyAsync(.swarmFleetSnapshot(DaemonServer.wireSwarmSnapshot(snapshot)), to: fd, connection: connectionID)
-                }
-                continue
             default:
                 break
             }
@@ -738,20 +625,6 @@ public final class DaemonServer: @unchecked Sendable {
             lastAssistantText: summary.lastAssistantText, resultText: summary.resultText,
             totalCostUSD: summary.totalCostUSD, exitCode: summary.exitCode
         )
-    }
-
-    /// Same cross-module conversion reason as `wireSummary` above.
-    private static func wireSwarmNode(_ node: SwarmTaskNode) -> SwarmTaskNodeWire {
-        SwarmTaskNodeWire(
-            id: node.id, parentID: node.parentID, lane: node.lane.rawValue, agentKind: node.agentKind,
-            role: node.role, status: node.status.rawValue, summary: node.summary, tokens: node.tokens,
-            totalCostUSD: node.totalCostUSD, worktreePath: node.worktreePath, surfaceID: node.surfaceID,
-            startedAt: node.startedAt, lastActivityAt: node.lastActivityAt
-        )
-    }
-
-    private static func wireSwarmSnapshot(_ snapshot: SwarmFleetSnapshot) -> SwarmFleetSnapshotWire {
-        SwarmFleetSnapshotWire(nodes: snapshot.nodes.map(wireSwarmNode), generation: snapshot.generation)
     }
 
     private enum WriteOutcome { case complete, wouldBlock, failed }
