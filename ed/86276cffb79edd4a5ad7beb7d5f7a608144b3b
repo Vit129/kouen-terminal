@@ -1,0 +1,14 @@
+CHANGELOG.md
+  h_d82339d8725694 11-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ed86276cffb79edd4a5ad7beb7d5f7a608144b3b",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
