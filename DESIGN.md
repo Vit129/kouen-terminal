@@ -75,4 +75,4 @@ Appearance contains a native “Menu Bar” section with “Show menu bar icon�
 
 ## Mobile
 
-Kouen intentionally has no mobile UI, relay, or PWA; on mobile it is more convenient to use **Termius** (over Tailscale SSH with `kouen-cli new-tab --attach` / `attach-window`), **Claude mobile**, **Antigravity web**, or **Codex in ChatGPT** instead.
+Kouen intentionally has no mobile UI, relay, or PWA; on mobile it is more convenient to use **Claude mobile**, **Antigravity web**, or **Codex in ChatGPT** instead.
