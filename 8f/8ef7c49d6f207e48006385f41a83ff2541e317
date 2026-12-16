@@ -1,0 +1,24 @@
+.gitignore
+  h_d82339d8725694 8
+Apps/Kouen/Sources/KouenApp/UI/Chrome/MainSplitViewController.swift
+  h_d82339d8725694 652
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarWorkspaceViews.swift
+  h_d82339d8725694 267
+Apps/Kouen/Sources/KouenApp/UI/Terminal/TerminalTabBarView.swift
+  h_d82339d8725694 260,653-655
+Tests/KouenUITests/KouenWindowUITests.swift
+  h_d82339d8725694 1-111
+project.yml
+  h_d82339d8725694 41-50,57-60,71-72,77-88,96-97,124,151-152,155-158,163-164,172,242-254,266,276
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8f8ef7c49d6f207e48006385f41a83ff2541e317",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
