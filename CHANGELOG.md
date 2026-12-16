@@ -8,8 +8,7 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 ## [4.30.1] - 2026-12-16
 
 ### Fixed
-- Join soft-wrapped rows when copying selection
-
+- Join soft-wrapped rows when copying selection (release v4.30.1) ([`fda5e7a`](https://github.com/Vit129/kouen-terminal/commit/fda5e7a9029777f59acf8299d006525470b5ee5b))
 
 ## [4.30.0] - 2026-12-16
 
