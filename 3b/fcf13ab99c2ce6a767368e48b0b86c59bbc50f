@@ -1,0 +1,24 @@
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/KouenSidebarPanelViewController.swift
+  s_9aea14586a4ccc::t_0fdca1585bda06 664-666
+Apps/Kouen/Sources/KouenApp/UI/Sidebar/KouenSidebarPanelViewController+RecentProjects.swift
+  s_9aea14586a4ccc::t_0fdca1585bda06 31-44,59-61
+  s_9aea14586a4ccc::t_e98b6e53247622 62-63
+Tests/KouenAppTests/TeleportCloudSessionTests.swift
+  s_9aea14586a4ccc::t_573a3820ac254b 23-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3bfcf13ab99c2ce6a767368e48b0b86c59bbc50f",
+  "prompts": {},
+  "sessions": {
+    "s_9aea14586a4ccc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c5c364b4-e719-4c40-bd05-55d0a9ee1dc5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
