@@ -39,11 +39,25 @@ targets:
       - package: Kouen
         product: KouenCore
       - package: Kouen
+        product: KouenGit
+      - package: Kouen
+        product: KouenIPC
+      - package: Kouen
+        product: KouenSettings
+      - package: Kouen
+        product: KouenCommands
+      - package: Kouen
+        product: KouenTerminalEngine
+      - package: Kouen
         product: KouenTerminalKit
       - package: Kouen
         product: KouenTerminalRenderer
       - package: Kouen
         product: KouenTheme
+      - package: Kouen
+        product: KouenLSP
+      - package: Kouen
+        product: KouenSyntaxResources
       - package: Kouen
         product: KouenOnboarding
       # Sparkle ships as a binary xcframework via SPM; Xcode auto-embeds + code-signs
@@ -54,12 +68,24 @@ targets:
       - package: Sparkle
         product: Sparkle
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: com.vit129.kouen
-      INFOPLIST_FILE: Apps/Kouen/Sources/KouenApp/Resources/Info.plist
+      PRODUCT_BUNDLE_IDENTIFIER: com.vit129.kouen.preview
+      INFOPLIST_FILE: $(DERIVED_FILE_DIR)/Info-Preview.plist
       CODE_SIGN_ENTITLEMENTS: Kouen.entitlements
       SWIFT_VERSION: "6.0"
       MACOSX_DEPLOYMENT_TARGET: "15.0"
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      OTHER_SWIFT_FLAGS: "$(inherited) -package-name $(SRCROOT:file:c99extidentifier)"
+    preBuildScripts:
+      - name: Generate Preview Info.plist
+        script: |
+          set -euo pipefail
+          mkdir -p "$DERIVED_FILE_DIR"
+          cp "$SRCROOT/Apps/Kouen/Sources/KouenApp/Resources/Info.plist" "$DERIVED_FILE_DIR/Info-Preview.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $PRODUCT_BUNDLE_IDENTIFIER" "$DERIVED_FILE_DIR/Info-Preview.plist"
+        inputFiles:
+          - $(SRCROOT)/Apps/Kouen/Sources/KouenApp/Resources/Info.plist
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/Info-Preview.plist
     postBuildScripts:
       - name: Copy Bundled Tools
         script: |
@@ -67,6 +93,8 @@ targets:
           mkdir -p "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH"
           cp "$BUILT_PRODUCTS_DIR/KouenDaemon" "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/KouenDaemon"
           cp "$BUILT_PRODUCTS_DIR/kouen-cli" "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/kouen-cli"
+          /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/KouenDaemon"
+          /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/kouen-cli"
         inputFiles:
           - $(BUILT_PRODUCTS_DIR)/KouenDaemon
           - $(BUILT_PRODUCTS_DIR)/kouen-cli
@@ -93,7 +121,7 @@ targets:
       # warning about KouenDaemonCore-Swift.h.
       SWIFT_INSTALL_OBJC_HEADER: NO
       DEFINES_MODULE: NO
-      OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -fmodule-map-file=$(GENERATED_MODULEMAP_DIR)/CKouenSys.modulemap"
+      OTHER_SWIFT_FLAGS: "$(inherited) -package-name $(SRCROOT:file:c99extidentifier) -Xcc -fmodule-map-file=$(GENERATED_MODULEMAP_DIR)/CKouenSys.modulemap"
   KouenDaemon:
     type: tool
     platform: macOS
@@ -121,11 +149,19 @@ targets:
       - package: Kouen
         product: KouenCore
       - package: Kouen
+        product: KouenGit
+      - package: Kouen
         product: KouenTerminalEngine
+      - package: Kouen
+        product: KouenCopyMode
+      - package: Kouen
+        product: KouenCompositor
       - package: Kouen
         product: KouenTerminalKit
       - package: Kouen
         product: KouenTheme
+      - package: Kouen
+        product: KouenLSP
       - package: Kouen
         product: CKouenSys
     settings:
@@ -133,7 +169,7 @@ targets:
       PRODUCT_NAME: kouen-cli
       SWIFT_VERSION: "6.0"
       MACOSX_DEPLOYMENT_TARGET: "15.0"
-      OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -fmodule-map-file=$(GENERATED_MODULEMAP_DIR)/CKouenSys.modulemap"
+      OTHER_SWIFT_FLAGS: "$(inherited) -package-name $(SRCROOT:file:c99extidentifier) -Xcc -fmodule-map-file=$(GENERATED_MODULEMAP_DIR)/CKouenSys.modulemap"
   KouenCoreTests:
     type: bundle.unit-test
     platform: macOS
@@ -203,6 +239,19 @@ targets:
       GENERATE_INFOPLIST_FILE: YES
       SWIFT_VERSION: "6.0"
       MACOSX_DEPLOYMENT_TARGET: "15.0"
+  KouenUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - Tests/KouenUITests
+    dependencies:
+      - target: Kouen
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.vit129.kouen.KouenUITests
+      GENERATE_INFOPLIST_FILE: YES
+      SWIFT_VERSION: "6.0"
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+      TEST_TARGET_NAME: Kouen
 schemes:
   Kouen:
     build:
@@ -214,6 +263,7 @@ schemes:
         KouenDaemonTests: [test]
         KouenTerminalKitTests: [test]
         KouenCopyModeTests: [test]
+        KouenUITests: [test]
     run:
       config: Debug
     test:
@@ -223,3 +273,4 @@ schemes:
         - KouenDaemonTests
         - KouenTerminalKitTests
         - KouenCopyModeTests
+        - KouenUITests

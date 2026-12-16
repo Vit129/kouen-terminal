@@ -257,6 +257,7 @@ private struct TerminalTabBarBody: View {
                     }
                     .buttonStyle(TabBarIconButtonStyle())
                     .help("New tab (Option-click for agent)")
+                    .accessibilityIdentifier("btn_newTab_tabBar")
 
                     Button {
                         openAgentPicker()
@@ -649,6 +650,9 @@ private struct TabPillView: View {
             y: isActive ? 1 : 0
         )
         .contentShape(RoundedRectangle(cornerRadius: KouenDesign.Radius.card, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tab_item_tabBar")
+        .accessibilityAddTraits(isActive ? .isSelected : [])
         .onHover { hovered in
             isHovered = hovered
         }

@@ -264,6 +264,7 @@ struct SidebarTabBarView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(width: 172) // 4 icons (Sessions 0, Files 1, Jobs 2, History 3)
+            .accessibilityIdentifier("tab_sidebarTabs_sidebar")
 
             Spacer()
         }

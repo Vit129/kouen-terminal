@@ -5,6 +5,7 @@ build/
 .benchmark-results/
 .swiftpm/
 DerivedData/
+Kouen.xcodeproj/
 *.xcodeproj/xcuserdata/
 *.xcworkspace/xcuserdata/
 *.pbxuser

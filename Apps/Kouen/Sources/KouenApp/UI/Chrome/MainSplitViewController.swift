@@ -649,6 +649,7 @@ final class MainSplitViewController: NSViewController {
         sidebarToggle.target = self
         sidebarToggle.action = #selector(toggleSidebarButtonClicked)
         sidebarToggle.translatesAutoresizingMaskIntoConstraints = false
+        sidebarToggle.setAccessibilityIdentifier("btn_toggleSidebar_mainWindow")
 
         // Target is MenuTarget.shared, not self — same selector the "Previous/Next Session" menu
         // items (and ⌘⇧[ / ⌘⇧]) already use, so the < > buttons are the exact same list-order
