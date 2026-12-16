@@ -171,7 +171,7 @@ sequenceDiagram
     O->>M: kouenPRStatus() -> checksStatus: "fail"
     O->>M: kouenTaskUpdate(status: "ciFailing")
     Note over O: Increment retry count (1/3)
-    O->>W: kouenSwarmInput(fixPrompt) / sendPaneText
+    O->>W: sendPaneText(fixPrompt)
     O->>M: kouenTaskUpdate(status: "running")
     W->>CI: Push fix commit
     O->>M: kouenPRStatus() -> checksStatus: "pass"
@@ -194,15 +194,7 @@ Set the Task status to `ciFailing`:
 - Reusing the existing Worker session and worktree checkout preserves git history, build artifacts, and modified state while preventing disk and worktree sprawl.
 
 #### 3. Dispatch Fix Prompt
-- For **headless workers** (`headless: true`, Lane A): send the fix prompt via `kouenSwarmInput` using the `taskId` returned from `kouenSpawnWorker`. This starts a follow-up turn resuming the worker's own CLI session:
-  ```json
-  // kouenSwarmInput
-  {
-    "taskId": "<worker-task-uuid>",
-    "text": "CI checks failed on your PR. Run `gh pr checks` to inspect the failing test logs, reproduce the failure locally in this worktree, apply the fix, verify all tests pass, and push a new commit to update the PR.\n"
-  }
-  ```
-- For **pty workers** (Lane B): send text into the surface using `sendPaneText`:
+- Send text into the worker's surface using `sendPaneText`:
   ```json
   // sendPaneText
   {

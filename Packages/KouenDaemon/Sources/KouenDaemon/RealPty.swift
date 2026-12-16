@@ -1509,18 +1509,18 @@ public final class RealPty: @unchecked Sendable {
     /// Detects Kouen's OSC 26 agent-status sequence (`ESC ] 26 ; <payload> (BEL|ESC \)`)
     /// directly in the daemon, independent of any GUI attachment. Today this sequence is only
     /// parsed client-side (`TerminalEmulator.handleAgentStatus`, driving the GUI's own
-    /// approval-bar UI) — a headless/ghost surface (Agent Swarm Core, `.createSurface` with no
+    /// approval-bar UI) — a headless/ghost surface (`.createSurface` with no
     /// Workspace/Tab) has no `TerminalHostView` to run that parse in, so without this the
     /// daemon's own `AgentDetector` state (what `.listAgents`/fleet tooling reads) would never
     /// reflect an OSC-26-reported status for a headless worker. `readQueue`-confined, like
     /// `handleOutput` itself.
     ///
     /// Only `identity`/`status` are applied here. The payload's `task_id`/`summary` fields
-    /// (see `agent-memory/plans/agent-swarm-core/design.md`) are intentionally NOT parsed yet:
-    /// there is no `SwarmWorkerManager` binding a task_id to this surface until a later slice,
+    /// are intentionally NOT parsed yet:
+    /// there is nothing binding a task_id to this surface,
     /// so validating a `task_id` here would be dead security theater with nothing real to check
     /// against. Add that once the binding exists — don't trust a bare `task_id` from a worker's
-    /// own stdout as authoritative even then (see the design doc's Lane B security rules).
+    /// own stdout as authoritative even then.
     private func scanForAgentStatusOSC(_ chunk: Data) {
         if oscScanBuffer.isEmpty && !chunk.contains(0x1b) {
             return

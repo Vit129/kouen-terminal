@@ -2,7 +2,7 @@ import XCTest
 @testable import KouenCore
 @testable import KouenDaemonCore
 
-/// [TC-0501][BE-UT] An async reply (browser/runGit/cc*/swarm*) must follow the *connection* that
+/// [TC-0501][BE-UT] An async reply (browser/runGit/cc*) must follow the *connection* that
 /// asked, not the raw fd number: if that client disconnects and another one is accepted on the
 /// recycled fd, the late reply must be dropped instead of landing on the stranger.
 final class DaemonAsyncReplyRoutingTests: XCTestCase {

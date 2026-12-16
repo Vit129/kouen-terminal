@@ -92,10 +92,10 @@ The exhaustive compile-time table (`AgentProviderRegistry` / `AgentProviderDescr
 _Avoid_: Scattered agent switches
 
 **Execution Profile**:
-A fail-closed permission boundary (`AgentExecutionProfile`: `readonly` or `edit`, IPC v18) passed on `.swarmSpawn` and locked across Lane A follow-up turns.
+A fail-closed permission boundary (`AgentExecutionProfile`: `readonly` or `edit`, IPC v18) passed on `.ccRunStart`.
 
 **Lane B Readiness Signal**:
-Daemon-side OSC 26 `.idle`/`.awaiting` activity or per-agent prompt detection (`AgentReadinessDetector`) awaited before typing prompts into a headless `.pty` worker.
+Daemon-side OSC 26 `.idle`/`.awaiting` activity or per-agent prompt detection (`AgentReadinessDetector`) awaited before typing a prompt into a newly spawned worker pane.
 
 **Stray Worktree Sweep**:
 Off-lock cleanup of unreferenced, clean `.kouen-worktrees/agent-*` checkouts on tab close, session close, and daemon startup, paired with safe `agent/*` branch deletion (`ahead == 0` or merged).

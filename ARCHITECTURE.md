@@ -65,7 +65,7 @@ no breakpoints, no Run button.
 │  - Unix Domain Socket Server (chmod 0600)              │
 │  - Scrollback Buffer & Hook Event Interception         │
 │  - Checkpoints, verify, write-origin arbitration       │
-│  - Automations scheduler, headless workers / swarm     │
+│  - Automations scheduler, headless CC runs             │
 └──────────▲───────────────▲───────────────▲─────────────┘
            │               │               │
            ▼ Unix socket   ▼ Unix socket   ▼ Stdin/Pipes
@@ -74,7 +74,7 @@ no breakpoints, no Run button.
 │ - attach/send    │ │ (KouenMCP)        │ │ - Agent stdin pipe│
 │ - capture-pane   │ │ - stdio + HTTP/SSE│ │ - LSP-style frame │
 │ - undo/verify/cc │ │ - browser, tasks, │ └───────────────────┘
-│   history        │ │   swarm, context  │
+│   history        │ │   context         │
 └──────────────────┘ └───────────────────┘
 ```
 
@@ -96,7 +96,7 @@ on AppKit, SwiftUI or Metal (accepted by the owner, 2026-11-22).
 | `CKouenSys` | `Packages/CKouenSys/` | C shim for variadic `ioctl` and POSIX PTY helpers. | Darwin / Glibc |
 | `KouenDaemonCore` | `Packages/KouenDaemon/` | Daemon library: socket server, PTY registry, checkpoints/verify, automations, agent adapters, headless workers. | All |
 | `KouenCLI` | `Tools/kouen/Sources/KouenCLI/` | Command-line client (`attach`, `send-keys`, `capture-pane`, `undo`, `verify`, `cc`, `history`, `task`). | All |
-| `KouenMCP` | `Tools/kouen-mcp/Sources/KouenMCP/` | MCP server (`kouen-mcp`): stdio and remote HTTP/SSE transports; browser, task, worktree, host, automation, swarm and worker tools. | All |
+| `KouenMCP` | `Tools/kouen-mcp/Sources/KouenMCP/` | MCP server (`kouen-mcp`): stdio and remote HTTP/SSE transports; browser, task, worktree, host, automation and worker tools. | All |
 | `KouenLSP` | `Packages/KouenLSP/` | LSP client, server registry, transport (21 languages). | All |
 | `KouenSyntaxResources` | `Packages/KouenSyntaxResources/` | Tree-sitter grammar and markdown/mermaid preview bundles. | macOS |
 | `KouenOnboarding` | `Packages/KouenOnboarding/` | First-run onboarding flow. | macOS |
@@ -281,8 +281,8 @@ Building upon the Claude session mode foundation, Kouen generalizes remote-contr
 
 **2026-12-03 (v4.27.0) — Provider registry, execution profiles, Lane B readiness, stray worktree sweep, and repo-aware terminal links.**
 
-- **Execution Profiles (`AgentExecutionProfile`, IPC v18):** `readonly` / `edit` permission profiles thread through `.swarmSpawn`, `SwarmWorkerManager` (locked across Lane A follow-up turns), `DaemonServer` (fail-closed validation), `kouenSpawnWorker`, and `CopilotAdapter` (`--allow-tool` / `--deny-tool` + `sessionId` extraction).
-- **Lane B Headless Readiness (`AgentReadinessDetector`):** Non-adapter interactive agents (`gemini`, `kiro`, `openclaw`, etc.) can spawn via `kouenSpawnWorker(headless: true)` on Lane B (`.pty`), awaiting daemon-side OSC 26 `.idle`/`.awaiting` activity or per-agent tail-prompt regexes (15s fail-loud timeout) before sending the prompt.
+- **Execution Profiles (`AgentExecutionProfile`, IPC v18):** `readonly` / `edit` permission profiles thread through `.ccRunStart`, `DaemonServer` (fail-closed validation) and `CopilotAdapter` (`--allow-tool` / `--deny-tool` + `sessionId` extraction).
+- **Lane B Headless Readiness (`AgentReadinessDetector`):** Non-adapter interactive agents (`gemini`, `kiro`, `openclaw`, etc.) are readiness-gated by `AgentReadinessDetector` (Lane B `.pty` headless spawn removed in IPC v22), awaiting daemon-side OSC 26 `.idle`/`.awaiting` activity or per-agent tail-prompt regexes (15s fail-loud timeout) before sending the prompt.
 - **Stray Agent Worktree Cleanup:** `SurfaceRegistry` cleans up worktrees on `.closeTab` and across all tabs of `.closeSession` off-lock, safely deletes `agent/*` branches via `WorktreeManager.deleteBranchIfSafe` (only when `ahead == 0` or merged/squash-merged), and runs a non-blocking startup sweep for clean, unreferenced `.kouen-worktrees/agent-*` checkouts.
 - **Repo-Aware Terminal Links (`URLDetection`):** Supports `owner/repo#N` and preceding repo hints (resolving sibling repos and failing closed on unresolved foreign hints), skips `NSDataDetector` implicit-HTTP guesses on local filenames, strips `#L...` fragments, and deduplicates overlapping row link spans.
 
@@ -362,7 +362,7 @@ Kouen does not host a mobile relay or PWA; working from mobile uses these direct
 
 One-line records; reasoning lives in each plan under `agent-memory/plans/`.
 
-- **P44 Autonomous Orchestrator (v4.14.0):** a CLI agent session decomposes a goal into Tasks, spawns Worker sessions via `kouenSpawnWorker`, and drives each toward merge-ready with a bounded auto-fix loop; task status shows inline on session tabs/sidebar instead of a clickable board. **Agent Swarm Core** (v4.16.0) adds headless fleet orchestration; headless workers accept follow-up turns via session resume (v4.20.0).
+- **P44 Autonomous Orchestrator (v4.14.0):** a CLI agent session decomposes a goal into Tasks, spawns Worker sessions via `kouenSpawnWorker`, and drives each toward merge-ready with a bounded auto-fix loop; task status shows inline on session tabs/sidebar instead of a clickable board. The Agent Swarm Core fleet (v4.16.0) was removed in IPC v22; multi-agent orchestration moved to agent-bridge.
 - **P41 Automations / Jobs view (v4.17.0):** scheduled agent launches, addressable through `kouen-mcp` (`kouenAutomation*`), shown in a Jobs fleet view.
 - **P45 Worktree lineage & History:** the sidebar History tab hosts the session history view. View → Show Session History opens the sidebar and selects History. Worktrees are first-class sessions with base/drift tracking; `AgentHistoryScanner` indexes Claude Code, Codex, Antigravity, Copilot and VS Code Copilot Chat, with resume and cross-agent handoff (v4.20.0).
 - **P46 Agentic dev env:** checkpoints, `kouen undo`/`verify`, write-origin guards, Fleet tab, Turn Diff Reviewer, Quick Context Injector (see the 2026-09-21 entries above).

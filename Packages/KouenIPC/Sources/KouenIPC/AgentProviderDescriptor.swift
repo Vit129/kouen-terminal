@@ -57,7 +57,7 @@ public struct AgentProviderDescriptor: Sendable, Equatable {
     /// Skill prefix used by `AgentHandoffBuilder.handoffSkillPrompt(for:)` (e.g. `"/handoff"`, `"$handoff"`).
     public let handoffSkillPrefix: String?
 
-    /// Default permission profile for headless swarm workers of this kind.
+    /// Default permission profile for headless workers of this kind.
     public let defaultWorkerProfile: AgentExecutionProfile
     /// Headless harness capability metadata (verified against `ClaudeCodeHarness.defaultAdapters` in tests).
     public let headlessCapability: AgentHeadlessCapability

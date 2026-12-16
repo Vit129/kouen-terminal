@@ -54,6 +54,7 @@ import Foundation
 /// `IPCRequest` and `.swarmTaskNode`/`.swarmFleetSnapshot`/`.swarmActionResult` to
 /// `IPCResponse` for Agent Swarm Core's `SwarmWorkerManager` (fleet spawn/send/terminate,
 /// `kouenSwarm*` MCP tools). Same functional-addition rule as M2/M5/M10 above.
+/// (Removed again in version 22.)
 ///
 /// Bumped 2026-09-18 (P46 Phase 0): added `.featureList`/`featureGet`/`featureCreate`/`featureUpdatePhase`/
 /// `featureApproveGate`/`featureSetWorktree`/`featureSupersede`/`featureDelete`/`featureSweepMerged` to `IPCRequest`
@@ -83,7 +84,8 @@ import Foundation
 /// split behavior changes, so the bump makes `install-graceful.sh` restart into a daemon that honors it.
 /// Version 21 adds `AgentRecoveryState.resuming/.expired`, `PaneRecoveryInfo.failureReason/wasAgentActive/agentPIDAtSave/shellPIDAtSave`, and
 /// `.startFreshSurfaceRecovery` / `.dismissSurfaceRecovery` requests (expired-session recovery).
-public let ipcProtocolVersion: Int = 21
+/// Version 22 removes the Agent Swarm Core .swarm* cases.
+public let ipcProtocolVersion: Int = 22
 
 /// Who initiated a write to a surface's PTY. Lets the daemon serialize concurrent writers
 /// instead of interleaving keystrokes into one broken command (P46 Pillar 6 gap 3) — a human
@@ -376,19 +378,6 @@ public enum IPCRequest: Codable, Sendable {
     case ccRunList
     case ccRunCancel(id: UUID)
 
-    /// Agent Swarm Core (P44 follow-on): spawns a fleet worker on either lane — `.structured`
-    /// (`ClaudeCodeHarness`, `initialCommand` is the actual prompt) or `.pty` (a headless
-    /// `RealPty` surface via `.createSurface`, `initialCommand` is the shell command that
-    /// launches the agent CLI, e.g. `"codex\n"`). `lane`/`agentKindRaw` cross the wire as raw
-    /// strings — see `SwarmTaskNodeWire`'s doc comment for why.
-    case swarmSpawn(lane: String, agentKindRaw: String, cwd: String?, initialCommand: String, role: String?, profile: String? = nil)
-    /// Types `text` into a Lane B worker's surface. No-op (returns `false`) for a Lane A id —
-    /// see `SwarmWorkerManager.send`'s doc comment.
-    case swarmSend(taskID: UUID, text: String)
-    case swarmTerminate(taskID: UUID)
-    case swarmList
-
-
     /// Forces an immediate, synchronous `layout.json` write (bypasses the normal 0.5s
     /// debounce). `install-graceful.sh`'s protocol-changed restart path sends this and waits
     /// for `.ok` before killing the daemon, instead of a blind `sleep` racing the debounce —
@@ -579,14 +568,6 @@ public enum IPCResponse: Codable, Sendable {
     // Claude Code Harness (M10)
     case ccRunInfo(ClaudeRunSummary?)
     case ccRuns([ClaudeRunSummary])
-
-    // Agent Swarm Core
-    case swarmTaskNode(SwarmTaskNodeWire)
-    case swarmFleetSnapshot(SwarmFleetSnapshotWire)
-    /// Result of `.swarmSend`/`.swarmTerminate` — both return a plain success/failure bool
-    /// (see `SwarmWorkerManager.send`/`.terminate`'s doc comments for what `false` means).
-    case swarmActionResult(Bool)
-
 }
 
 public struct OptionEntry: Codable, Sendable, Equatable {
