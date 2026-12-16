@@ -1,0 +1,20 @@
+Tests/KouenUITests/Screens/MainWindowScreen.swift
+  h_d82339d8725694 1-50
+Tests/KouenUITests/Screens/TabBarScreen.swift
+  h_d82339d8725694 1-58
+Tests/KouenUITests/SharedFixtures/WindowTestConfig.swift
+  h_d82339d8725694 1-22
+Tests/KouenUITests/Tests/KouenWindowUITests.swift
+  h_d82339d8725694 7-8,14-17,20,24-26,38-39,41,43,45,48,50,52,56-58,60,62,67,69,74,76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "83719018b16e1e1741cbc3484086b5249085bdf7",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}

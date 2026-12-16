@@ -1,0 +1,18 @@
+Tests/KouenAppTests/BrowserPaneGuardTests.swift
+  h_d82339d8725694 1-105
+Tests/KouenAppTests/MemoryLeakGuardTests.swift
+  h_d82339d8725694 1-128
+Tests/KouenCLITests/EmbeddedAISDLCRemovalTests.swift
+  h_d82339d8725694 1-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "935491a3142cbe4c18f7c96f1cca19743d66b717",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
