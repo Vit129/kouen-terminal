@@ -8,9 +8,9 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 ## [4.30.3] - 2026-12-16
 
 ### Fixed
-- Pin labels and session pin icon on tabs
-
-
+- Pin labels and session pin icon on tabs (release v4.30.3) ([`e0f43df`](https://github.com/Vit129/kouen-terminal/commit/e0f43dff8eeea44eaf73a825ecea07548ebcff39))
+- Detach the background installer with setsid so a daemon restart can't kill it mid-install ([#239](https://github.com/Vit129/kouen-terminal/pull/239)) ([`b1aa300`](https://github.com/Vit129/kouen-terminal/commit/b1aa3001a2524f95ac88970600beb6d22358055d))
+- Actually ship the setsid installer detach (missed from #239) ([#240](https://github.com/Vit129/kouen-terminal/pull/240)) ([`66ddb28`](https://github.com/Vit129/kouen-terminal/commit/66ddb288c195c31369a29a0437df66889ec30476))
 
 ## [4.30.2] - 2026-12-16
 
