@@ -480,16 +480,37 @@ extension KouenTerminalSurfaceView {
     }
 
     /// Extract the selected text: per virtual line, the in-range columns, skipping the trailing
-    /// spacer of wide chars, with trailing whitespace trimmed and lines joined by \n.
+    /// spacer of wide chars. Soft-wrapped rows join onto the continuation row without inserting \n;
+    /// hard-ended rows trim trailing whitespace and join with \n.
     private func selectedText(_ sel: TerminalSelection, _ emulator: TerminalEmulator, topLine: Int) -> String {
         var lines: [String] = []
+        var currentLine = ""
         for row in sel.startRow ... sel.endRow {
             let cells = emulator.line(topLine + row)
             let startCol = (row == sel.startRow) ? sel.startColumn : 0
-            let endCol = (row == sel.endRow) ? sel.endColumn : cells.count - 1
-            lines.append(rowText(cells, startCol: startCol, endCol: endCol))
+            let rawEndCol = (row == sel.endRow) ? sel.endColumn : cells.count - 1
+            let wrappedToNext = row < sel.endRow && emulator.isBufferLineWrapped(topLine + row)
+            let endCol: Int
+            if wrappedToNext,
+               let last = cells.last, last.codepoint == 0, last.width != .wide, last.width != .spacerTail,
+               emulator.line(topLine + row + 1).first(where: { $0.width != .spacerTail })?.width == .wide {
+                endCol = min(rawEndCol, cells.count - 2)
+            } else {
+                endCol = rawEndCol
+            }
+            currentLine += rowText(cells, startCol: startCol, endCol: endCol, trimTrailing: !wrappedToNext)
+            if !wrappedToNext {
+                lines.append(currentLine)
+                currentLine = ""
+            }
         }
         return lines.joined(separator: "\n")
+    }
+
+    func testingLinearSelectionText(startRow: Int, startCol: Int, endRow: Int, endCol: Int, topLine: Int = 0) -> String {
+        emulatorSync { emu in
+            selectedText(TerminalSelection((startRow, startCol), (endRow, endCol)), emu, topLine: topLine)
+        }
     }
 
     /// Extract a rectangular (block) selection: the same column span on every virtual line, lines
@@ -501,8 +522,8 @@ extension KouenTerminalSurfaceView {
     }
 
     /// One line's text over `[startCol, endCol]`: drop wide-char spacer tails, blanks → space,
-    /// trailing whitespace trimmed.
-    private func rowText(_ cells: [TerminalGridCell], startCol: Int, endCol: Int) -> String {
+    /// with optional trailing whitespace trim.
+    private func rowText(_ cells: [TerminalGridCell], startCol: Int, endCol: Int, trimTrailing: Bool = true) -> String {
         var line = ""
         var col = startCol
         while col <= endCol, col < cells.count {
@@ -516,7 +537,9 @@ extension KouenTerminalSurfaceView {
             }
             col += 1
         }
-        while line.hasSuffix(" ") { line.removeLast() }
+        if trimTrailing {
+            while line.hasSuffix(" ") { line.removeLast() }
+        }
         return line
     }
 }

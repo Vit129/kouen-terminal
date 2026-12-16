@@ -237,6 +237,9 @@ public final class TerminalEmulator: VTParserHandler {
     /// the current width. O(cols) random access — for copy-mode motion/search.
     public func bufferLine(_ index: Int) -> [TerminalGridCell] { current.bufferLine(index) }
 
+    /// Whether virtual line `index` ended in a soft autowrap onto `index + 1`.
+    public func isBufferLineWrapped(_ index: Int) -> Bool { current.bufferLineWrapped(index) }
+
     /// OSC 133 shell-prompt rows in copy-mode view space (`[history ++ viewport]`), oldest
     /// first — drives jump-to-previous/next-prompt. Empty without shell integration.
     public var promptRows: [Int] { current.promptRows() }

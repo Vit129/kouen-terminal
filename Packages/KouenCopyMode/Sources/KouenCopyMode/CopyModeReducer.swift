@@ -212,7 +212,14 @@ public enum CopyModeReducer {
         case .line:
             let r0 = Swift.min(anchor.line, cursor.line)
             let r1 = Swift.max(anchor.line, cursor.line)
-            return (r0...r1).map { trimTrailing(grid.renderedLine($0).text) }.joined(separator: "\n")
+            var out = ""
+            for l in r0...r1 {
+                let wrapped = l < r1 && grid.isLineWrapped(l)
+                let raw = grid.renderedLine(l).text
+                out += wrapped ? raw : trimTrailing(raw)
+                if !wrapped && l < r1 { out += "\n" }
+            }
+            return out
         case .block:
             let r0 = Swift.min(anchor.line, cursor.line)
             let r1 = Swift.max(anchor.line, cursor.line)
@@ -231,13 +238,21 @@ public enum CopyModeReducer {
         if a.line == b.line {
             return grid.renderedLine(a.line).substring(fromColumn: a.column, toColumn: b.column + 1)
         }
-        var parts: [String] = []
-        parts.append(trimTrailing(grid.renderedLine(a.line).substring(fromColumn: a.column, toColumn: grid.columns)))
+        var out = ""
+        let firstWrapped = grid.isLineWrapped(a.line)
+        let firstRaw = grid.renderedLine(a.line).substring(fromColumn: a.column, toColumn: grid.columns)
+        out += firstWrapped ? firstRaw : trimTrailing(firstRaw)
+        if !firstWrapped { out += "\n" }
         if b.line - a.line > 1 {
-            for l in (a.line + 1)..<b.line { parts.append(trimTrailing(grid.renderedLine(l).text)) }
+            for l in (a.line + 1)..<b.line {
+                let wrapped = grid.isLineWrapped(l)
+                let raw = grid.renderedLine(l).text
+                out += wrapped ? raw : trimTrailing(raw)
+                if !wrapped { out += "\n" }
+            }
         }
-        parts.append(grid.renderedLine(b.line).substring(fromColumn: 0, toColumn: b.column + 1))
-        return parts.joined(separator: "\n")
+        out += grid.renderedLine(b.line).substring(fromColumn: 0, toColumn: b.column + 1)
+        return out
     }
 
     private static func trimTrailing(_ s: String) -> String {
