@@ -5,6 +5,17 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.30.0] - 2026-12-16
+
+### Added
+- Teleport cloud sessions started from phone or claude.ai ([`bf0b5af`](https://github.com/Vit129/kouen-terminal/commit/bf0b5afd60f60cb8e1268af69e2df2073356bd91))
+- Teleport a cloud session into a chosen recent project ([`3bfcf13`](https://github.com/Vit129/kouen-terminal/commit/3bfcf13ab99c2ce6a767368e48b0b86c59bbc50f))
+
+### Documentation
+- Confirm the live daemon with kouen-cli version --json ([`7df74d2`](https://github.com/Vit129/kouen-terminal/commit/7df74d23f22eeb3a412998444e7c3b713f23ed95))
+- Drop Termius SSH workflow from mobile docs ([`da52246`](https://github.com/Vit129/kouen-terminal/commit/da522463acb548eca3a91734e446f21150407c9e))
+
+
 ## [4.29.2] - 2026-12-10
 
 ### Fixed
