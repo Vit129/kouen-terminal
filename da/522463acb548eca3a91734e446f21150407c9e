@@ -1,0 +1,21 @@
+ARCHITECTURE.md
+  s_9aea14586a4ccc::t_b9aff760465e08 355
+DESIGN.md
+  s_9aea14586a4ccc::t_b9aff760465e08 78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "da522463acb548eca3a91734e446f21150407c9e",
+  "prompts": {},
+  "sessions": {
+    "s_9aea14586a4ccc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c5c364b4-e719-4c40-bd05-55d0a9ee1dc5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
