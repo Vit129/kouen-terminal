@@ -1,0 +1,19 @@
+Scripts/install-graceful.sh
+  s_ae797928e3751e::t_c6d0f03cf60c0c 17-31,139,169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b37e49646c98ecf577f34a56dcd2a2e4457459e6",
+  "prompts": {},
+  "sessions": {
+    "s_ae797928e3751e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fa717e4f-f774-42d2-84de-aea6a382fa0f",
+        "model": "unknown"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
