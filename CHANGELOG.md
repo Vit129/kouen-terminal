@@ -15,7 +15,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Confirm the live daemon with kouen-cli version --json ([`7df74d2`](https://github.com/Vit129/kouen-terminal/commit/7df74d23f22eeb3a412998444e7c3b713f23ed95))
 - Drop Termius SSH workflow from mobile docs ([`da52246`](https://github.com/Vit129/kouen-terminal/commit/da522463acb548eca3a91734e446f21150407c9e))
 
-
 ## [4.29.2] - 2026-12-10
 
 ### Fixed

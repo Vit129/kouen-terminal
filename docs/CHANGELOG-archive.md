@@ -2,6 +2,59 @@
 
 Older releases. See [CHANGELOG.md](../CHANGELOG.md) for recent versions.
 
+## [4.28.3] - 2026-12-04
+
+### Fixed
+- Resume a shared session id in its original pane only ([`4e59bec`](https://github.com/Vit129/kouen-terminal/commit/4e59bec13c21c791413e7758a20b19f44631574a))
+- Reset resume attempts once the agent is live again ([`4dbe10e`](https://github.com/Vit129/kouen-terminal/commit/4dbe10eab6ae40f4fa83260b3b1ef80cabd2ddf1))
+- Harden restart/restore (full-cycle poll, Antigravity PID SID, DaemonLauncher fallback) ([`0d10570`](https://github.com/Vit129/kouen-terminal/commit/0d10570f557072d9e36bb94f2dfb2602eb728b02))
+
+## [4.28.2] - 2026-12-04
+
+### Added
+- Default workspace and add --attach to new-tab and new-session ([`8ff9982`](https://github.com/Vit129/kouen-terminal/commit/8ff998277c360cab4bf3e66a113d8d37b6363f3f))
+
+### Documentation
+- Document mobile workflow and setup (Termius, Claude, Antigravity, Codex) ([`a27615a`](https://github.com/Vit129/kouen-terminal/commit/a27615a867255717719c08c4d7e1a9faf9fe4f33))
+
+### Fixed
+- Stop commit scripts sweeping stray untracked files into commits ([`072469f`](https://github.com/Vit129/kouen-terminal/commit/072469fc57c51223afb7f27691c85b660fd4c669))
+- Skip stderr echo when stderr is redirected to daemon.log ([`85ca8a2`](https://github.com/Vit129/kouen-terminal/commit/85ca8a2978dc4c7be4dad4e9052fa7da930e44e2))
+
+## [4.28.1] - 2026-12-04
+
+### Added
+- Pick a worktree when splitting a pane ([`24cf640`](https://github.com/Vit129/kouen-terminal/commit/24cf64081842d29c379bef4ae493424cc916df57))
+
+### Documentation
+- Document first-restart layout inheritance after daemon upgrade ([`f7dc371`](https://github.com/Vit129/kouen-terminal/commit/f7dc371ff902c92b17e4f304bf3b14fc863453e1))
+- Cap release cadence and require live check before next release ([`ddeed34`](https://github.com/Vit129/kouen-terminal/commit/ddeed347cefa13fc384f2e6135be505fab64fdfa))
+- Gate 500+ line features behind flag or personal branch ([`86f0c30`](https://github.com/Vit129/kouen-terminal/commit/86f0c30bbaff8de769e2424c6a744012aee5a31a))
+- Require regression test first in high-churn areas ([`8e785ff`](https://github.com/Vit129/kouen-terminal/commit/8e785ff968265b9045a461e04331f07cf1fe9ab8))
+
+### Fixed
+- Installed-only hand off, cd in copied resume command, remove Open in App, agent icons in quota pills ([`b1fcb32`](https://github.com/Vit129/kouen-terminal/commit/b1fcb324be65dc7f7e7e8f4da611c4c3089add9c))
+- Log one line per restored pane with its recovery decision ([`753b2b5`](https://github.com/Vit129/kouen-terminal/commit/753b2b51dd9ac9da390c8cfec011c044fc21a159))
+- Roll back the version bump when the commit subject cites another version ([`937e73e`](https://github.com/Vit129/kouen-terminal/commit/937e73e0ccc5798374cfffa183fe5d2a189c1cc8))
+
+## [4.28.0] - 2026-12-04
+
+### Added
+- Move CPU/RAM to tab bar, poll all panes via IPC pid, show AI icons, resume idle agents ([`5fb65ae`](https://github.com/Vit129/kouen-terminal/commit/5fb65aef34dce583bd0293add21c5f6bfd708367))
+- Add preflight --check, port/env isolation, and 3-step worktree sync ([`35ac117`](https://github.com/Vit129/kouen-terminal/commit/35ac11735d7b9c546d69edce0472ff106c7b4373))
+- Add generic Open in External App handoff accepting target app name ([`c1d377f`](https://github.com/Vit129/kouen-terminal/commit/c1d377f13aaf57c3b4a406aa0ae3f4b7f7913a16))
+- Remove hardcoded app names, add per-pane/tab Open in App, and live-refresh history ([`b107f25`](https://github.com/Vit129/kouen-terminal/commit/b107f25de36b5b52906650daa3a28f9ab78bca58))
+
+### Documentation
+- Add 1-worktree-per-agent parallel team helper and Orca MCP/CLI bridge guide ([`8a93fff`](https://github.com/Vit129/kouen-terminal/commit/8a93fff1ba3f293aa4e3d246c11e6b6c823ec766))
+
+### Fixed
+- Use ultraThinMaterial for pinned group headers ([`12ea463`](https://github.com/Vit129/kouen-terminal/commit/12ea4635ca2bf0adcf5f90d0c15118ec535135b3))
+- Daemon agent recovery and terminal protocol compatibility ([`e84672d`](https://github.com/Vit129/kouen-terminal/commit/e84672d17957b020a4190a5724ccdae3adf48e83))
+- Address PR #204 review findings for parallel teams & Orca bridge ([`5ae85b6`](https://github.com/Vit129/kouen-terminal/commit/5ae85b6c1c2159c0b62305f5b767d5f197781724))
+- Use non-blocking NSOpenPanel and add Open in App to sidebar session cards ([`50ae521`](https://github.com/Vit129/kouen-terminal/commit/50ae5215403f5eb6cdaa31c06953dae6c22e6d3e))
+- Address review findings 1-5 (agy draft) ([`3301fa7`](https://github.com/Vit129/kouen-terminal/commit/3301fa7030d739be2a0000776328f6635e279717))
+
 ## [4.27.4] - 2026-12-03
 
 ### Added
