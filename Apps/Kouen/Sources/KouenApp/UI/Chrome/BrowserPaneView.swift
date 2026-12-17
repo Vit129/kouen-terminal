@@ -1204,16 +1204,17 @@ public final class BrowserPaneView: NSView {
         designModePopover = popover
     }
 
-    private func applyLiveStyle(prop: String, value: String) {
+    static func liveStyleScript(prop: String, value: String) -> String? {
+        guard designModeStyleProps.contains(prop) else { return nil }
+        let literal = DaemonSyncService.jsStringLiteral(value)
+        return "var el=document.querySelector('[data-kouen-design-ref]'); if(el) el.style.\(prop) = \(literal);"
+    }
+
+    func applyLiveStyle(prop: String, value: String) {
+        guard let script = Self.liveStyleScript(prop: prop, value: value) else { return }
         designModeCurrentStyles[prop] = value
-        // Single-quoted JS string literal — escape backslash first, then the quote itself.
-        let escaped = value
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "'", with: "\\'")
         Task { @MainActor [weak self] in
-            _ = try? await self?.evaluateJS(
-                "var el=document.querySelector('[data-kouen-design-ref]'); if(el) el.style.\(prop) = '\(escaped)';"
-            )
+            _ = try? await self?.evaluateJS(script)
         }
     }
 

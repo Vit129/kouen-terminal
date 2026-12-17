@@ -126,7 +126,7 @@ public enum AgentLaunchCommands {
         pinnedSessionID: String? = nil
     ) -> String {
         if kind == .cursor {
-            return cwd.map { "cursor \($0)" } ?? "cursor ."
+            return cwd.map { "cursor \(shellQuoteIfNeeded($0))" } ?? "cursor ."
         }
         let binary = binaryName(kind: kind)
         var parts = [binary] + launchFlags(kind: kind, mode: mode)
@@ -159,6 +159,7 @@ public enum AgentLaunchCommands {
     }
 
     private static func shellQuoteIfNeeded(_ value: String) -> String {
+        guard !value.isEmpty else { return "''" }
         let isSafe = value.unicodeScalars.allSatisfy { scalar in
             let v = scalar.value
             return (v >= 0x41 && v <= 0x5A)

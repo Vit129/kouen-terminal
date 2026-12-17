@@ -13,19 +13,21 @@ enum ProjectTrustPrompt {
         repoPath: String,
         config: ProjectConfig? = nil,
         store: ProjectTrustStore = .shared,
+        includeRunScript: Bool = false,
         confirm: ((_ canonicalRepoPath: String, _ setupScript: String?, _ archiveScript: String?) -> Bool)? = nil
     ) -> Bool {
-        guard store.needsApproval(repoPath: repoPath) else { return true }
+        guard store.needsApproval(repoPath: repoPath, includeRunScript: includeRunScript) else { return true }
         let resolved = config ?? ProjectConfig.load(from: repoPath)
         let setup = resolved?.setupScript?.isEmpty == false ? resolved?.setupScript : nil
         let archive = resolved?.archiveScript?.isEmpty == false ? resolved?.archiveScript : nil
+        let run = includeRunScript && resolved?.runScript?.isEmpty == false ? resolved?.runScript : nil
         let canonical = ProjectTrustStore.canonicalRepoPath(repoPath)
 
         let approved: Bool
         if let confirm {
             approved = confirm(canonical, setup, archive)
         } else {
-            approved = presentAlert(canonicalRepoPath: canonical, setupScript: setup, archiveScript: archive)
+            approved = presentAlert(canonicalRepoPath: canonical, setupScript: setup, archiveScript: archive, runScript: run)
         }
         if approved {
             do {
@@ -55,7 +57,8 @@ enum ProjectTrustPrompt {
     private static func presentAlert(
         canonicalRepoPath: String,
         setupScript: String?,
-        archiveScript: String?
+        archiveScript: String?,
+        runScript: String? = nil
     ) -> Bool {
         if NSClassFromString("XCTest") != nil {
             return false
@@ -69,6 +72,9 @@ enum ProjectTrustPrompt {
         }
         if let archiveScript {
             lines.append("• archiveScript: \(archiveScript)")
+        }
+        if let runScript {
+            lines.append("• runScript: \(runScript)")
         }
         lines.append("Approval is tied to this kouen.json hash and will be requested again if the file changes.")
 

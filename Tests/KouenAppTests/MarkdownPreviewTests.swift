@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import WebKit
 @testable import KouenApp
 import KouenSyntaxResources
 
@@ -255,4 +256,46 @@ final class MarkdownPreviewTests: XCTestCase {
         assertJavaScript("(() => { const s=document.createElement('script'); s.textContent='window.__cspBypass=1'; document.body.appendChild(s); return typeof window.__cspBypass === 'undefined'; })()", in: view)
         assertJavaScript("(() => { window.copyCode = () => { window.__copyClicked=true; }; document.querySelector('.copy-btn').click(); return window.__copyClicked === true; })()", in: view)
     }
+
+    func testDecidePolicyForCancelsUnknownSchemesAndAllowsAnchors() {
+        let view = MarkdownPreviewView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        let webView = WKWebView(frame: .zero)
+        var openedFile: String?
+        view.onOpenFile = { openedFile = $0 }
+
+        func policy(for urlString: String, type: WKNavigationType = .linkActivated) -> WKNavigationActionPolicy {
+            let action = MockMarkdownNavigationAction(url: URL(string: urlString)!, navigationType: type)
+            var decided: WKNavigationActionPolicy?
+            view.webView(webView, decidePolicyFor: action) { policy in
+                decided = policy
+            }
+            return decided ?? .allow
+        }
+
+        XCTAssertEqual(policy(for: "javascript:alert(1)"), .cancel)
+        XCTAssertEqual(policy(for: "data:text/html,<h1>hi</h1>"), .cancel)
+        XCTAssertEqual(policy(for: "custom-scheme://foo/bar"), .cancel)
+        XCTAssertEqual(policy(for: "file:///tmp/readme.md"), .cancel)
+        XCTAssertEqual(openedFile, "/tmp/readme.md")
+
+        view.onOpenFile = nil
+        XCTAssertEqual(policy(for: "file:///tmp/readme.md"), .cancel)
+
+        view.load(markdown: "# Section", fileURL: URL(fileURLWithPath: "/tmp/readme.md"))
+        XCTAssertEqual(policy(for: "file:///tmp/readme.md#section"), .allow)
+    }
+}
+
+private final class MockMarkdownNavigationAction: WKNavigationAction {
+    private let mockRequest: URLRequest
+    private let mockNavigationType: WKNavigationType
+
+    init(url: URL, navigationType: WKNavigationType = .linkActivated) {
+        self.mockRequest = URLRequest(url: url)
+        self.mockNavigationType = navigationType
+        super.init()
+    }
+
+    override var request: URLRequest { mockRequest }
+    override var navigationType: WKNavigationType { mockNavigationType }
 }

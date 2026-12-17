@@ -48,6 +48,32 @@ final class LaunchdJobFilesTests: XCTestCase {
         XCTAssertFalse(s.contains("runnow"))
     }
 
+    func testScriptQuotesLabelOutsideDoubleQuotes() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("launchd-label-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let marker = dir.appendingPathComponent("pwn")
+        let hostileLabel = "dev.kouen.\"; touch '\(marker.path)'; $(touch '\(marker.path)') `touch '\(marker.path)'` '\"#"
+        let hostileSpec = LaunchdJobSpec(
+            label: hostileLabel, repoPath: dir.path, agent: .claudeCode,
+            prompt: "hi", schedule: .manual, path: "/usr/bin:/bin"
+        )
+        let s = try XCTUnwrap(LaunchdJobFiles.script(for: hostileSpec, promptFile: "/s/x.prompt", runNowFile: "/s/x.runnow"))
+        // Extract the echo line and run it under /bin/sh to verify label is treated as literal text.
+        let echoLine = try XCTUnwrap(s.split(separator: "\n").first { $0.hasPrefix("echo ") })
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+        proc.arguments = ["-c", String(echoLine)]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        try proc.run()
+        proc.waitUntilExit()
+        XCTAssertEqual(proc.terminationStatus, 0)
+        let output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        XCTAssertTrue(output.contains(hostileLabel), "echo output should preserve literal label")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path), "injected command must not execute")
+    }
+
     func testPrecheckBranch() throws {
         let s = try XCTUnwrap(LaunchdJobFiles.script(for: spec(precheck: "test -f x"), promptFile: "/p", runNowFile: "/s/x.runnow"))
         XCTAssertTrue(s.contains("if [ -f '/s/x.runnow' ]; then rm -f '/s/x.runnow'; elif ! ( test -f x ) >/dev/null 2>&1;"))

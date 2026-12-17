@@ -297,7 +297,7 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate {
             }
         }
 
-        decisionHandler(.allow)
+        decisionHandler(.cancel)
     }
 
     // MARK: - HTML Template

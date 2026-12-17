@@ -1,4 +1,5 @@
 import AppKit
+import JavaScriptCore
 import XCTest
 import WebKit
 import KouenCore
@@ -755,6 +756,41 @@ final class BrowserPaneViewTests: XCTestCase {
         XCTAssertNil(mockWebView.navigationDelegate)
         XCTAssertNil(mockWebView.uiDelegate)
         XCTAssertTrue(mockWebView.stopLoadingCalled)
+    }
+
+    func testLiveStyleScriptRejectsUnknownPropsAndEscapesHostileValues() throws {
+        XCTAssertNil(BrowserPaneView.liveStyleScript(prop: "color; alert(1)//", value: "red"))
+        XCTAssertNil(BrowserPaneView.liveStyleScript(prop: "innerHTML", value: "<img src=x>"))
+
+        let hostileValue = "red'; __pwned = true; '\r\n\"\\"
+        let script = try XCTUnwrap(BrowserPaneView.liveStyleScript(prop: "color", value: hostileValue))
+        let ctx = JSContext()!
+        ctx.evaluateScript("""
+        var __pwned = false;
+        var __el = { style: {} };
+        var document = { querySelector: function() { return __el; } };
+        """)
+        ctx.evaluateScript(script)
+        XCTAssertNil(ctx.exception, "liveStyleScript must not produce JS syntax errors for hostile values")
+        XCTAssertEqual(ctx.objectForKeyedSubscript("__pwned")?.toBool(), false)
+        XCTAssertEqual(ctx.evaluateScript("__el.style.color")?.toString(), hostileValue)
+
+        let mockWebView = MockWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let paneView = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID(), webView: mockWebView)
+        mockWebView.evaluateJavaScriptCalls.removeAll()
+        paneView.applyLiveStyle(prop: "notAllowedProp", value: "10px")
+        awaitMainLoopTick()
+        XCTAssertTrue(mockWebView.evaluateJavaScriptCalls.isEmpty)
+
+        paneView.applyLiveStyle(prop: "color", value: "blue")
+        awaitMainLoopTick()
+        XCTAssertEqual(mockWebView.evaluateJavaScriptCalls.last, BrowserPaneView.liveStyleScript(prop: "color", value: "blue"))
+    }
+
+    private func awaitMainLoopTick() {
+        let exp = expectation(description: "main task tick")
+        DispatchQueue.main.async { exp.fulfill() }
+        wait(for: [exp], timeout: 1)
     }
 }
 

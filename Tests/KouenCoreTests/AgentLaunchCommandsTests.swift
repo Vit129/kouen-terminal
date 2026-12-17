@@ -115,6 +115,16 @@ final class AgentLaunchCommandsTests: XCTestCase {
         XCTAssertEqual(AgentLaunchCommands.launch(kind: .kiro, mode: .local), "kiro")
         XCTAssertEqual(AgentLaunchCommands.launch(kind: .gemini, mode: .local), "gemini")
         XCTAssertEqual(AgentLaunchCommands.launch(kind: .cursor, mode: .local, cwd: "/path/to/project"), "cursor /path/to/project")
+        XCTAssertEqual(
+            AgentLaunchCommands.launch(kind: .cursor, mode: .local, cwd: "/tmp/my project; touch /tmp/pwn"),
+            "cursor '/tmp/my project; touch /tmp/pwn'"
+        )
+        XCTAssertEqual(
+            AgentLaunchCommands.launch(kind: .cursor, mode: .local, cwd: "/tmp/it's here"),
+            "cursor '/tmp/it'\\''s here'"
+        )
+        XCTAssertEqual(AgentLaunchCommands.launch(kind: .cursor, mode: .local, cwd: ""), "cursor ''")
+        XCTAssertEqual(AgentLaunchCommands.launch(kind: .cursor, mode: .local, cwd: nil), "cursor .")
     }
 
     // [TC-P50-B04]: AgentLaunchCommands.resume(kind:sessionID:mode:)
