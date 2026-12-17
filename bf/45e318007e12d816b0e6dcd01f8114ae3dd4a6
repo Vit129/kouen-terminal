@@ -1,0 +1,26 @@
+AGENTS.md
+  h_d82339d8725694 9
+ARCHITECTURE.md
+  h_d82339d8725694 3-4,88,133-181,188-189,192-194
+DESIGN.md
+  h_d82339d8725694 3-6,35-42
+PRODUCT.md
+  h_d82339d8725694 3-4,45-65,69,77
+PROJECT_STRUCTURE.md
+  h_d82339d8725694 1-108
+README.md
+  h_d82339d8725694 21,23-27,29
+docs/AGENT-HANDBOOK.md
+  h_d82339d8725694 213-214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bf45e318007e12d816b0e6dcd01f8114ae3dd4a6",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
