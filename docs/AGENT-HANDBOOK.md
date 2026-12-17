@@ -210,8 +210,8 @@ kouen/
 ├── Kouen.xcodeproj/             # generated via xcodegen
 ├── .github/workflows/ci.yml       # swift build/test + non-blocking benchmarks
 ├── CLAUDE.md / AGENTS.md          # slim agent entry (CLAUDE.md just imports AGENTS.md)
-├── README.md, PRODUCT.md, ARCHITECTURE.md, DESIGN.md, CONTEXT.md
-│                                  # overview · scope · system + decision log · visual tokens · domain terms
+├── README.md, PRODUCT.md, DESIGN.md, PROJECT_STRUCTURE.md, ARCHITECTURE.md
+│                                  # overview · scope · tokens/screens · structure map · system + terms + invariants
 ├── CHANGELOG.md                   # release notes (older blocks roll into docs/CHANGELOG-archive.md)
 ├── rules/                         # build-release, concurrency, ipc-protocol (read when triggered)
 ├── Apps/Kouen/Sources/KouenApp/

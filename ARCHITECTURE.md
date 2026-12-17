@@ -1,6 +1,7 @@
 # Kouen Terminal — System Architecture
 
-> Status: **active**, synced with code through v4.20.11 (P50 + Happy mode). Companion to `PRODUCT.md` (vision/features), `DESIGN.md` (visual system & tokens), and `CONTEXT.md` (domain terms).
+> Linked docs: [README.md](README.md) | [PRODUCT.md](PRODUCT.md) | [DESIGN.md](DESIGN.md) | [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md)
+> Status: **active**, synced with code through v4.20.11 (P50 + Happy mode) and v4.27.0 decisions.
 
 Kouen leaves workflow orchestration and feature plans to external agent environments; generic session tasks, worktrees, file search and Markdown preview remain independent.
 
@@ -84,25 +85,7 @@ daemon code (`KouenTerminalEngine`, `KouenCopyMode`, `KouenCompositor`, `KouenGi
 `KouenTheme`, `KouenLSP`, `CKouenSys`). They never depend on `KouenDaemonCore` (P49), and never
 on AppKit, SwiftUI or Metal (accepted by the owner, 2026-11-22).
 
-| Package | Path | Role | Target Platform |
-|---|---|---|---|
-| `KouenIPC` | `Packages/KouenIPC/` | Wire contracts (`ipcProtocolVersion = 18`): `IPCMessage`/`IPCCodec`, agent snapshots/summaries, `AgentSessionMode`, `AgentExecutionProfile`, `AgentProviderRegistry`, `AgentLaunchCommands`. | All |
-| `KouenSettings` | `Packages/KouenSettings/` | `KouenSettings` model, project config, shell RC wiring. | All |
-| `KouenCommands` | `Packages/KouenCommands/` | Command parser/executor, tmux-style command set, SGR mouse, board model. | All |
-| `KouenCore` | `Packages/KouenCore/` | Shared domain logic: worktree manager, `TaskStore`, `AgentHistoryScanner`, paths/LaunchAgent installer, keybindings, persistence. | All |
-| `KouenTerminalEngine` | `Packages/KouenTerminalEngine/` | Pure-Swift VT100/Xterm parser and screen grid model. No AppKit/Metal. | All |
-| `KouenCopyMode` | `Packages/KouenCopyMode/` | UI-agnostic keyboard copy-mode reducer. | All |
-| `KouenTheme` | `Packages/KouenTheme/` | Theme catalog (`.kouentheme`), base64 embedded in `BundledThemesData.swift`. | All |
-| `CKouenSys` | `Packages/CKouenSys/` | C shim for variadic `ioctl` and POSIX PTY helpers. | Darwin / Glibc |
-| `KouenDaemonCore` | `Packages/KouenDaemon/` | Daemon library: socket server, PTY registry, checkpoints/verify, automations, agent adapters, headless workers. | All |
-| `KouenCLI` | `Tools/kouen/Sources/KouenCLI/` | Command-line client (`attach`, `send-keys`, `capture-pane`, `undo`, `verify`, `cc`, `history`, `task`). | All |
-| `KouenMCP` | `Tools/kouen-mcp/Sources/KouenMCP/` | MCP server (`kouen-mcp`): stdio and remote HTTP/SSE transports; browser, task, worktree, host, automation and worker tools. | All |
-| `KouenLSP` | `Packages/KouenLSP/` | LSP client, server registry, transport (21 languages). | All |
-| `KouenSyntaxResources` | `Packages/KouenSyntaxResources/` | Tree-sitter grammar and markdown/mermaid preview bundles. | macOS |
-| `KouenOnboarding` | `Packages/KouenOnboarding/` | First-run onboarding flow. | macOS |
-| `KouenTerminalRenderer` | `Packages/KouenTerminalRenderer/` | CoreText & Metal glyph atlas, GPU frame builder, wide-gamut sRGB/Display P3. | macOS |
-| `KouenTerminalKit` | `Packages/KouenTerminalKit/` | AppKit terminal host view (`TerminalHostView`, gesture/input handling). | macOS |
-| `KouenApp` | `Apps/Kouen/Sources/KouenApp/` | Native macOS application: windows, sidebar, Fleet/Jobs/History views, diff and file editor. | macOS |
+Folder tree, role-to-path mapping, full module inventory, and structure deviations live in [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md).
 
 ## Communication Protocols
 
@@ -147,17 +130,68 @@ rg -n 'systemFont\(ofSize|\.font\(\.system\(size:|NSColor\(|Color\(' Apps/Kouen/
 
 Review each match in context: state writes go through Core services, and shared design literals use their named owner above.
 
-## Dev & QA Verification Invariants
+## Domain Language
+
+Workflow plans and agent-specific state are external to Kouen.
+
+- **Task:** A session-scoped checklist item, persisted per-session, MCP-addressable (create/list/update/delete via `kouen-mcp`). Belongs to exactly one session — not a global, session-independent object. (_Avoid_: Superset Task, Todo)
+- **Task Dashboard:** Removed from the codebase (view deleted). It was a UI view aggregating Tasks across all sessions; retired in P44 and superseded by inline Task status in session tabs and `GitPanelView`. (_Avoid_: Fleet dashboard)
+- **Orchestrator:** A CLI agent session that, given a human-supplied goal, decomposes it into Tasks, spawns Worker sessions to execute each, monitors their Worktree/git/CI state via `kouen-mcp`, retries a Worker on CI failure (Auto-Fix Loop), and drives each Task to merge-ready. (_Avoid_: Autonomous agent, First-party AI brain)
+- **Worker:** A session an Orchestrator spawns (via `kouenSpawnWorker`, or `kouenSpawnAgent` for an interactive pane) to execute one Task in its own isolated Worktree. (_Avoid_: Subordinate bot, Background worker thread)
+- **Auto-Fix Loop:** When CI fails on a Worker's branch, the Orchestrator respawns/re-prompts that Worker to fix the failure and retries (bounded, 3 retries max, 15m timeout; never auto-merges). (_Avoid_: Auto-merge loop, Unchecked retry)
+- **Worktree (MCP resource):** The existing worktree-per-branch-per-agent isolation (`WorktreeManager`), exposed as an MCP-addressable CRUD resource (`kouen-mcp` tools to create/list/delete). (_Avoid_: Workspace)
+- **Project:** A registered repository checkout with a display name, a path and optional group membership (linked Git worktrees belong to their project); auto-registered in the sidebar only from a real `.git` directory, shown as missing (Relocate/Remove) when its folder moves. (_Avoid_: Workspace, Worktree)
+- **Project reconciliation:** A reviewed update to a saved project path after the checkout moves. A preview reports proposed and ambiguous moves without writing settings.
+- **Workspace:** A window-level container of sessions (`WorkspaceID` in `SessionEditor.swift`), distinctly separated from a Git Worktree. (_Avoid_: Worktree, Project container)
+- **Host (MCP resource):** An entry in the existing `RemoteHostStore` (SSH remote machine config), exposed read-only via `kouen-mcp`. (_Avoid_: Remote Host)
+- **Session Mode:** How an agent is launched in a pane, per agent (`AgentSessionMode`, `agentSessionModes` in `settings.json`): `local`, `remote-control` (default; vendor mobile/desktop app), or `cloud`. One launch table resolves agent + mode to a command. (_Avoid_: Launch profile, Connection type)
+- **Checkpoint:** An automatic per-agent-turn snapshot of the working tree stored as a `refs/kouen/checkpoints/<session>/<turn>` git ref (never the real index or `git stash`); `kouen undo` reverts to it. (_Avoid_: Stash, Backup)
+- **Write-origin Guard:** Every PTY write is tagged `human` or `automation`; an automation write is refused when a human typed there within 1.5 s, or the tab sits on a protected branch or a dirty checkout without worktree isolation. (_Avoid_: Permission prompt, Lock)
+- **History / Handoff:** History lists past Claude Code, Codex, Antigravity, Copilot and VS Code Copilot Chat sessions in one view. Resume reopens one in a new tab; Handoff has the source agent write a note, then continues the work in another agent. (_Avoid_: Session restore, Fork Conversation (that splits a live pane))
+- **Fleet:** Sidebar tab flattening every live session across every workspace, needs-attention first. (_Avoid_: Task Dashboard, Notification inbox (⌘⌃I))
+- **Review Changes:** The worktree diff and its draft comments, shown beside the terminal. Review feedback is sent to a selected agent pane in the same checkout.
+- **Shader Preset:** A pre-built, Kouen-authored GPU visual effect (e.g. CRT/scanline/bloom) toggled on/off in Settings. (_Avoid_: Custom shader, User shader script)
+- **Automation:** A scheduled agent launch (`repoPath` + `agent` + `prompt` + `intervalMinutes`), MCP-addressable via `kouen-mcp`. (_Avoid_: Cron job, System daemon)
+- **Scheduled Memory Maintenance Job:** A `launchd`-scheduled headless `claude -p` run external to Kouen entirely, scanning `agent-memory/` for broken links and archive/crystallize candidates. (_Avoid_: Automation, Internal task)
+- **Agent Routing Rule:** An ordered, user-configured rule (repo-path glob and/or `SignalFileRouter`-detected stack) that resolves to an `AgentKind` when a spawn call passes `agent: "auto"`. (_Avoid_: Model router, LLM switcher)
+- **Agent Provider Registry:** The exhaustive compile-time table (`AgentProviderRegistry` / `AgentProviderDescriptor` in `KouenIPC`) serving as the single source of truth for agent identity, aliases, CLI launch/resume, auth/MCP/history paths, and headless capabilities. (_Avoid_: Scattered agent switches)
+- **Execution Profile:** A fail-closed permission boundary (`AgentExecutionProfile`: `readonly` or `edit`, IPC v18) passed on `.ccRunStart`.
+- **Lane B Readiness Signal:** Daemon-side OSC 26 `.idle`/`.awaiting` activity or per-agent prompt detection (`AgentReadinessDetector`) awaited before typing a prompt into a newly spawned worker pane.
+- **Stray Worktree Sweep:** Off-lock cleanup of unreferenced, clean `.kouen-worktrees/agent-*` checkouts on tab close, session close, and daemon startup, paired with safe `agent/*` branch deletion (`ahead == 0` or merged).
+- **Design Mode:** A human-facing visual inspection toggle on the browser pane for live CSS preview without persisting file changes. (_Avoid_: Source editor mode, Live-code reload)
+- **Fork Conversation:** A command that splits the active pane and invokes the CLI agent's native fork capability (`claude --continue --fork-session`, `codex fork --last`). (_Avoid_: Kouen fork, State snapshot)
+- **Saved Layout:** A named, human-saved `PaneLayoutShape` (split directions/ratios/leaf positions only) applied via template. (_Avoid_: Layout Template, Session restore)
+- **Risky Command Advisory:** A local heuristic flagging an already-finished shell command with a warning Toast on OSC 133 `D`. (_Avoid_: Command blocker, Pre-execution firewall)
+- **Request Peer Review:** A human-triggered action finding another agent-running pane in the active tab and prompting it to review a diff. (_Avoid_: Automated review bot, CI reviewer)
+- **Merge Waiver:** Permission allowing a PR with `reviewDecision == "APPROVED"` to merge when checks are pending or waived (never waives conflicts). (_Avoid_: Force merge, Conflict bypass)
+- **Menu-bar icon:** The K status item in the macOS menu bar. It can be hidden in Settings → Appearance and restored through the app’s Settings command (⌘,).
+- **Slash Command Picker:** Composer popup (⌘⇧E) listing interactive commands (`/clear`, `/compact`, `/model`, etc.) for discoverability. (_Avoid_: Terminal autocomplete, AI prompt popup)
+
+### Term Relationships
+
+- A **Task** belongs to exactly one session; deleting the session's underlying data does not orphan Tasks silently.
+- A **Worktree (MCP resource)** maps 1:1 to a git worktree (`WorktreeManager.WorktreeInfo`); a **session** (`SessionID`) may attach to a Worktree via `SessionEditor.setWorktree`, but is a distinct runtime concept — and both are distinct from the pre-existing **Workspace** (`WorkspaceID`).
+- A **Host (MCP resource)** is read-only via MCP — creating/editing a Host remains a Settings-UI-only action.
+- An **Automation** is independent of Tasks, Worktrees, and Hosts.
+- An **Agent Routing Rule** resolves to an existing **AgentKind** value — it selects the binary to spawn, not the internal model.
+- A **Session Mode** is per agent, not per tab; a legacy `happy` value in `settings.json` decodes to `remote-control`.
+- An **Orchestrator** creates **Worker** sessions via `kouenSpawnWorker` — a Worker is an ordinary session whose lifecycle is managed by the Orchestrator.
+- An **Auto-Fix Loop** only ever retries the same **Worker** on its own **Worktree** — it never spawns a second Worker on the same Task, and never touches the **Merge Waiver** gate.
+
+## Testing & Invariants
 
 | Component / Invariant | Requirement / Verification Rule |
 |---|---|
 | **Version Quad-Sync** | Release version must be atomic across `Info.plist`, `KouenVersion.swift`, `GeneratedReleaseNotes.swift`, and `CHANGELOG.md` via `prepare-release.sh`. |
 | **Theme Catalog Sync** | Editing `themes.json` requires regenerating `BundledThemesData.swift` via `EXPORT_THEMES=1 swift test --filter ThemeCatalogEmbedTests`. |
 | **Character Width Sync** | Changing Unicode width definitions requires re-running `Scripts/generate-width-table.swift` to regenerate `CharacterWidthTable.swift`. |
-| **Release validation** | Run `Tests/robot/run.sh` and `swift test` before a production release build. |
+| **Regression Guards** | Run `swift test --filter BrowserPaneGuardTests --filter MemoryLeakGuardTests --filter EmbeddedAISDLCRemovalTests` before every build (replaces the retired `Tests/robot/run.sh`). |
+| **Release validation** | Run `swift test` (and `xcodebuild test -only-testing:KouenUITests` when UI flows change) before a production release build. |
 | **Release Artifact Order** | Build order must follow `make release` ➔ `make sign` ➔ `make dmg` ➔ `make finalize` (creating DMG before signing breaks the signature). |
 
-## Architecture Decisions (dated log)
+## Decisions & ADRs
+
+No separate `docs/adr/` directory exists in this repository; architectural decisions are recorded chronologically below.
 
 **Workspace CLI.** Folder import, watched rescan and CLI discovery share one repository scanner. A reconciliation preview proposes moves without writing project settings. Applying a move revalidates it and preserves the project record. The Projects header refreshes category scans and Git worktree state; linked worktrees whose checkout directories were removed are omitted while missing primary projects remain eligible for move reconciliation. The daemon resolves workspace opens against live checkout and session state so concurrent requests do not create duplicate sessions.
 
@@ -380,10 +414,6 @@ One-line records; reasoning lives in each plan under `agent-memory/plans/`.
 - **Resume/handoff** open and select a real new tab (v4.20.4); handoff progress shows in the tab title (v4.20.3).
 - **Install:** the app bundle is never replaced under a running GUI (v4.20.4). **Settings:** custom endpoints get a Model ID field and Test Connection (v4.20.2).
 - **Happy mode** (v4.20.10–v4.20.11): see the 2026-10-06 and 2026-10-07 entries above.
-
-## Structure deviations
-
-- §2 no stray files at root (STRONG) — `sheet-cheat.html` stays at the repo root: it is generated by `Scripts/generate-cheatsheet.js` (`make cheatsheet`) and linked from `README.md` and the Makefile at that path — revisit if the generator output moves under `docs/`.
 
 ## Commit preparation
 

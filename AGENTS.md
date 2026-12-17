@@ -6,7 +6,7 @@ Per-project memory lives centrally in `~/Git/Personal/unified-memory-vault/memor
 
 ## Session Start
 
-- Continuation → read `CONTEXT.md` → invoke `macos-swiftui` skill
+- Continuation → read `PROJECT_STRUCTURE.md` & `ARCHITECTURE.md` → invoke `macos-swiftui` skill
 - Code search: see `## Code search` below.
 - Bug/pattern → `python3 ~/.claude/scripts/recall.py "<keyword>"`
 
