@@ -5,6 +5,20 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.30.4] - 2026-12-17
+
+### Fixed
+- Quote shell/JS inputs, gate runScript on project trust; build-release installer order rule
+
+
+### Documentation
+- Adopt 4-doc model with PROJECT_STRUCTURE.md and retire CONTEXT.md ([#241](https://github.com/Vit129/kouen-terminal/pull/241)) ([`2e31751`](https://github.com/Vit129/kouen-terminal/commit/2e317515c32fc0089365fbb1e13e5ff8d1f83224))
+- Merge installer script fixes before installing from Kouen ([#242](https://github.com/Vit129/kouen-terminal/pull/242)) ([`d170969`](https://github.com/Vit129/kouen-terminal/commit/d170969ce6930579aaffb9755926204ee7b47d44))
+
+### Fixed
+- Quote shell/JS inputs and gate runScript on project trust ([#243](https://github.com/Vit129/kouen-terminal/pull/243)) ([`bd8a559`](https://github.com/Vit129/kouen-terminal/commit/bd8a5598edd9ddaa816dc0c010fa4f72be9ce729))
+
+
 ## [4.30.3] - 2026-12-16
 
 ### Fixed
