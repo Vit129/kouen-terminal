@@ -1,6 +1,7 @@
 import XCTest
 @testable import KouenApp
 import KouenCore
+import KouenIPC
 import KouenSettings
 
 @MainActor
@@ -120,5 +121,59 @@ final class ProjectTrustPromptTests: XCTestCase {
 
         XCTAssertFalse(result, "ensureTrustedIfNeeded must return false when persisting trust fails")
         XCTAssertFalse(unwritableStore.isTrusted(repoPath: repoDir.path))
+    }
+
+    func testIncludeRunScriptPromptsWhenOnlyRunScriptPresent() throws {
+        let tempDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let repoDir = tempDir.appendingPathComponent("run-only-repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: repoDir, withIntermediateDirectories: true)
+        let config = ProjectConfig(runScript: "swift test")
+        try JSONEncoder().encode(config).write(to: repoDir.appendingPathComponent("kouen.json"))
+        let store = makeIsolatedStore(in: tempDir)
+
+        XCTAssertFalse(store.needsApproval(repoPath: repoDir.path))
+        XCTAssertTrue(store.needsApproval(repoPath: repoDir.path, includeRunScript: true))
+
+        let rejected = ProjectTrustPrompt.ensureTrustedIfNeeded(
+            repoPath: repoDir.path,
+            config: config,
+            store: store,
+            includeRunScript: true
+        ) { _, _, _ in false }
+        XCTAssertFalse(rejected)
+        XCTAssertFalse(store.isTrusted(repoPath: repoDir.path))
+
+        let approved = ProjectTrustPrompt.ensureTrustedIfNeeded(
+            repoPath: repoDir.path,
+            config: config,
+            store: store,
+            includeRunScript: true
+        ) { _, _, _ in true }
+        XCTAssertTrue(approved)
+        XCTAssertTrue(store.isTrusted(repoPath: repoDir.path))
+    }
+
+    func testRunProjectScriptDoesNothingWhenUntrusted() throws {
+        let tempDir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let repoDir = tempDir.appendingPathComponent("untrusted-run-repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: repoDir, withIntermediateDirectories: true)
+        let marker = tempDir.appendingPathComponent("ran.txt")
+        let config = ProjectConfig(runScript: "touch '\(marker.path)'")
+        try JSONEncoder().encode(config).write(to: repoDir.appendingPathComponent("kouen.json"))
+
+        let previousSnapshot = SessionCoordinator.shared.snapshot
+        defer { SessionCoordinator.shared.daemonSyncService.applyLocalSnapshot(previousSnapshot) }
+
+        let tab = Tab(id: TabID(), cwd: repoDir.path, rootPane: .leaf(PaneLeaf()))
+        let session = SessionGroup(id: SessionID(), tabs: [tab], activeTabID: tab.id)
+        let workspace = Workspace(id: WorkspaceID(), name: "Test", sessions: [session], activeSessionID: session.id)
+        SessionCoordinator.shared.daemonSyncService.applyLocalSnapshot(
+            SessionSnapshot(workspaces: [workspace], activeWorkspaceID: workspace.id)
+        )
+
+        SessionCoordinator.shared.runProjectScript()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
     }
 }

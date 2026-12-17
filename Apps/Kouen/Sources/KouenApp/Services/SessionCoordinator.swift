@@ -307,6 +307,7 @@ final class SessionCoordinator: NSObject {
         guard let tab = snapshot.activeWorkspace?.activeTab else { return }
         let cwd = tab.cwd
         guard let config = ProjectConfig.load(from: cwd), let script = config.runScript, !script.isEmpty else { return }
+        guard ProjectTrustPrompt.ensureTrustedIfNeeded(repoPath: cwd, config: config, includeRunScript: true) else { return }
         // If RUN surface already exists and is alive, re-send the script
         if let existing = runSurfaceID, tab.rootPane.allSurfaceIDs().contains(existing) {
             // Kill existing process and re-run

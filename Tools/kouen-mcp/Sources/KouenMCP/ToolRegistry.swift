@@ -1020,10 +1020,15 @@ struct ToolRegistry: Sendable {
         return (toolResult(out), nil)
     }
 
+    /// Shell command for `kouenRecent`; quotes `binary` in case the path contains spaces or shell metacharacters.
+    static func recentCommand(binary: String) -> String {
+        "\(ShellQuoting.quote(binary)) recent"
+    }
+
     private func kouenRecent(_ args: [String: AnyCodable]) async -> (AnyCodable?, JSONRPCError?) {
         let cliPath = BinaryRefresher.installedCLIPath.path
         let binary = FileManager.default.fileExists(atPath: cliPath) ? cliPath : "kouen"
-        let cmd = "'\(binary)' recent"
+        let cmd = Self.recentCommand(binary: binary)
         let (out, err, code) = await shell(cmd, cwd: nil)
         if code != 0 {
             return (nil, JSONRPCError(code: -32000, message: err.isEmpty ? "recent failed with exit code \(code)" : err))

@@ -70,7 +70,7 @@ public enum LaunchdJobFiles {
         var lines = [
             "#!/bin/sh",
             "cd \(q(spec.repoPath)) || exit 1",
-            "echo \"[$(date '+%Y-%m-%d %H:%M:%S')] \(spec.label) start\"",
+            "echo \"[$(date '+%Y-%m-%d %H:%M:%S')] \"\(q(spec.label))\" start\"",
         ]
         if let pre = spec.precheckCommand, !pre.isEmpty {
             // The run-now sentinel is how "Run now" skips the precheck.

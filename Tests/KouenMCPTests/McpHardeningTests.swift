@@ -70,6 +70,23 @@ final class McpHardeningTests: XCTestCase {
         }
     }
 
+    func test_kouenRecentCommandQuotesHostileBinaryPath() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let marker = dir.appendingPathComponent("pwn")
+        let hostileBinary = dir.appendingPathComponent("kouen'; touch pwn; '")
+        try "#!/bin/sh\nprintf '%s' \"$1\"\n".write(to: hostileBinary, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hostileBinary.path)
+
+        let registry = ToolRegistry(policy: { ToolPolicy.load(from: URL(fileURLWithPath: "/nonexistent-policy.json"), environment: [:]) })
+        let cmd = ToolRegistry.recentCommand(binary: hostileBinary.path)
+        let (out, _, code) = await registry.shell(cmd, cwd: dir.path)
+        XCTAssertEqual(code, 0)
+        XCTAssertEqual(out, "recent")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path), "injected command ran for hostile binary path")
+    }
+
     func testReadFileAndListDirectoryRestrictedToWorkspaceRoots() async throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-root-\(UUID().uuidString)")
         let workspace = base.appendingPathComponent("workspace", isDirectory: true)

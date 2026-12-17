@@ -80,15 +80,17 @@ public final class ProjectTrustStore: @unchecked Sendable {
     }
 
     /// Returns `true` when `kouen.json` exists in `configDirectory ?? repoPath`, defines a
-    /// `setupScript` or `archiveScript`, and its hash is not currently trusted for `repoPath`.
-    public func needsApproval(repoPath: String, configDirectory: String? = nil) -> Bool {
+    /// `setupScript` or `archiveScript` (or `runScript` when `includeRunScript` is `true`),
+    /// and its hash is not currently trusted for `repoPath`.
+    public func needsApproval(repoPath: String, configDirectory: String? = nil, includeRunScript: Bool = false) -> Bool {
         let configRoot = configDirectory ?? repoPath
         let configURL = Self.configFileURL(in: configRoot)
         guard FileManager.default.fileExists(atPath: configURL.path) else { return false }
         guard let config = ProjectConfig.load(from: configRoot) else { return false }
         let hasSetup = !(config.setupScript ?? "").isEmpty
         let hasArchive = !(config.archiveScript ?? "").isEmpty
-        guard hasSetup || hasArchive else { return false }
+        let hasRun = includeRunScript && !(config.runScript ?? "").isEmpty
+        guard hasSetup || hasArchive || hasRun else { return false }
         return !isTrusted(repoPath: repoPath, configDirectory: configRoot)
     }
 
