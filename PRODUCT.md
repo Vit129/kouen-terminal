@@ -1,5 +1,7 @@
 # Product
 
+> Linked docs: [README.md](README.md) | [DESIGN.md](DESIGN.md) | [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) | [ARCHITECTURE.md](ARCHITECTURE.md)
+
 ## Vision
 An Agent Development Environment built around a native macOS terminal — a first-party terminal engine, session daemon, scriptable CLI, embedded MCP-controlled browser, and multi-agent orchestration (worktree-isolated sessions, headless workers, a safety net for agent turns). Terminal-first, not an IDE (see `ARCHITECTURE.md` § Terminal, Not IDE).
 
@@ -40,10 +42,31 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - **Optional menu-bar icon** — show or hide the K status item immediately from Settings → Appearance; remember the preference across launches. Settings stays accessible with ⌘,.
 - **Provider registry, profiles & Lane B readiness (v4.27.0)** — unified `AgentProviderRegistry`, `readonly`/`edit` worker execution profiles (IPC v18), Lane B PTY readiness detection (`AgentReadinessDetector`), stray agent worktree cleanup + safe `agent/*` branch deletion, bounded FTS retention/vacuum, and repo-aware terminal links.
 
+## Business & Product Terms
+
+- **Task:** A session-scoped checklist item persisted per session and MCP-addressable (`kouen-mcp`); belongs to exactly one session rather than a global todo list.
+- **Orchestrator:** A CLI agent session that decomposes a human-supplied goal into Tasks, spawns Worker sessions to execute each in an isolated Worktree, monitors Worktree/git/CI state via `kouen-mcp`, retries on CI failure (Auto-Fix Loop), and drives each Task to merge-ready.
+- **Worker:** A session spawned by an Orchestrator (via `kouenSpawnWorker`, or `kouenSpawnAgent` for an interactive pane) to execute one Task in its own isolated Worktree.
+- **Auto-Fix Loop:** Bounded retry cycle (3 retries max, 15m timeout; never auto-merges) where the Orchestrator re-prompts/respawns a Worker to fix CI failures on its branch.
+- **Project:** A git repository checkout registered in the sidebar with a display name, path, and optional group membership; auto-registered only from a real `.git` directory, and shown as missing (Relocate/Remove) when its folder moves. Linked Git worktrees belong to their project.
+- **Project reconciliation:** A reviewed update to a saved project path after the checkout moves; a preview reports proposed and ambiguous moves without writing settings.
+- **Session Mode:** Per-agent launch mode (`local`, `remote-control` default, or `cloud`) configured in `agentSessionModes` in `settings.json`; one launch table resolves agent + mode to a command.
+- **Checkpoint:** Automatic per-agent-turn snapshot of the working tree stored as a `refs/kouen/checkpoints/<session>/<turn>` git ref (never the real index or `git stash`); `kouen undo` reverts to it.
+- **Write-origin Guard:** Safety boundary tagging every PTY write as `human` or `automation`, refusing automation writes within 1.5 s of human typing or on a protected branch / dirty unisolated checkout.
+- **History / Handoff:** Unified session history across Claude Code, Codex, Antigravity, Copilot, and VS Code Copilot Chat; Resume reopens a session in a new tab, while Handoff asks the source agent to write a summary note and continues work in another agent.
+- **Fleet:** Sidebar tab flattening every live session across every workspace, ordered needs-attention-first.
+- **Review Changes:** Side-by-side worktree diff and draft comments panel; feedback is sent to a selected agent pane in the same checkout.
+- **Automation:** A scheduled agent launch (`repoPath` + `agent` + `prompt` + `intervalMinutes`) managed via `kouen-mcp` (`kouenAutomation*`) and surfaced in the Jobs view.
+- **Agent Routing Rule:** Ordered user-configured rule (repo-path glob and/or detected stack) that selects an `AgentKind` when a spawn call passes `agent: "auto"`.
+- **Fork Conversation:** Command splitting the active pane and invoking the CLI agent's native fork capability (`claude --continue --fork-session`, `codex fork --last`).
+- **Risky Command Advisory:** Local heuristic flagging an already-finished shell command with a warning Toast (never blocks execution).
+- **Request Peer Review:** Human-triggered action finding another agent-running pane in the active tab and prompting it to review a diff.
+- **Merge Waiver:** Permission allowing a PR with `reviewDecision == "APPROVED"` to merge when checks are pending or waived (never waives conflicts).
+
 ## Out of Scope
 - General consumer distribution (personal fork, not shipped as a product)
 - Non-macOS GUI (daemon/CLI/core build headless on Linux; GUI is macOS 15+ only)
-- Own mobile app or relay. Mobile access relies on each vendor's remote-control app (Claude app / claude.ai/code, ChatGPT for Codex, Antigravity remote control); Codex and Antigravity coverage of CLI sessions launched inside Kouen is not yet verified. The earlier Mobile Connect bridge (P37) and native iOS app (P25) are closed; the bridge code remains, deprecated and off by default. See `ARCHITECTURE.md` § Architecture Decisions (2026-09-23).
+- Own mobile app or relay. Mobile access relies on each vendor's remote-control app (Claude app / claude.ai/code, ChatGPT for Codex, Antigravity remote control); Codex and Antigravity coverage of CLI sessions launched inside Kouen is not yet verified. The earlier Mobile Connect bridge (P37) and native iOS app (P25) are closed; the bridge code remains, deprecated and off by default. See [ARCHITECTURE.md](ARCHITECTURE.md) § Decisions & ADRs (2026-09-23).
 - Quick Terminal (⌥Space) and inline AI completion — removed in v4.20.3–v4.20.4
 - IDE features: Run button, debug console, breakpoints, Problems panel
 
@@ -51,4 +74,4 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - Multi-session agent workflows (MCP browser control, inline task status) stay stable and usable as a daily driver
 
 ---
-Sourced from README.md and Package.swift as of 2026-07-18; extended 2026-09-21 with the P46 agent safety net and 2026-09-30 with P44–P50 (orchestrator, automations, worktree-first sessions, cross-agent history/handoff, launch modes) — see `ARCHITECTURE.md` § Architecture Decisions for the reasoning behind each. Synced with code through v4.27.0 on 2026-12-03 (provider registry, execution profiles, Lane B readiness, stray worktree sweep, bounded FTS, repo-aware terminal links).
+Sourced from README.md and Package.swift as of 2026-07-18; extended 2026-09-21 with the P46 agent safety net and 2026-09-30 with P44–P50 (orchestrator, automations, worktree-first sessions, cross-agent history/handoff, launch modes) — see [ARCHITECTURE.md](ARCHITECTURE.md) § Decisions & ADRs for the reasoning behind each. Synced with code through v4.27.0 on 2026-12-03 (provider registry, execution profiles, Lane B readiness, stray worktree sweep, bounded FTS, repo-aware terminal links).

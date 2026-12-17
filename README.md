@@ -18,15 +18,15 @@ swift test
 xcodegen generate && xcodebuild test -project Kouen.xcodeproj -scheme Kouen -destination platform=macOS -only-testing:KouenUITests
 ```
 
-## Folders
+## Docs
 
-- `Apps/Kouen/Sources/KouenApp/` — macOS application and UI
-- `Packages/` — shared core, settings, terminal, daemon, and supporting libraries
-- `Tools/` — CLI and MCP server
-- `Tests/` — Swift test targets (`swift test`) and XCUITests (`Tests/KouenUITests/`)
-- `docs/` — user guides and reference documentation
+- [PRODUCT.md](PRODUCT.md) — product vision, features, scope, and business/user terms
+- [DESIGN.md](DESIGN.md) — macOS chrome, tokens, UI surfaces, and visual guidelines
+- [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) — folder tree, role-to-path map, module inventory, and test commands
+- [ARCHITECTURE.md](ARCHITECTURE.md) — system layers, protocols, domain language, testing invariants, and decisions
+- [docs/USAGE.md](docs/USAGE.md) — install and CLI instructions
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for package dependencies and [docs/USAGE.md](docs/USAGE.md) for install and CLI instructions.
+See [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) for the full folder tree, module inventory, and entry points.
 
 ## Mobile
 

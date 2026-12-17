@@ -1,5 +1,9 @@
 # Design System
 
+> Linked docs: [README.md](README.md) | [PRODUCT.md](PRODUCT.md) | [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) | [ARCHITECTURE.md](ARCHITECTURE.md)
+
+**App Entry Point:** Native macOS app at [`Apps/Kouen/Sources/KouenApp/main.swift`](Apps/Kouen/Sources/KouenApp/main.swift) (`AppDelegate.swift`), launched via `make run` or `make preview`.
+
 ## Design Direction
 Native macOS-first, monochrome/near-black chrome, "Liquid Glass" vibrancy. Deliberately avoids default system accent blue ("no macOS blue").
 
@@ -28,6 +32,14 @@ Source: `KouenDesign.swift`
 - The terminal tab bar shows blue for running sessions, green for confirmed completion, and gray for idle sessions.
 - Draggable chrome (title strip, sidebar header, tab bar) all zoom the window on double-click via one helper, `NSView.zoomWindowIfDoubleClick(_:)`
 - Surfaces added since the original audit, all built from the same tokens: Attention Beacon dot, Agent Inbox panel, Automations/Jobs fleet view, session History view, Issue Tracker panel
+- **UI & Surface Terms:**
+  - **Fleet:** Sidebar tab flattening every live session across every workspace, needs-attention-first (distinct from the Notification inbox ⌘⌃I and the retired **Task Dashboard** view removed in P44 in favor of inline Task status on session tabs and `GitPanelView`).
+  - **Project / Project reconciliation:** Registered repository checkout in the sidebar (real `.git` directory; missing checkouts offer Relocate/Remove, and reconciliation previews proposed/ambiguous path moves before saving).
+  - **Shader Preset:** Pre-built, Kouen-authored GPU visual effect (e.g. CRT/scanline/bloom) toggled on/off in Settings.
+  - **Design Mode:** Human-facing visual inspection toggle on the browser pane for live CSS preview without persisting file changes.
+  - **Saved Layout:** Named, human-saved `PaneLayoutShape` (split directions/ratios/leaf positions only) applied via template.
+  - **Slash Command Picker:** Composer popup (⌘⇧E) listing interactive commands (`/clear`, `/compact`, `/model`, etc.) for discoverability.
+  - **Risky Command Advisory:** Warning Toast triggered on OSC 133 `D` when a finished shell command matches a risky local heuristic.
 
 ### Projects
 
