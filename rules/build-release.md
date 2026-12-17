@@ -26,6 +26,8 @@
 
 Full cycle: verify → bump → commit+push → prod → CHANGELOG → tag → GitHub release → install.
 
+Fix and merge changes to `Scripts/install-graceful.sh` first; only then run it from inside Kouen to install the new build.
+
 **Version sync rule** — these 4 files must always match. `prepare-release.sh` updates all 4 atomic — never edit one alone:
 - `Apps/Kouen/Sources/KouenApp/Resources/Info.plist` (`CFBundleShortVersionString` + `CFBundleVersion`)
 - `Packages/KouenCore/Sources/KouenCore/KouenVersion.swift` (`short` + `build`)
