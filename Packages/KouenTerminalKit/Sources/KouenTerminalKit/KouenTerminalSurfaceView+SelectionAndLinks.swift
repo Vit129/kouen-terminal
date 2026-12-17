@@ -145,6 +145,9 @@ extension KouenTerminalSurfaceView {
         ))
     }
 
+    /// Allow a click on an unfocused pane in an inactive window to move focus on first click.
+    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         if copyMode != nil { return } // copy mode is keyboard-driven; ignore clicks

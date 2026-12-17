@@ -79,8 +79,14 @@ final class SplitPaneCoordinator {
         worktreePicker.choose(tabID: tab.id, currentFolder: currentFolder(of: tab, paneID: paneID), anchor: anchor) { [self] outcome in
             guard case let .split(cwd) = outcome else { return }
             Task {
-                await coord.requestDaemon(.newSplit(tabID: tab.id, paneID: paneID, direction: direction, shell: coord.settings.defaultShell, before: before, cwd: cwd))
+                let response = await coord.requestDaemon(.newSplit(tabID: tab.id, paneID: paneID, direction: direction, shell: coord.settings.defaultShell, before: before, cwd: cwd))
                 await coord.syncFromDaemon()
+                if case let .paneID(newPaneID)? = response,
+                   let activeTab = coord.snapshot.activeWorkspace?.activeTab,
+                   let surfaceID = surfaceID(forPaneID: newPaneID, in: activeTab.rootPane) {
+                    coord.setActiveSurface(surfaceID)
+                    coord.terminalHosts.host(for: surfaceID)?.focusTerminal()
+                }
                 worktreePicker.refresh(folder: currentFolder(of: tab, paneID: paneID))
             }
         }
@@ -339,14 +345,30 @@ final class SplitPaneCoordinator {
     }
 
     func firstSurfaceID(forTab tabID: TabID) -> SurfaceID? {
+        tab(forID: tabID)?.rootPane.allSurfaceIDs().first
+    }
+
+    func preferredSurfaceID(forTab tabID: TabID) -> SurfaceID? {
+        tab(forID: tabID).flatMap { Self.preferredSurfaceID(in: $0) }
+    }
+
+    private func tab(forID tabID: TabID) -> Tab? {
         for workspace in coord.snapshot.workspaces {
             for session in workspace.sessions {
                 if let tab = session.tabs.first(where: { $0.id == tabID }) {
-                    return tab.rootPane.allSurfaceIDs().first
+                    return tab
                 }
             }
         }
         return nil
+    }
+
+    nonisolated static func preferredSurfaceID(in tab: Tab) -> SurfaceID? {
+        if let activePaneID = tab.activePaneID,
+           let activeLeaf = tab.rootPane.allLeaves().first(where: { $0.id == activePaneID }) {
+            return activeLeaf.activeSurfaceID ?? activeLeaf.surfaceID
+        }
+        return tab.rootPane.allSurfaceIDs().first
     }
 
     func surfaceID(forPaneID paneID: PaneID, in node: PaneNode) -> SurfaceID? {

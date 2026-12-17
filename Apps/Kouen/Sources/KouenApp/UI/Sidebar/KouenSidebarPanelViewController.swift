@@ -582,7 +582,7 @@ final class KouenSidebarPanelViewController: NSViewController {
         let coord = SessionCoordinator.shared
         coord.selectWorkspace(item.workspaceID)
         coord.selectTab(workspaceID: item.workspaceID, tabID: tabID)
-        if let surfaceID = coord.splitPaneCoordinator.firstSurfaceID(forTab: tabID) {
+        if let surfaceID = coord.splitPaneCoordinator.preferredSurfaceID(forTab: tabID) {
             coord.setActiveSurface(surfaceID)
             coord.terminalHosts.host(for: surfaceID)?.focusTerminal()
         }
@@ -648,7 +648,7 @@ final class KouenSidebarPanelViewController: NSViewController {
         if let target = Self.resolveTargetTab(for: record, in: coord.snapshot) {
             coord.selectWorkspace(target.workspaceID)
             coord.selectTab(workspaceID: target.workspaceID, tabID: target.tabID)
-            if let surfaceID = coord.splitPaneCoordinator.firstSurfaceID(forTab: target.tabID) {
+            if let surfaceID = coord.splitPaneCoordinator.preferredSurfaceID(forTab: target.tabID) {
                 coord.setActiveSurface(surfaceID)
                 coord.terminalHosts.host(for: surfaceID)?.focusTerminal()
             }

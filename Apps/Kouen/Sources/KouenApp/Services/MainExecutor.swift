@@ -722,6 +722,7 @@ final class MainExecutor: CommandExecutor {
             if case let .paneID(neighbor) = response,
                let neighborSurface = neighborSurface(paneID: neighbor, in: tab.rootPane) {
                 coordinator.setActiveSurface(neighborSurface)
+                coordinator.terminalHosts.host(for: neighborSurface)?.focusTerminal()
             }
         }
     }
