@@ -1,0 +1,40 @@
+Apps/Kouen/Sources/KouenApp/Services/ProjectTrustPrompt.swift
+  h_d82339d8725694 16,19,23,30,60-61,76-78
+Apps/Kouen/Sources/KouenApp/Services/SessionCoordinator.swift
+  h_d82339d8725694 310
+Apps/Kouen/Sources/KouenApp/UI/Chrome/BrowserPaneView.swift
+  h_d82339d8725694 1207-1214,1217
+Apps/Kouen/Sources/KouenApp/UI/FileEditor/MarkdownPreviewView.swift
+  h_d82339d8725694 300
+Packages/KouenCore/Sources/KouenCore/Automations/Launchd/LaunchdJobFiles.swift
+  h_d82339d8725694 73
+Packages/KouenCore/Sources/KouenCore/Settings/ProjectTrustStore.swift
+  h_d82339d8725694 83-85,92-93
+Packages/KouenIPC/Sources/KouenIPC/AgentLaunchCommands.swift
+  h_d82339d8725694 129,162
+Tests/KouenAppTests/BrowserPaneViewTests.swift
+  h_d82339d8725694 2,760-794
+Tests/KouenAppTests/MarkdownPreviewTests.swift
+  h_d82339d8725694 3,259-300
+Tests/KouenAppTests/ProjectTrustPromptTests.swift
+  h_d82339d8725694 4,125-178
+Tests/KouenCoreTests/AgentLaunchCommandsTests.swift
+  h_d82339d8725694 118-127
+Tests/KouenCoreTests/Launchd/LaunchdJobFilesTests.swift
+  h_d82339d8725694 51-76
+Tests/KouenMCPTests/McpHardeningTests.swift
+  h_d82339d8725694 73-89
+Tools/kouen-mcp/Sources/KouenMCP/ToolRegistry.swift
+  h_d82339d8725694 1023-1027,1031
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "37ff7051d8d7c991738f77b78b82d33036866ef8",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
