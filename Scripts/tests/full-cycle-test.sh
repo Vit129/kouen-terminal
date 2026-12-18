@@ -36,7 +36,7 @@ cat <<'EOF' >>"$log"
 [2026-12-04T08:01:01Z pid=200] restore surface=BBB kind=codex sid=no state=recovered cmd=none
 EOF
 out="$(summarize_daemon_restore "$log" 1)"
-assert_contains "$out" "restored 2/2 agent panes; 1 without session ID" "2/2 with 1 no sid"
+assert_contains "$out" "2/2 agent panes recovered; 1 without session ID" "2/2 with 1 no sid"
 
 # 4. Log with 1/2 recovered, 1 retryable without session ID
 cat <<'EOF' >"$log"
@@ -44,14 +44,14 @@ cat <<'EOF' >"$log"
 [2026-12-04T08:02:01Z pid=300] restore surface=DDD kind=claudeCode sid=no state=retryable cmd=none
 EOF
 out="$(summarize_daemon_restore "$log" 0)"
-assert_contains "$out" "restored 1/2 agent panes; 1 without session ID" "1/2 retryable"
+assert_contains "$out" "1/2 agent panes recovered; 1 retryable; 1 without session ID" "1/2 retryable"
 
 # 5. Rotated log (start_line > current lines) -> scans from line 1
 cat <<'EOF' >"$log"
 [2026-12-04T08:03:01Z pid=400] restore surface=EEE kind=claudeCode sid=99999999 state=recovered cmd="claude --resume 99999999…"
 EOF
 out="$(summarize_daemon_restore "$log" 50)"
-assert_contains "$out" "restored 1/1 agent panes" "rotated log"
+assert_contains "$out" "1/1 agent panes recovered" "rotated log"
 
 # 6. CHANGELOG heading check (R6)
 changelog="$tmp/CHANGELOG.md"

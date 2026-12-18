@@ -187,3 +187,31 @@ jobs:
         # KouenBenchmarks uses XCTest. The release Swift Testing runner can
         # resolve the CLI entry point and exit after the XCTest suite passes.
         run: swift test -c release --disable-swift-testing --filter KouenBenchmarks
+
+  script-tests:
+    name: Script smoke & unit tests (macOS)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # prepare-release.sh --dry-run inspects Info.plist git history for monotonic build numbers.
+          fetch-depth: 0
+
+      - name: Select Xcode ${{ env.XCODE_VERSION }}
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+
+      # Runs the fast, non-destructive Scripts/tests/ suites (syntax, --help, --dry-run,
+      # worktree-clean, full-cycle helpers, and install-graceful detach).
+      # Excluded from CI:
+      # - Scripts/tests/sleep-helper-signing-test.sh (performs a full 5-product build + app packaging + codesign).
+      # - Tests/KouenUITests (XCUITest requires an interactive macOS GUI WindowServer session and
+      #   Accessibility/Automation TCC authorization, which is unreliable on headless GitHub Actions runners;
+      #   run locally via: xcodegen generate && xcodebuild test -project Kouen.xcodeproj -scheme Kouen -destination platform=macOS -only-testing:KouenUITests).
+      - name: Run Scripts/tests
+        run: |
+          ./Scripts/tests/scripts-smoke-test.sh
+          ./Scripts/tests/worktree-clean-test.sh
+          ./Scripts/tests/full-cycle-test.sh
+          ./Scripts/tests/install-graceful-detach-test.sh
