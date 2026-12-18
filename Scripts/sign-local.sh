@@ -33,7 +33,7 @@ if [[ -d "$SPARKLE" ]]; then
   codesign --force --sign "$IDENTITY" "$SPARKLE" >/dev/null
 fi
 
-for tool in KouenDaemon:daemon kouen-cli:cli kouen-mcp:mcp; do
+for tool in KouenDaemon:daemon kouen-cli:cli kouen-mcp:mcp KouenSleepHelper:sleep-helper; do
   binary="$APP/Contents/MacOS/${tool%%:*}"
   [[ -e "$binary" ]] || continue
   codesign --force --sign "$IDENTITY" --identifier "com.vit129.kouen.${tool##*:}" \

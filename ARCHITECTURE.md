@@ -437,3 +437,7 @@ Offline Marked/Highlight/Mermaid/DOMPurify bundles are injected as WKUserScripts
 ## Worktree review
 
 `FilePreviewCoordinator` hosts Review Changes in its editor split and owns its in-memory drafts per terminal tab and working directory. `ReviewDiff` reads Git patches independently of the UI. The review view verifies the selected terminal surface and worktree before sending feedback through the daemon.
+
+## Keep-Awake & Closed-Lid Lease Boundary (IPC v23)
+
+`DaemonAwakeCoordinator` in `KouenDaemonCore` evaluates active agents (`tab.agent`, `tab.paneAgents`, `tab.subagents`), `ClaudeCodeHarness` runs, non-shell `surfaceCommands`, manual timers, and GUI OSC 9;4 transient hints (`20s` TTL, cleared on GUI socket disconnect), holding idle-sleep assertions across GUI `AppIdleThrottle` suspension and GUI quit. Closed-lid awake uses a single root-privileged LaunchDaemon authority (`KouenSleepHelper` + `KouenSleepHelperCore`, importing `KouenIPC` only) that binds monotonic (`CLOCK_MONOTONIC_RAW`) `pmset -a disablesleep` leases to peer `LOCAL_PEERCRED` + `LOCAL_PEERPID` + `pbi_start_tvsec` and runs a 5-second watchdog for process exit, PID reuse, `IOPMrootDomain` `SleepDisabled` drift, and `.critical` thermal reset. `SystemSafetyMonitor` enforces `.serious` thermal (60s cooldown) and battery `<= 20%` (+3% hysteresis / AC-only) cutoffs, while `SleepHelperInstaller` supports zero-terminal `SMAppService.daemon` registration on signed `com.vit129.kouen` builds plus a hardened `NSAppleScript` admin-prompt fallback that cleans up legacy `kouen-pmset` files.

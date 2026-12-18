@@ -42,7 +42,9 @@ let platformProducts: [Product] = [
     // Immersive first-run onboarding wizard (SwiftUI). Self-contained, no deps; embedded
     // into Kouen.app and shown on first launch.
     .library(name: "KouenOnboarding", targets: ["KouenOnboarding"]),
+    .library(name: "KouenSleepHelperCore", targets: ["KouenSleepHelperCore"]),
     .executable(name: "Kouen", targets: ["KouenApp"]),
+    .executable(name: "KouenSleepHelper", targets: ["KouenSleepHelper"]),
 ]
 // `kouen-cli`'s `attach-window` compositor renders through KouenCompositor, so the CLI
 // is now completely headless on both macOS and Linux.
@@ -107,6 +109,17 @@ let platformTargets: [Target] = [
         path: "Apps/Kouen/Sources/KouenApp",
         exclude: ["Resources"]
     ),
+    .target(
+        name: "KouenSleepHelperCore",
+        dependencies: ["KouenIPC"],
+        path: "Packages/KouenSleepHelperCore/Sources/KouenSleepHelperCore",
+        swiftSettings: strictFoundationSettings
+    ),
+    .executableTarget(
+        name: "KouenSleepHelper",
+        dependencies: ["KouenIPC", "KouenSleepHelperCore"],
+        path: "Tools/kouen-sleep-helper/Sources/KouenSleepHelper"
+    ),
 ]
 let platformTestTargets: [Target] = [
     .testTarget(
@@ -134,6 +147,11 @@ let platformTestTargets: [Target] = [
         name: "KouenAppTests",
         dependencies: ["KouenApp"],
         path: "Tests/KouenAppTests"
+    ),
+    .testTarget(
+        name: "KouenSleepHelperTests",
+        dependencies: ["KouenSleepHelperCore", "KouenIPC"],
+        path: "Tests/KouenSleepHelperTests"
     ),
     // Performance baselines for the hot paths (VT parse, IPC codec, scrollback,
     // compositor, renderer stats). Gated behind KOUEN_BENCHMARKS=1 so a normal

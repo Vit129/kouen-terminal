@@ -84,6 +84,7 @@ public actor ClaudeCodeHarness {
 
     private let adapters: [AgentKind: any HeadlessCLIAdapter]
     private var runs: [UUID: Run] = [:]
+    private var activeRunsObserver: (@Sendable ([RunSummary]) -> Void)?
     /// Per-adapter binary path cache — different agent kinds are different binaries, unlike
     /// the single-adapter version this replaced.
     private var cachedBinaryPaths: [AgentKind: String] = [:]
@@ -95,6 +96,16 @@ public actor ClaudeCodeHarness {
 
     public nonisolated func hasAdapter(for kind: AgentKind) -> Bool {
         adapters[kind] != nil
+    }
+
+    public func setActiveRunsObserver(_ observer: (@Sendable ([RunSummary]) -> Void)?) {
+        activeRunsObserver = observer
+        notifyActiveRunsObserver()
+    }
+
+    private func notifyActiveRunsObserver() {
+        let active = runs.values.map(\.summary).filter { $0.state == .running }
+        activeRunsObserver?(active)
     }
 
     public init(adapters: [any HeadlessCLIAdapter] = ClaudeCodeHarness.defaultAdapters) {
@@ -180,6 +191,7 @@ public actor ClaudeCodeHarness {
 
         try? writer.close()
         runs[id] = Run(summary: summary, process: process, agentKind: agentKind)
+        notifyActiveRunsObserver()
         let (chunks, stream) = AsyncStream<Data>.makeStream()
         DispatchQueue.global(qos: .userInitiated).async {
             DaemonPipeReader.drain(reader, from: process) { chunk in
@@ -212,6 +224,7 @@ public actor ClaudeCodeHarness {
         guard let process = run.process, process.isRunning else { return false }
         ProcessRunner.terminateWithEscalation(process)
         runs[id]?.summary.state = .cancelled
+        notifyActiveRunsObserver()
         return true
     }
 
@@ -236,6 +249,7 @@ public actor ClaudeCodeHarness {
             parseLine(lineData, into: &run.summary, agentKind: run.agentKind)
         }
         runs[id] = run
+        notifyActiveRunsObserver()
     }
 
     /// `internal` (not `private`) so `ClaudeCodeHarnessTests` can exercise it directly via
@@ -298,6 +312,7 @@ public actor ClaudeCodeHarness {
             run.summary.resultText = run.summary.lastAssistantText
         }
         runs[id] = run
+        notifyActiveRunsObserver()
     }
 
     // MARK: - Binary / PATH resolution

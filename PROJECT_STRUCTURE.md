@@ -33,17 +33,19 @@ kouen-terminal/
     KouenLSP/                          LSP client, server registry, and transport (21 languages)
     KouenSyntaxResources/              Bundled Tree-sitter grammars and offline Markdown/Mermaid resources
     KouenDaemon/
-      Sources/KouenDaemon/             KouenDaemonCore library (SurfaceRegistry, socket server, checkpoints, etc.)
+      Sources/KouenDaemon/             KouenDaemonCore library (SurfaceRegistry, socket server, awake coordinator, checkpoints)
       Sources/KouenDaemonMain/         KouenDaemon executable entry point
+    KouenSleepHelperCore/              Pure lease-ledger & socket framing library (macOS; imports KouenIPC only)
     KouenOnboarding/                   First-run macOS onboarding wizard
     KouenTerminalRenderer/             CoreText + Metal glyph atlas and GPU frame builder (macOS)
     KouenTerminalKit/                  AppKit terminal host view (TerminalHostView, input/gestures) (macOS)
   Tools/
     kouen/Sources/KouenCLI/            kouen-cli executable (attach, send-keys, capture-pane, undo, verify, cc, history, task)
     kouen-mcp/Sources/KouenMCP/        kouen-mcp executable (stdio + HTTP/SSE MCP server)
+    kouen-sleep-helper/Sources/KouenSleepHelper/  Root LaunchDaemon managing PID-bound pmset disablesleep leases (macOS)
   Tests/
     KouenAppTests/, KouenCoreTests/, KouenDaemonTests/, KouenGitTests/,
-    KouenCLITests/, KouenMCPTests/, KouenTerminalEngineTests/, KouenTerminalKitTests/,
+    KouenCLITests/, KouenMCPTests/, KouenSleepHelperTests/, KouenTerminalEngineTests/, KouenTerminalKitTests/,
     KouenTerminalRendererTests/, KouenCompositorTests/, KouenCopyModeTests/,
     KouenOnboardingTests/, KouenThemeTests/, KouenBenchmarks/, KouenUITests/
   Scripts/
@@ -83,7 +85,8 @@ kouen-terminal/
 | `KouenTheme` | `Packages/KouenTheme/` | Theme catalog (`.kouentheme`), base64 embedded in `BundledThemesData.swift` | All |
 | `KouenLSP` | `Packages/KouenLSP/` | LSP client, server registry, transport (21 languages) | All |
 | `CKouenSys` | `Packages/CKouenSys/` | C shim for variadic `ioctl` and POSIX PTY helpers | Darwin / Glibc |
-| `KouenDaemonCore` / `KouenDaemon` | `Packages/KouenDaemon/` | Daemon library and executable: socket server, PTY registry, checkpoints/verify, automations, agent adapters, headless workers | All |
+| `KouenDaemonCore` / `KouenDaemon` | `Packages/KouenDaemon/` | Daemon library and executable: socket server, PTY registry, keep-awake coordinator (`DaemonAwakeCoordinator`), checkpoints/verify, automations, agent adapters, headless workers | All |
+| `KouenSleepHelperCore` / `KouenSleepHelper` | `Packages/KouenSleepHelperCore/`, `Tools/kouen-sleep-helper/` | Root LaunchDaemon + pure lease ledger (`CLOCK_MONOTONIC_RAW`, `pmset -a disablesleep` authority) | macOS |
 | `KouenCLI` | `Tools/kouen/Sources/KouenCLI/` | Command-line client (`attach`, `send-keys`, `capture-pane`, `undo`, `verify`, `cc`, `history`, `task`) | All |
 | `KouenMCP` | `Tools/kouen-mcp/Sources/KouenMCP/` | MCP server (`kouen-mcp`): stdio and remote HTTP/SSE transports; browser, task, worktree, host, automation, and worker tools | All |
 | `KouenSyntaxResources` | `Packages/KouenSyntaxResources/` | Tree-sitter grammar and markdown/mermaid preview bundles | macOS |
@@ -100,9 +103,10 @@ kouen-terminal/
 
 - **macOS App:** `Apps/Kouen/Sources/KouenApp/main.swift` (`AppDelegate.swift`) — launch via `make run` (existing `Kouen.app`) or `make preview` (isolated dev build).
 - **Daemon:** `Packages/KouenDaemon/Sources/KouenDaemonMain/` (`KouenDaemon`).
+- **Root Sleep Helper:** `Tools/kouen-sleep-helper/Sources/KouenSleepHelper/` (`KouenSleepHelper`).
 - **CLI & MCP:** `Tools/kouen/Sources/KouenCLI/` (`kouen-cli`) and `Tools/kouen-mcp/Sources/KouenMCP/` (`kouen-mcp`).
 - **Unit & package tests (`Tests/*Tests/`):** `swift test`
 - **Regression guards (before build):** `swift test --filter BrowserPaneGuardTests --filter MemoryLeakGuardTests --filter EmbeddedAISDLCRemovalTests`
 - **Benchmarks (`Tests/KouenBenchmarks/`):** `KOUEN_BENCHMARKS=1 swift test -c release --filter KouenBenchmarks` (or `make bench`)
 - **UI tests (`Tests/KouenUITests/`):** `xcodegen generate && xcodebuild test -project Kouen.xcodeproj -scheme Kouen -destination platform=macOS -only-testing:KouenUITests`
-- **Script tests (`Scripts/tests/`):** `./Scripts/tests/worktree-clean-test.sh`, `./Scripts/tests/full-cycle-test.sh`, `./Scripts/tests/install-graceful-detach-test.sh`
+- **Script tests (`Scripts/tests/`):** `./Scripts/tests/worktree-clean-test.sh`, `./Scripts/tests/full-cycle-test.sh`, `./Scripts/tests/install-graceful-detach-test.sh`, `./Scripts/tests/sleep-helper-signing-test.sh`

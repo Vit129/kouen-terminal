@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         PrefixKeymap.shared.install()
         FloatingPaneController.shared.install()
         AppIdleThrottle.shared.install()
-        AIProviderAwakeService.shared.start()
+        AwakeCoordinator.shared.start()
         AgentQuotaPoller.shared.start()
         PaneResourcePoller.shared.start()
 
@@ -266,7 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // single retry so a momentarily busy daemon still reaps before the process exits.
         SessionCoordinator.shared.splitPaneCoordinator.disposeAllBrowserPanesForQuit()
         SessionCoordinator.shared.closeEphemeralSessionsBeforeQuit()
-        AIProviderAwakeService.shared.stop()
+        AwakeCoordinator.shared.stop()
         ActivityAssertionManager.shared.releaseAll()
     }
 

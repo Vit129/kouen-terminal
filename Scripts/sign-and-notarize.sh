@@ -66,12 +66,14 @@ if [[ "$IDENTITY" != "-" ]]; then
   codesign --force --options runtime --timestamp --sign "$IDENTITY" \
     "$APP/Contents/MacOS/KouenDaemon" \
     "$APP/Contents/MacOS/kouen-cli" \
+    "$APP/Contents/MacOS/KouenSleepHelper" \
     "$APP/Contents/MacOS/Kouen"
   codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
 else
   codesign --force --sign "$IDENTITY" \
     "$APP/Contents/MacOS/KouenDaemon" \
     "$APP/Contents/MacOS/kouen-cli" \
+    "$APP/Contents/MacOS/KouenSleepHelper" \
     "$APP/Contents/MacOS/Kouen"
   codesign --force --sign "$IDENTITY" "$APP"
 fi

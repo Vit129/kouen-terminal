@@ -36,6 +36,8 @@ targets:
         embed: false
       - target: kouen-cli
         embed: false
+      - target: KouenSleepHelper
+        embed: false
       - package: Kouen
         product: KouenCore
       - package: Kouen
@@ -93,14 +95,22 @@ targets:
           mkdir -p "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH"
           cp "$BUILT_PRODUCTS_DIR/KouenDaemon" "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/KouenDaemon"
           cp "$BUILT_PRODUCTS_DIR/kouen-cli" "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/kouen-cli"
+          cp "$BUILT_PRODUCTS_DIR/KouenSleepHelper" "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/KouenSleepHelper"
+          mkdir -p "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchDaemons"
+          cp "$SRCROOT/Apps/Kouen/Sources/KouenApp/Resources/com.vit129.kouen.sleep-helper.plist" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchDaemons/com.vit129.kouen.sleep-helper.plist"
           /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/KouenDaemon"
           /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/kouen-cli"
+          /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/KouenSleepHelper"
         inputFiles:
           - $(BUILT_PRODUCTS_DIR)/KouenDaemon
           - $(BUILT_PRODUCTS_DIR)/kouen-cli
+          - $(BUILT_PRODUCTS_DIR)/KouenSleepHelper
+          - $(SRCROOT)/Apps/Kouen/Sources/KouenApp/Resources/com.vit129.kouen.sleep-helper.plist
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/KouenDaemon
           - $(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/kouen-cli
+          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/KouenSleepHelper
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LaunchDaemons/com.vit129.kouen.sleep-helper.plist
   KouenDaemonCore:
     type: library.static
     platform: macOS
@@ -170,6 +180,21 @@ targets:
       SWIFT_VERSION: "6.0"
       MACOSX_DEPLOYMENT_TARGET: "15.0"
       OTHER_SWIFT_FLAGS: "$(inherited) -package-name $(SRCROOT:file:c99extidentifier) -Xcc -fmodule-map-file=$(GENERATED_MODULEMAP_DIR)/CKouenSys.modulemap"
+  KouenSleepHelper:
+    type: tool
+    platform: macOS
+    sources:
+      - Tools/kouen-sleep-helper/Sources/KouenSleepHelper
+    dependencies:
+      - package: Kouen
+        product: KouenIPC
+      - package: Kouen
+        product: KouenSleepHelperCore
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.vit129.kouen.sleep-helper
+      PRODUCT_NAME: KouenSleepHelper
+      SWIFT_VERSION: "6.0"
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
   KouenCoreTests:
     type: bundle.unit-test
     platform: macOS
@@ -259,6 +284,7 @@ schemes:
         Kouen: all
         KouenDaemon: all
         kouen-cli: all
+        KouenSleepHelper: all
         KouenCoreTests: [test]
         KouenDaemonTests: [test]
         KouenTerminalKitTests: [test]

@@ -13,6 +13,9 @@ cp "$BUILD_DIR/Kouen" "$APP/Contents/MacOS/Kouen"
 cp "$BUILD_DIR/KouenDaemon" "$APP/Contents/MacOS/KouenDaemon"
 cp "$BUILD_DIR/kouen-cli" "$APP/Contents/MacOS/kouen-cli"
 cp "$BUILD_DIR/kouen-mcp" "$APP/Contents/MacOS/kouen-mcp"
+cp "$BUILD_DIR/KouenSleepHelper" "$APP/Contents/MacOS/KouenSleepHelper"
+mkdir -p "$APP/Contents/Library/LaunchDaemons"
+cp "$ROOT/Apps/Kouen/Sources/KouenApp/Resources/com.vit129.kouen.sleep-helper.plist" "$APP/Contents/Library/LaunchDaemons/com.vit129.kouen.sleep-helper.plist"
 cp "$ROOT/Apps/Kouen/Sources/KouenApp/Resources/Info.plist" "$APP/Contents/Info.plist"
 
 # Guard: KouenVersion.swift is the daemon/CLI's view of the version (the app reads

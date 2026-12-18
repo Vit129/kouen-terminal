@@ -122,41 +122,39 @@ final class ActivityAssertionManagerTests: XCTestCase {
         manager.releaseAssertions(forSurface: surfaceID)
         XCTAssertFalse(manager.isAsserted(key: subagentKey), "Pane teardown must release subagent activity assertion")
     }
-}
 
-@MainActor
-final class AIProviderAwakeServiceTests: XCTestCase {
-    func testProviderMatching() {
-        XCTAssertTrue(AIProviderAwakeService.isProvider(bundleID: "com.microsoft.VSCode", name: nil))
-        XCTAssertTrue(AIProviderAwakeService.isProvider(bundleID: nil, name: "Antigravity"))
-        XCTAssertTrue(AIProviderAwakeService.isProvider(bundleID: "x.y", name: "ChatGPT"))
-        XCTAssertFalse(AIProviderAwakeService.isProvider(bundleID: "com.apple.finder", name: "Finder"))
-    }
+    func test_TS_2514_FE_IT_splitPanePaneAgentsAssertsOncePerWorkingSurface() {
+        let s1 = SurfaceID()
+        let s2 = SurfaceID()
+        let rootPane = PaneNode.branch(
+            direction: .horizontal,
+            ratio: 0.5,
+            first: .leaf(PaneLeaf(surfaceID: s1)),
+            second: .leaf(PaneLeaf(surfaceID: s2))
+        )
+        let workingCodex = AgentSnapshot(kind: .codex, executable: "codex", pid: 4001, activity: .working)
+        let idleClaude = AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 4002, activity: .idle)
+        let tab = Tab(
+            title: "Split",
+            status: .idle,
+            rootPane: rootPane,
+            agent: workingCodex,
+            paneAgents: [s1.uuidString: workingCodex, s2.uuidString: idleClaude],
+            currentCommand: "zsh"
+        )
+        let snapshot = SessionSnapshot(workspaces: [
+            Workspace(name: "WS", sessions: [SessionGroup(name: "Sess", tabs: [tab])])
+        ])
 
-    func testRefreshDisabledHoldsNoAssertion() {
-        let manager = ActivityAssertionManager()
-        AIProviderAwakeService(assertions: manager).refresh(enabled: false)
+        manager.update(from: snapshot)
+        XCTAssertTrue(manager.isAsserted(key: "agent:\(s1.uuidString):4001"))
+        XCTAssertFalse(manager.isAsserted(key: "agent:\(s2.uuidString):4001"), "Sibling idle pane must not duplicate working paneAgent assertion")
+        XCTAssertFalse(manager.isAsserted(key: "agent:\(s2.uuidString):4002"))
+        XCTAssertEqual(manager.activeAssertionCount, 1)
+
+        // Pane teardown releases the working pane's assertion cleanly
+        manager.releaseAssertions(forSurface: s1)
         XCTAssertEqual(manager.activeAssertionCount, 0)
     }
-
-    func testClosedLidTogglesHelperIdempotentlyAndRetriesFailedOff() {
-        var calls: [String] = []
-        var succeed = true
-        let service = AIProviderAwakeService(assertions: ActivityAssertionManager()) { arg in
-            calls.append(arg)
-            return succeed
-        }
-        service.setClosedLid(true)
-        service.setClosedLid(true)
-        XCTAssertEqual(calls, ["on"])
-        XCTAssertTrue(service.closedLidHeld)
-
-        succeed = false
-        service.setClosedLid(false)
-        XCTAssertTrue(service.closedLidHeld, "failed off must stay held so it is retried")
-        succeed = true
-        service.setClosedLid(false)
-        XCTAssertEqual(calls, ["on", "off", "off"])
-        XCTAssertFalse(service.closedLidHeld)
-    }
 }
+
