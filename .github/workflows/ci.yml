@@ -97,8 +97,16 @@ jobs:
           ./Scripts/tests/full-cycle-test.sh
           ./Scripts/tests/install-graceful-detach-test.sh
 
+      - name: Format lint (advisory)
+        continue-on-error: true
+        run: |
+          # `swift format` ships with the toolchain; lint (don't rewrite) the first-party sources.
+          swift format lint --recursive --parallel \
+            Apps Packages Tools Tests Package.swift || true
+
   live-daemon-tests:
     name: Live daemon tests (socket / PTY / security)
+    needs: build-test
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -137,27 +145,10 @@ jobs:
           KOUEN_LIVE_DAEMON_TESTS: "1"
         run: swift test
 
-  lint:
-    name: Format lint (advisory)
-    runs-on: macos-26
-    # Style only — never block a merge on formatting. Surfaces drift for a human to clean up.
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Select Xcode ${{ env.XCODE_VERSION }}
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: ${{ env.XCODE_VERSION }}
-
-      - name: swift-format lint
-        run: |
-          # `swift format` ships with the toolchain; lint (don't rewrite) the first-party sources.
-          swift format lint --recursive --parallel \
-            Apps Packages Tools Tests Package.swift || true
-
   benchmarks:
     name: Benchmarks (non-blocking)
+    needs: live-daemon-tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-26
     # Perf baselines are informational here; never block a merge on runner variance.
     continue-on-error: true
