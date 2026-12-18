@@ -1,0 +1,30 @@
+.github/workflows/ci.yml
+  h_d82339d8725694 190-217
+Apps/Kouen/Sources/KouenApp/UI/CommandPalette/CommandPaletteController.swift
+  h_d82339d8725694 763
+Scripts/tests/full-cycle-test.sh
+  h_d82339d8725694 39,47,54
+Scripts/tests/install-graceful-detach-test.sh
+  h_d82339d8725694 12,16-17,19,22
+Scripts/tests/scripts-smoke-test.sh
+  h_d82339d8725694 1-142
+Tests/KouenUITests/Screens/CommandPaletteScreen.swift
+  h_d82339d8725694 1-43
+Tests/KouenUITests/Screens/SettingsScreen.swift
+  h_d82339d8725694 1-51
+Tests/KouenUITests/SharedFixtures/WindowTestConfig.swift
+  h_d82339d8725694 16-19,25-26
+Tests/KouenUITests/Tests/KouenWindowUITests.swift
+  h_d82339d8725694 9-10,28-29,42-47,91-122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1bb75fc5d44f10db96de24ea2750582a5cf8effc",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
