@@ -184,7 +184,7 @@ final class NotificationCoordinator {
         for workspace in coord.snapshot.workspaces {
             for session in workspace.sessions {
                 for tab in session.tabs where tab.status == .waiting {
-                    guard let surfaceID = tab.rootPane.allSurfaceIDs().first else { continue }
+                    guard let surfaceID = SplitPaneCoordinator.preferredSurfaceID(in: tab) else { continue }
                     entries.append(NotificationEntry(
                         workspaceID: workspace.id,
                         workspaceName: workspace.name,
@@ -220,6 +220,7 @@ final class NotificationCoordinator {
     func openNotification(_ entry: NotificationEntry) {
         coord.selectWorkspace(entry.workspaceID)
         coord.selectTab(workspaceID: entry.workspaceID, tabID: entry.tabID)
+        coord.setActiveSurface(entry.surfaceID)
         coord.terminalHosts.host(for: entry.surfaceID)?.focusTerminal()
         clearNotification(surfaceID: entry.surfaceID)
     }
@@ -245,7 +246,7 @@ final class NotificationCoordinator {
         guard let waiting = firstWaitingTab() else { return }
         coord.selectWorkspace(waiting.workspaceID)
         coord.selectTab(workspaceID: waiting.workspaceID, tabID: waiting.tabID)
-        if let surfaceID = coord.splitPaneCoordinator.firstSurfaceID(forTab: waiting.tabID) {
+        if let surfaceID = coord.splitPaneCoordinator.preferredSurfaceID(forTab: waiting.tabID) {
             coord.setActiveSurface(surfaceID)
             coord.terminalHosts.host(for: surfaceID)?.focusTerminal()
         }

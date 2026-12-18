@@ -33,4 +33,44 @@ final class KouenTerminalSurfaceFocusTests: XCTestCase {
         view.testingSetWindowIsKey(true)
         XCTAssertEqual(fires, 2, "the next focus-in fires again")
     }
+
+    /// Clicking an unfocused split pane when the Kouen window is inactive must deliver
+    /// `mouseDown` on the first click so `makeFirstResponder` moves focus to the clicked
+    /// pane instead of leaving keyboard focus on the previous (left) pane.
+    @MainActor
+    func testAcceptsFirstMouseIsEnabledForSplitClickFocus() {
+        let view = KouenTerminalSurfaceView(offMainParserFramePipeline: true)
+        XCTAssertTrue(view.acceptsFirstMouse(for: nil))
+    }
+
+    /// During a split-container rebuild, `addSubview(container)` attaches every pane to the
+    /// window in tree order. `viewDidMoveToWindow()` must not unilaterally claim
+    /// `firstResponder`, or it fires `onBecameFocused` for each pane and clobbers the active
+    /// pane before `ensureActivePane` restores it.
+    @MainActor
+    func testViewDidMoveToWindowDoesNotStealFirstResponder() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 400),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.contentView = nil }
+        let container = NSView(frame: window.contentView!.bounds)
+        let left = KouenTerminalSurfaceView(offMainParserFramePipeline: true)
+        let right = KouenTerminalSurfaceView(offMainParserFramePipeline: true)
+        var focusedPanes: [String] = []
+        left.onBecameFocused = { focusedPanes.append("left") }
+        right.onBecameFocused = { focusedPanes.append("right") }
+        container.addSubview(left)
+        container.addSubview(right)
+
+        window.makeFirstResponder(nil)
+        window.contentView?.addSubview(container)
+
+        XCTAssertFalse(window.firstResponder === left)
+        XCTAssertFalse(window.firstResponder === right)
+        XCTAssertEqual(focusedPanes, [])
+    }
 }

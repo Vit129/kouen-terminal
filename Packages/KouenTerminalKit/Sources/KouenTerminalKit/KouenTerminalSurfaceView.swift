@@ -1509,7 +1509,9 @@ public final class KouenTerminalSurfaceView: NSView {
                     self.scheduleRender()
                 }
             })
-            window.makeFirstResponder(self)
+            // Focus assignment belongs to ActivePaneService / TerminalHostView.focusTerminal().
+            // Calling makeFirstResponder(self) here lets multi-pane container rebuilds clobber
+            // activeSurfaceID in subview-attachment order before ensureActivePane runs.
             focusStateChanged()
         } else {
             // Removed from the window (pane closed / re-mounted): stop the blink timer so
