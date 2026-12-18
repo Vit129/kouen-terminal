@@ -247,7 +247,7 @@ final class SessionLifecycleService {
             await coord.syncFromDaemon()
             try? await Task.sleep(for: .milliseconds(600))
             await coord.syncFromDaemon()
-            guard let surfaceID = coord.splitPaneCoordinator.firstSurfaceID(forTab: tabID) else { return }
+            guard let surfaceID = coord.splitPaneCoordinator.preferredSurfaceID(forTab: tabID) else { return }
             coord.selectTab(workspaceID: workspaceID, tabID: tabID)
             coord.setActiveSurface(surfaceID)
             coord.terminalHosts.host(for: surfaceID)?.focusTerminal()
@@ -449,7 +449,7 @@ final class SessionLifecycleService {
             coord.requestDaemon(.renameTab(tabID: tabID, name: closed.title))
         }
         coord.syncFromDaemon()
-        if let surfaceID = coord.splitPaneCoordinator.firstSurfaceID(forTab: tabID) {
+        if let surfaceID = coord.splitPaneCoordinator.preferredSurfaceID(forTab: tabID) {
             coord.setActiveSurface(surfaceID)
             coord.terminalHosts.host(for: surfaceID)?.focusTerminal()
         }

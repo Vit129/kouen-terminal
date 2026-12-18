@@ -365,7 +365,6 @@ final class SessionCoordinator: NSObject {
     }
     func killPane(paneID: PaneID) { splitPaneCoordinator.killPane(paneID: paneID) }
     func paneID(for surfaceID: SurfaceID, in node: PaneNode) -> PaneID? { splitPaneCoordinator.paneID(for: surfaceID, in: node) }
-    func firstSurfaceID(forTab tabID: TabID) -> SurfaceID? { splitPaneCoordinator.firstSurfaceID(forTab: tabID) }
 
     // MARK: - Notifications (facade → NotificationCoordinator)
 

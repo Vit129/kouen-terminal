@@ -789,7 +789,7 @@ final class KouenSidebarPanelViewController: NSViewController {
             let title = "Handoff: \(targetKind.displayName)"
             await setStatus("Handoff: starting \(targetKind.displayName)…")
 
-            guard let surfaceID = coord.splitPaneCoordinator.firstSurfaceID(forTab: tabID) else { return }
+            guard let surfaceID = coord.splitPaneCoordinator.preferredSurfaceID(forTab: tabID) else { return }
             coord.selectTab(workspaceID: workspaceID, tabID: tabID)
             coord.setActiveSurface(surfaceID)
             coord.terminalHosts.host(for: surfaceID)?.focusTerminal()

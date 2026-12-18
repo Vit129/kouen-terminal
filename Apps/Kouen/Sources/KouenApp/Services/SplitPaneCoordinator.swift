@@ -344,10 +344,6 @@ final class SplitPaneCoordinator {
         }
     }
 
-    func firstSurfaceID(forTab tabID: TabID) -> SurfaceID? {
-        tab(forID: tabID)?.rootPane.allSurfaceIDs().first
-    }
-
     func preferredSurfaceID(forTab tabID: TabID) -> SurfaceID? {
         tab(forID: tabID).flatMap { Self.preferredSurfaceID(in: $0) }
     }
