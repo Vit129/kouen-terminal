@@ -1,0 +1,28 @@
+Apps/Kouen/Sources/KouenApp/Services/ActivePaneService.swift
+  h_d82339d8725694 38,41-55,188-190
+Apps/Kouen/Sources/KouenApp/Services/NotificationCoordinator.swift
+  h_d82339d8725694 218-221
+Apps/Kouen/Sources/KouenApp/Services/SessionCoordinator.swift
+  h_d82339d8725694 299-301
+Apps/Kouen/Sources/KouenApp/Services/SplitPaneCoordinator.swift
+  h_d82339d8725694 65,71-72,79-80,88,206-209,381-392,403-406
+Apps/Kouen/Sources/KouenApp/UI/Chrome/ContentAreaViewController.swift
+  h_d82339d8725694 642-643
+Packages/KouenTerminalKit/Sources/KouenTerminalKit/TerminalHostView.swift
+  h_d82339d8725694 542-543
+Tests/KouenAppTests/PaneFocusRoutingTests.swift
+  h_d82339d8725694 5,71-73,167-195
+Tests/KouenTerminalKitTests/KouenTerminalSurfaceFocusTests.swift
+  h_d82339d8725694 2,77-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "032a3ee00e4131a8640c43dab03beb38b908a412",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
