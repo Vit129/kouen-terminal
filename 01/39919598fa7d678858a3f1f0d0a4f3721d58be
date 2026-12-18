@@ -1,0 +1,16 @@
+.github/workflows/ci.yml
+  h_d82339d8725694 29-31,86-98
+Tests/KouenCoreTests/AwakeIPCProtocolTests.swift
+  h_d82339d8725694 47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0139919598fa7d678858a3f1f0d0a4f3721d58be",
+  "prompts": {},
+  "humans": {
+    "h_d82339d8725694": {
+      "author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
