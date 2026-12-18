@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 import XCTest
 @testable import KouenCore
@@ -44,7 +48,8 @@ final class AwakeIPCProtocolTests: XCTestCase {
         XCTAssertEqual(roundTripped.activeReasons, snap.activeReasons)
         XCTAssertEqual(roundTripped.helperState, .ready)
 
-        // End-to-end Unix socket client -> server round-trip using SleepHelperClient
+        // End-to-end Unix socket client -> server round-trip using SleepHelperClient (macOS-only in SleepHelperClient.send)
+        #if os(macOS)
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("kouen-sh-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
@@ -115,5 +120,6 @@ final class AwakeIPCProtocolTests: XCTestCase {
         XCTAssertFalse(r3.desiredSleepDisabled)
 
         wait(for: [served], timeout: 3.0)
+        #endif
     }
 }
