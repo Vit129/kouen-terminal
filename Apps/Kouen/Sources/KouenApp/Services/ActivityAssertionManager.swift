@@ -77,7 +77,10 @@ final class ActivityAssertionManager {
         for workspace in snapshot.workspaces {
             for session in workspace.sessions {
                 for tab in session.tabs {
-                    for surfaceID in tab.rootPane.allSurfaceIDs() {
+                    let surfaces = tab.rootPane.allSurfaceIDs()
+                    let paneAgents = tab.paneAgents ?? [:]
+                    let workingPaneAgentPIDs = Set(paneAgents.values.filter { $0.activity == .working }.map(\.pid))
+                    for surfaceID in surfaces {
                         // 1. PTY build session or active command execution
                         let progressActive = SurfaceProgressTracker.shared.isActive(surfaceID)
                         let tabRunning = tab.status == .running
@@ -94,8 +97,22 @@ final class ActivityAssertionManager {
                             )
                         }
 
-                        // 2. Primary agent or subagent runs
-                        if let agent = tab.agent, agent.activity == .working {
+                        // 2. Per-pane agents (`paneAgents`) with fallback to tab-level `agent`
+                        var assertedAgentPIDs: Set<Int32> = []
+                        if let paneAgent = paneAgents[surfaceID.uuidString], paneAgent.activity == .working {
+                            assertedAgentPIDs.insert(paneAgent.pid)
+                            let key = "agent:\(surfaceID.uuidString):\(paneAgent.pid)"
+                            liveKeys.insert(key)
+                            beginActivity(
+                                key: key,
+                                surfaceID: surfaceID,
+                                reason: "Kouen Agent (\(paneAgent.kind.displayName) PID \(paneAgent.pid))"
+                            )
+                        }
+                        if paneAgents.isEmpty || (tab.agent != nil && !workingPaneAgentPIDs.contains(tab.agent!.pid)),
+                           let agent = tab.agent,
+                           agent.activity == .working,
+                           !assertedAgentPIDs.contains(agent.pid) {
                             let key = "agent:\(surfaceID.uuidString):\(agent.pid)"
                             liveKeys.insert(key)
                             beginActivity(
@@ -106,7 +123,8 @@ final class ActivityAssertionManager {
                         }
 
                         if let subagents = tab.subagents {
-                            for sub in subagents where sub.activity == .working {
+                            var seenSubagentPIDs: Set<Int32> = []
+                            for sub in subagents where sub.activity == .working && seenSubagentPIDs.insert(sub.pid).inserted {
                                 let key = "subagent:\(surfaceID.uuidString):\(sub.pid)"
                                 liveKeys.insert(key)
                                 beginActivity(
@@ -124,8 +142,8 @@ final class ActivityAssertionManager {
         // Reconcile and release any assertions that are no longer active
         let currentKeys = Array(assertions.keys)
         for key in currentKeys {
-            // Provider-app assertions are owned by AIProviderAwakeService, not the snapshot.
-            if !liveKeys.contains(key), !key.hasPrefix(AIProviderAwakeService.assertionKeyPrefix) {
+            // Provider-app assertions are owned by AwakeCoordinator, not the daemon snapshot.
+            if !liveKeys.contains(key), !key.hasPrefix(ExternalAIProviderMonitor.assertionKeyPrefix) {
                 endActivity(key: key)
             }
         }

@@ -192,31 +192,17 @@ public final class DaemonClient: @unchecked Sendable {
     }
 
     private func writeAll(_ data: Data, to fd: Int32) throws {
-        try data.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress else { return }
-            var written = 0
-            while written < raw.count {
-                let result = write(fd, base.advanced(by: written), raw.count - written)
-                if result > 0 {
-                    written += result
-                    continue
-                }
-                if result < 0, errno == EINTR { continue }
-                throw DaemonClientError.writeFailed
-            }
+        do {
+            try UnixSocketIO.writeAll(data, to: fd)
+        } catch {
+            throw DaemonClientError.writeFailed
         }
     }
 
     private func waitForReadable(fd: Int32, timeout: TimeInterval) throws -> Bool {
-        var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-        let timeoutMS = max(0, Int32((timeout * 1000).rounded(.up)))
-        while true {
-            let result = poll(&pfd, 1, timeoutMS)
-            if result > 0 {
-                return (pfd.revents & Int16(POLLIN | POLLHUP | POLLERR)) != 0
-            }
-            if result == 0 { return false }
-            if errno == EINTR { continue }
+        do {
+            return try UnixSocketIO.waitForReadable(fd: fd, timeout: timeout)
+        } catch {
             throw DaemonClientError.connectionFailed
         }
     }

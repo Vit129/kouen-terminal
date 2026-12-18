@@ -85,7 +85,8 @@ import Foundation
 /// Version 21 adds `AgentRecoveryState.resuming/.expired`, `PaneRecoveryInfo.failureReason/wasAgentActive/agentPIDAtSave/shellPIDAtSave`, and
 /// `.startFreshSurfaceRecovery` / `.dismissSurfaceRecovery` requests (expired-session recovery).
 /// Version 22 removes the Agent Swarm Core .swarm* cases.
-public let ipcProtocolVersion: Int = 22
+/// Version 23 adds DaemonAwakeCoordinator keep-awake / closed-lid status and control RPCs.
+public let ipcProtocolVersion: Int = 23
 
 /// Who initiated a write to a surface's PTY. Lets the daemon serialize concurrent writers
 /// instead of interleaving keystrokes into one broken command (P46 Pillar 6 gap 3) — a human
@@ -383,6 +384,13 @@ public enum IPCRequest: Codable, Sendable {
     /// for `.ok` before killing the daemon, instead of a blind `sleep` racing the debounce —
     /// see `agent-memory/knowledge/cases/` for the incident this closes.
     case flushSessionState
+
+    // Keep-Awake & Closed-Lid coordination (v23)
+    case getAwakeStatus
+    case setManualAwake(ManualAwakeMode)
+    case setTransientActivityHint(source: String, active: Bool, reasons: [String])
+    case reloadAwakeSettings
+    case resetStuckSleepDisabled
 }
 
 public enum BrowserRequestPayload: Codable, Sendable {
@@ -568,6 +576,9 @@ public enum IPCResponse: Codable, Sendable {
     // Claude Code Harness (M10)
     case ccRunInfo(ClaudeRunSummary?)
     case ccRuns([ClaudeRunSummary])
+
+    // Keep-Awake & Closed-Lid status (v23)
+    case awakeStatus(AwakeStatusSnapshot)
 }
 
 public struct OptionEntry: Codable, Sendable, Equatable {

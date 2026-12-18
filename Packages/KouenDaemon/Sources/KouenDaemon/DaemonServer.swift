@@ -14,6 +14,7 @@ public final class DaemonServer: @unchecked Sendable {
     /// automation runs. Dispatched directly (see `.ccRunStart` etc. in `handle`), off the
     /// `registry` lock — same reasoning as `handleWaitFor`, its work is genuinely async.
     public let claudeCodeHarness: ClaudeCodeHarness
+    public let awakeCoordinator: DaemonAwakeCoordinator
     private var listener: DispatchSourceRead?
     private let queue = DispatchQueue(label: "com.vit129.kouen.daemon")
     private var clientBuffers: [Int32: Data] = [:]
@@ -102,7 +103,16 @@ public final class DaemonServer: @unchecked Sendable {
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.claudeCodeHarness = claudeCodeHarness
-        registry = SurfaceRegistry(enableVersionBanner: enableVersionBanner, log: log)
+        let reg = SurfaceRegistry(enableVersionBanner: enableVersionBanner, log: log)
+        self.registry = reg
+        let awake = DaemonAwakeCoordinator(registry: reg)
+        self.awakeCoordinator = awake
+
+        Task {
+            await claudeCodeHarness.setActiveRunsObserver { [weak awake] runs in
+                awake?.updateHarnessRuns(runs)
+            }
+        }
 
         // Push layout changes to snapshot subscribers (the attach-window compositor),
         // replacing its old 0.5s poll. Hop onto the serial queue for FD-safe sends.
@@ -139,6 +149,7 @@ public final class DaemonServer: @unchecked Sendable {
     }
 
     private func pushSnapshotRevision(_ revision: Int) {
+        awakeCoordinator.evaluateWorkNow()
         for fd in snapshotSubscribers {
             send(.snapshotChanged(revision: revision), to: fd)
         }
@@ -239,6 +250,10 @@ public final class DaemonServer: @unchecked Sendable {
                 self.clientFDsByID.removeValue(forKey: removed.id)
                 self.registeredClientCount.update(self.clients.count)
                 self.registry.fireClientDetached(label: removed.label)
+                if removed.label == "KouenGUI" {
+                    self.awakeCoordinator.clearTransientHints(forSourcePrefix: "gui-")
+                    self.awakeCoordinator.clearTransientHints(forSourcePrefix: "osc-progress")
+                }
             }
             self.connectionIDs.removeValue(forKey: clientFD)
             self.clientBuffers.removeValue(forKey: clientFD)
@@ -519,6 +534,46 @@ public final class DaemonServer: @unchecked Sendable {
                     guard let self else { return }
                     let cancelled = await self.claudeCodeHarness.cancel(id: id)
                     self.replyAsync(cancelled ? .ok : .error("run not found or already finished"), to: fd, connection: connectionID)
+                }
+                continue
+            case .getAwakeStatus:
+                let awake = self.awakeCoordinator
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    guard let self else { return }
+                    let snap = awake.currentStatus()
+                    self.replyAsync(.awakeStatus(snap), to: fd, connection: connectionID)
+                }
+                continue
+            case let .setManualAwake(mode):
+                let awake = self.awakeCoordinator
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    guard let self else { return }
+                    let snap = awake.setManualAwake(mode)
+                    self.replyAsync(.awakeStatus(snap), to: fd, connection: connectionID)
+                }
+                continue
+            case let .setTransientActivityHint(source, active, reasons):
+                let awake = self.awakeCoordinator
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    guard let self else { return }
+                    awake.setTransientHint(source: source, active: active, reasons: reasons)
+                    self.replyAsync(.ok, to: fd, connection: connectionID)
+                }
+                continue
+            case .reloadAwakeSettings:
+                let awake = self.awakeCoordinator
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    guard let self else { return }
+                    let snap = awake.reloadSettings()
+                    self.replyAsync(.awakeStatus(snap), to: fd, connection: connectionID)
+                }
+                continue
+            case .resetStuckSleepDisabled:
+                let awake = self.awakeCoordinator
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    guard let self else { return }
+                    let snap = awake.resetStuckSleepDisabled()
+                    self.replyAsync(.awakeStatus(snap), to: fd, connection: connectionID)
                 }
                 continue
             default:
@@ -936,6 +991,7 @@ public final class DaemonServer: @unchecked Sendable {
         registry.flushAllScrollback()
         // Close PTYs + signal shell process groups so shells/agents don't leak as orphans.
         registry.terminateAllSurfacesForShutdown()
+        awakeCoordinator.stop()
         queue.sync {
             listener?.cancel() // cancel handler closes the listener fd
             listener = nil

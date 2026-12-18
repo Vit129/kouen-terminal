@@ -22,6 +22,7 @@ final class SurfaceProgressTracker {
     private let staleWindow: TimeInterval
     private let onVisibilityChange: (@MainActor () -> Void)?
     private let scheduleStale: (@MainActor (DispatchWorkItem, TimeInterval) -> Void)?
+    var onBusySurfacesChanged: (@MainActor ([SurfaceID]) -> Void)?
 
     init(staleTimeout: TimeInterval = SurfaceProgressTracker.staleTimeout,
          onVisibilityChange: (@MainActor () -> Void)? = nil,
@@ -42,6 +43,10 @@ final class SurfaceProgressTracker {
         return state == .set || state == .indeterminate
     }
 
+    var activeSurfaceIDs: [SurfaceID] {
+        reports.keys.filter { isActive($0) }.sorted { $0.uuidString < $1.uuidString }
+    }
+
     /// The determinate progress percent (0–100) when the surface's live report carries one
     /// (`state == .set`); nil for indeterminate/none.
     func progressPercent(_ id: SurfaceID) -> Int? {
@@ -51,11 +56,16 @@ final class SurfaceProgressTracker {
 
     func update(_ report: TerminalProgressReport, forSurface id: SurfaceID) {
         let wasActive = reports[id] != nil
+        let previousBusy = activeSurfaceIDs
         if report.state == .remove {
             clear(id)
         } else {
             reports[id] = report
             armStaleTimer(id)
+        }
+        let currentBusy = activeSurfaceIDs
+        if currentBusy != previousBusy {
+            onBusySurfacesChanged?(currentBusy)
         }
         // Refresh the tab strip only on visibility transitions — keep-alive re-asserts
         // (~1/s per working agent) are free.
@@ -65,7 +75,12 @@ final class SurfaceProgressTracker {
     /// Drop a surface's state when its pane goes away (no point keeping a timer alive).
     func forget(_ id: SurfaceID) {
         let wasActive = reports[id] != nil
+        let previousBusy = activeSurfaceIDs
         clear(id)
+        let currentBusy = activeSurfaceIDs
+        if currentBusy != previousBusy {
+            onBusySurfacesChanged?(currentBusy)
+        }
         if wasActive { nudgeMetadataRefresh() }
     }
 
@@ -80,7 +95,12 @@ final class SurfaceProgressTracker {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             guard self.reports[id] != nil else { return }
+            let previousBusy = self.activeSurfaceIDs
             self.clear(id)
+            let currentBusy = self.activeSurfaceIDs
+            if currentBusy != previousBusy {
+                self.onBusySurfacesChanged?(currentBusy)
+            }
             self.nudgeMetadataRefresh()
         }
         staleTimers[id] = work

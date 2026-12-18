@@ -5,6 +5,12 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.30.6] - 2026-12-18
+
+### Added
+- Harden closed-lid sleep leases, daemon coordinator, and zero-terminal UI ([`090573f`](https://github.com/Vit129/kouen-terminal/commit/090573f5ed907b8812a068779d354a614d56ec30))
+
+
 ## [4.30.5] - 2026-12-18
 
 ### Fixed

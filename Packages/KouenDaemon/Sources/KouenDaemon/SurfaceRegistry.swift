@@ -42,6 +42,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
     /// Set by `prepareForShutdown()`: PTY teardown during an orderly shutdown must not rewrite
     /// recovery metadata (a dying child is not the user exiting the agent). Guarded by `lock`.
     private var isShuttingDown = false
+    /// Per-surface foreground command name updated by `refreshSurfaceMetadata()`, avoiding the
+    /// tab-level `tab.currentCommand` overwrite bug where an idle split pane hides a busy one.
+    private var surfaceCommands: [String: String] = [:]
     private let log: @Sendable (String) -> Void
     /// One-shot first-run / post-update banner, consumed by the first freshly created
     /// surface (see `injectVersionBannerIfPending`). nil when disabled (tests, embedded
@@ -1018,7 +1021,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
         switch request {
         case .openGitPanel, .activateGUIWindow, .setCopyMode:
             return .ok // intercepted at connection layer; never reaches here
-        case .ccRunStart, .ccRunGet, .ccRunList, .ccRunCancel:
+        case .ccRunStart, .ccRunGet, .ccRunList, .ccRunCancel,
+             .getAwakeStatus, .setManualAwake, .setTransientActivityHint, .reloadAwakeSettings, .resetStuckSleepDisabled:
             return .ok // intercepted at connection layer; never reaches here
         case .workspaceOpen:
             return .error("Workspace open requires asynchronous dispatch")
@@ -2508,9 +2512,16 @@ public final class SurfaceRegistry: @unchecked Sendable {
                 editor.updateTabCwd(surfaceID: entry.uuid, path: entry.cwd)
                 changed = true
             }
-            if let command = entry.command, tab?.currentCommand != command {
-                editor.updateTabCurrentCommand(surfaceID: entry.uuid, command: command)
-                changed = true
+            if let command = entry.command {
+                if surfaceCommands[entry.key] != command {
+                    surfaceCommands[entry.key] = command
+                }
+                if tab?.currentCommand != command {
+                    editor.updateTabCurrentCommand(surfaceID: entry.uuid, command: command)
+                    changed = true
+                }
+            } else {
+                surfaceCommands.removeValue(forKey: entry.key)
             }
         }
         if editor.clearStaleWorktreeTags() { changed = true }
@@ -3853,10 +3864,74 @@ public final class SurfaceRegistry: @unchecked Sendable {
         return Set(sessions.keys).union(referenced)
     }
 
+    private static let idleShellNames: Set<String> = [
+        "zsh", "-zsh", "bash", "-bash", "fish", "-fish",
+        "sh", "-sh", "csh", "-csh", "tcsh", "-tcsh",
+        "dash", "ksh", "nu", "login"
+    ]
+
+    /// Returns human-readable reasons for every active workload currently running inside Kouen
+    /// (working agents across `paneAgents`/`agent`/`subagents` and non-shell per-surface PTY commands).
+    public func activeWorkSignals() -> [String] {
+        lock.lock()
+        let snap = editor.snapshot
+        let cmds = surfaceCommands
+        lock.unlock()
+        return Self.activeWorkSignals(in: snap, surfaceCommands: cmds)
+    }
+
+    public static func activeWorkSignals(
+        in snapshot: SessionSnapshot,
+        surfaceCommands: [String: String]
+    ) -> [String] {
+        var reasons: Set<String> = []
+        for workspace in snapshot.workspaces {
+            for session in workspace.sessions {
+                for tab in session.tabs {
+                    if let paneAgents = tab.paneAgents, !paneAgents.isEmpty {
+                        for snap in paneAgents.values where snap.activity == .working {
+                            reasons.insert("\(snap.kind.displayName) working")
+                        }
+                    } else if let primary = tab.agent, primary.activity == .working {
+                        reasons.insert("\(primary.kind.displayName) working")
+                    }
+                    if let subs = tab.subagents {
+                        for sub in subs where sub.activity == .working {
+                            reasons.insert("\(sub.kind.displayName) subagent working")
+                        }
+                    }
+                    var foundPerSurfaceCommand = false
+                    for surfaceID in tab.rootPane.allSurfaceIDs() {
+                        if let cmd = surfaceCommands[surfaceID.uuidString] {
+                            foundPerSurfaceCommand = true
+                            if let label = nonShellCommandLabel(cmd) {
+                                reasons.insert(label)
+                            }
+                        }
+                    }
+                    if !foundPerSurfaceCommand, let cmd = tab.currentCommand,
+                       let label = nonShellCommandLabel(cmd) {
+                        reasons.insert(label)
+                    }
+                }
+            }
+        }
+        return reasons.sorted()
+    }
+
+    private static func nonShellCommandLabel(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let base = URL(fileURLWithPath: trimmed).lastPathComponent.lowercased()
+        guard !idleShellNames.contains(base) else { return nil }
+        return trimmed
+    }
+
     private func removeSurfaceIfCurrent(surfaceID: String, session: RealPty?, exitStatus: Int32? = nil) {
         lock.lock()
         guard let session, sessions[surfaceID] === session else { lock.unlock(); return }
         sessions.removeValue(forKey: surfaceID)
+        surfaceCommands.removeValue(forKey: surfaceID)
         activeAutomationSurfaceByID = activeAutomationSurfaceByID.filter { $0.value != surfaceID }
         monitorLock.lock()
         pruneSurfaceStateLocked(surfaceID: surfaceID)

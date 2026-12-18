@@ -50,6 +50,8 @@ public final class NotificationBus: @unchecked Sendable {
     /// Posted when an agent's activity state changes (idle↔working↔awaiting).
     /// Used by ScriptRuntime for kouen.events.
     public let agentStateChanged = Notification.Name("KouenAgentStateChanged")
+    /// Posted when KouenApp's keep-awake / closed-lid snapshot refreshes.
+    public let awakeStatusChanged = Notification.Name("KouenAwakeStatusChanged")
 
     private init() {}
 

@@ -1,38 +1,61 @@
 import AppKit
 import KouenCore
+import KouenIPC
+import KouenSettings
+import QuartzCore
 
-/// macOS menu-bar status item: the Kouen mark, whose menu lists active agent
-/// sessions and your sessions. All state comes from the daemon-backed snapshot
-/// (`SessionCoordinator`), which owns session truth independently of the user's
-/// shell — so the menu works identically for zsh, fish, bash, etc.
+/// macOS menu-bar status item: the Kouen mark, whose menu displays live Keep Awake /
+/// Closed-Lid controls and active agent sessions. All session state comes from the
+/// daemon-backed snapshot (`SessionCoordinator`) and awake state from `AwakeCoordinator`.
 ///
 /// Owned by the `AppDelegate` for the app lifetime. The menu is rebuilt on each open
-/// (`menuNeedsUpdate`) so it always reflects live state.
+/// (`menuNeedsUpdate`) without blocking `@MainActor`.
 @MainActor
 final class MenuBarController: NSObject, NSMenuDelegate {
     let statusItem: NSStatusItem
     private let visibilityProvider: () -> Bool
+    private let awakeStatusProvider: () -> AwakeStatusSnapshot
+    private let awakeSettingsProvider: () -> AwakeSettings
+    private var statusDotLayer: CAShapeLayer?
 
     override convenience init() {
         self.init(visibilityProvider: { SessionCoordinator.shared.settings.showMenuBarIcon })
     }
 
-    init(visibilityProvider: @escaping () -> Bool) {
+    init(
+        visibilityProvider: @escaping () -> Bool,
+        awakeStatusProvider: @escaping () -> AwakeStatusSnapshot = { AwakeCoordinator.shared.status },
+        awakeSettingsProvider: @escaping () -> AwakeSettings = { SessionCoordinator.shared.settings.awake }
+    ) {
         self.visibilityProvider = visibilityProvider
+        self.awakeStatusProvider = awakeStatusProvider
+        self.awakeSettingsProvider = awakeSettingsProvider
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
         if let button = statusItem.button {
             button.image = Self.markImage(pointSize: 17)
             button.imagePosition = .imageOnly
             button.toolTip = "Kouen — sessions & agents"
+            button.setAccessibilityIdentifier("btn_statusItem_menuBar")
+            button.wantsLayer = true
+            let dot = CAShapeLayer()
+            dot.frame = CGRect(x: 18, y: 12, width: 5, height: 5)
+            dot.path = CGPath(ellipseIn: CGRect(origin: .zero, size: CGSize(width: 5, height: 5)), transform: nil)
+            dot.isHidden = true
+            button.layer?.addSublayer(dot)
+            statusDotLayer = dot
         }
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
         statusItem.isVisible = visibilityProvider()
+        updateStatusItemAppearance(awakeStatusProvider())
         NotificationCenter.default.addObserver(
             self, selector: #selector(settingsChanged(_:)),
             name: NotificationBus.shared.snapshotChanged, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(awakeStatusChanged(_:)),
+            name: NotificationBus.shared.awakeStatusChanged, object: nil)
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }
@@ -42,6 +65,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         if statusItem.isVisible != visible { statusItem.isVisible = visible }
     }
 
+    @objc private func awakeStatusChanged(_ notification: Notification) {
+        updateStatusItemAppearance(awakeStatusProvider())
+    }
+
     // MARK: - Menu
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -49,10 +76,23 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         // Pull the latest daemon truth so the menu is correct even if the app was idle.
         coordinator.syncFromDaemon(metadataOnly: true)
         rebuild(menu, snapshot: coordinator.snapshot)
+        Task { @MainActor in
+            await AwakeCoordinator.shared.refreshNow()
+        }
+    }
+
+    func rebuildMenuForTesting(snapshot: SessionSnapshot = SessionSnapshot()) {
+        guard let menu = statusItem.menu else { return }
+        rebuild(menu, snapshot: snapshot)
     }
 
     private func rebuild(_ menu: NSMenu, snapshot: SessionSnapshot) {
         menu.removeAllItems()
+
+        let awake = awakeStatusProvider()
+        let awakeSettings = awakeSettingsProvider()
+        updateStatusItemAppearance(awake)
+        buildKeepAwakeSection(awake: awake, settings: awakeSettings, into: menu)
 
         addHeader("Sessions", to: menu)
         let rows = sessionRows(snapshot)
@@ -196,6 +236,202 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             SessionCoordinator.shared.selectWorkspace(ref.workspace)
         }
         bringToFront()
+    }
+
+    // MARK: - Keep Awake UI & Actions
+
+    private func taggedItem(_ title: String, action: Selector?, id: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = action == nil ? nil : self
+        item.identifier = NSUserInterfaceItemIdentifier(id)
+        item.setAccessibilityIdentifier(id)
+        return item
+    }
+
+    private func buildKeepAwakeSection(awake: AwakeStatusSnapshot, settings: AwakeSettings, into menu: NSMenu) {
+        addHeader("Keep Awake", to: menu)
+
+        let statusItemRow = taggedItem(Self.formatStatusLine(awake), action: nil, id: "lbl_awakeStatus_menuBar")
+        statusItemRow.isEnabled = false
+        menu.addItem(statusItemRow)
+
+        if !awake.activeReasons.isEmpty {
+            let reasonText = "Active: " + awake.activeReasons.joined(separator: ", ")
+            let reasonRow = taggedItem(reasonText, action: nil, id: "lbl_awakeReasons_menuBar")
+            reasonRow.isEnabled = false
+            reasonRow.attributedTitle = NSAttributedString(string: reasonText, attributes: [
+                .font: NSFont.systemFont(ofSize: KouenDesign.FontSize.chromeSmall),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ])
+            menu.addItem(reasonRow)
+        }
+
+        if let warningText = Self.formatWarningLine(awake) {
+            let warnRow = taggedItem(warningText, action: nil, id: "lbl_awakeWarning_menuBar")
+            warnRow.isEnabled = false
+            warnRow.attributedTitle = NSAttributedString(string: warningText, attributes: [
+                .font: NSFont.systemFont(ofSize: KouenDesign.FontSize.chromeSmall, weight: .medium),
+                .foregroundColor: awake.hasKernelDrift ? KouenChrome.current.danger : NSColor(KouenDesign.Colors.SUI.warning),
+            ])
+            menu.addItem(warnRow)
+        }
+
+        if awake.hasKernelDrift || (awake.kernelSleepDisabled == true && !awake.closedLidLeaseHeld) {
+            let resetItem = taggedItem("Reset Stuck SleepDisabled", action: #selector(resetStuckSleepDisabled), id: "btn_resetSleepDisabled_menuBar")
+            menu.addItem(resetItem)
+        }
+
+        let manualItem = taggedItem("Keep Mac Awake Now", action: #selector(toggleManualAwake), id: "chk_manualAwake_menuBar")
+        manualItem.state = awake.manualMode == .off ? .off : .on
+        menu.addItem(manualItem)
+
+        let durationRoot = taggedItem("Keep Awake For…", action: nil, id: "mnu_awakeDuration_menuBar")
+        let submenu = NSMenu()
+        let durations: [(title: String, mode: ManualAwakeMode, id: String)] = [
+            ("15 minutes", .forDuration(seconds: 900), "btn_awakeDuration15m_menuBar"),
+            ("30 minutes", .forDuration(seconds: 1800), "btn_awakeDuration30m_menuBar"),
+            ("1 hour", .forDuration(seconds: 3600), "btn_awakeDuration1h_menuBar"),
+            ("2 hours", .forDuration(seconds: 7200), "btn_awakeDuration2h_menuBar"),
+            ("4 hours", .forDuration(seconds: 14_400), "btn_awakeDuration4h_menuBar"),
+            ("Indefinitely", .indefinitely, "btn_awakeDurationIndefinite_menuBar"),
+            ("Until Active Work Finishes", .untilActiveWorkFinishes, "btn_awakeDurationUntilDone_menuBar"),
+        ]
+        for entry in durations {
+            let subItem = taggedItem(entry.title, action: #selector(selectManualDuration(_:)), id: entry.id)
+            subItem.representedObject = entry.mode
+            subItem.state = awake.manualMode == entry.mode ? .on : .off
+            submenu.addItem(subItem)
+        }
+        durationRoot.submenu = submenu
+        menu.addItem(durationRoot)
+
+        switch awake.helperState {
+        case .notInstalled, .legacyHelperPresent, .installedUnreachable:
+            menu.addItem(taggedItem("Enable Closed-Lid Awake…", action: #selector(enableClosedLidHelper), id: "btn_enableClosedLidHelper_menuBar"))
+        case .requiresApproval:
+            menu.addItem(taggedItem("Approve Closed-Lid Helper in System Settings…", action: #selector(approveClosedLidHelper), id: "btn_approveClosedLidHelper_menuBar"))
+        case .ready:
+            let lidToggle = taggedItem("Keep Awake When Lid Closed", action: #selector(toggleClosedLidEnabled), id: "chk_closedLidAwake_menuBar")
+            lidToggle.state = settings.closedLidEnabled ? .on : .off
+            menu.addItem(lidToggle)
+        }
+
+        let autoToggle = taggedItem("Auto-Awake During Active Work", action: #selector(toggleAutoAwakeActiveWork), id: "chk_autoAwakeActiveWork_menuBar")
+        autoToggle.state = settings.autoAwakeOnActiveWork ? .on : .off
+        menu.addItem(autoToggle)
+
+        menu.addItem(taggedItem("Power & Awake Settings…", action: #selector(openAwakeSettings), id: "btn_openAwakeSettings_menuBar"))
+        menu.addItem(.separator())
+    }
+
+    private func updateStatusItemAppearance(_ status: AwakeStatusSnapshot) {
+        let dotColor: NSColor?
+        let tip: String
+        if status.hasKernelDrift {
+            dotColor = KouenChrome.current.danger
+            tip = "Kouen — SleepDisabled stuck = 1 (click to reset)"
+        } else if status.helperState == .requiresApproval {
+            dotColor = NSColor(KouenDesign.Colors.SUI.warning)
+            tip = "Kouen — Closed-Lid helper waiting for System Settings approval"
+        } else if !status.pauseReasons.isEmpty && status.idleSleepHeld {
+            dotColor = NSColor(KouenDesign.Colors.SUI.warning)
+            tip = "Kouen — Idle awake active; closed-lid paused"
+        } else if status.closedLidLeaseHeld {
+            dotColor = KouenChrome.current.success
+            tip = "Kouen — Closed-lid awake active"
+        } else if status.idleSleepHeld {
+            dotColor = KouenChrome.current.idleStatus
+            tip = "Kouen — Idle awake active"
+        } else {
+            dotColor = nil
+            tip = "Kouen — sessions & agents"
+        }
+
+        statusItem.button?.toolTip = tip
+        if let dotColor {
+            statusDotLayer?.fillColor = dotColor.cgColor
+            statusDotLayer?.isHidden = false
+        } else {
+            statusDotLayer?.isHidden = true
+        }
+    }
+
+    static func formatStatusLine(_ status: AwakeStatusSnapshot) -> String {
+        let helperText: String
+        switch status.helperState {
+        case .ready: helperText = status.closedLidLeaseHeld ? "Closed-Lid Active" : "Closed-Lid Ready"
+        case .requiresApproval: helperText = "Needs Approval"
+        case .installedUnreachable: helperText = "Helper Unreachable"
+        case .legacyHelperPresent: helperText = "Legacy Helper Needs Upgrade"
+        case .notInstalled: helperText = "Helper Not Installed"
+        }
+        let idleText = status.idleSleepHeld ? "Awake Active" : "Sleeping Normally"
+        return "\(idleText) · \(helperText)"
+    }
+
+    static func formatWarningLine(_ status: AwakeStatusSnapshot) -> String? {
+        if status.hasKernelDrift {
+            return "Warning: Kernel SleepDisabled stuck ON without lease"
+        }
+        guard let reason = status.pauseReasons.first else { return nil }
+        switch reason {
+        case .thermalSerious: return "Closed-lid paused: thermal pressure (\(status.thermalStateLabel))"
+        case .thermalCritical: return "Emergency pause: critical thermal pressure"
+        case .batteryLow:
+            let pct = status.batteryPercent.map { "\($0)%" } ?? "low"
+            return "Closed-lid paused: battery \(pct)"
+        case .batteryOnUnpluggedACOnly: return "Closed-lid paused: AC power required"
+        case .helperRequiresApproval: return "Approve helper in System Settings → Login Items"
+        case .helperUnreachable: return "Helper installed but unreachable"
+        case .helperNotInstalled, .userDisabledClosedLid: return nil
+        }
+    }
+
+    @objc private func toggleManualAwake() {
+        let next: ManualAwakeMode = awakeStatusProvider().manualMode == .off ? .indefinitely : .off
+        Task { @MainActor in
+            await AwakeCoordinator.shared.setManualAwake(next)
+        }
+    }
+
+    @objc private func selectManualDuration(_ sender: NSMenuItem) {
+        guard let mode = sender.representedObject as? ManualAwakeMode else { return }
+        Task { @MainActor in
+            await AwakeCoordinator.shared.setManualAwake(mode)
+        }
+    }
+
+    @objc private func enableClosedLidHelper() {
+        Task { @MainActor in
+            _ = await SleepHelperInstaller.shared.installOrEnable()
+            await AwakeCoordinator.shared.refreshNow()
+        }
+    }
+
+    @objc private func approveClosedLidHelper() {
+        SleepHelperInstaller.shared.openApprovalSettings()
+    }
+
+    @objc private func toggleClosedLidEnabled() {
+        Task { @MainActor in
+            await AwakeCoordinator.shared.updateAwakeSettings { $0.closedLidEnabled.toggle() }
+        }
+    }
+
+    @objc private func toggleAutoAwakeActiveWork() {
+        Task { @MainActor in
+            await AwakeCoordinator.shared.updateAwakeSettings { $0.autoAwakeOnActiveWork.toggle() }
+        }
+    }
+
+    @objc private func resetStuckSleepDisabled() {
+        Task { @MainActor in
+            await AwakeCoordinator.shared.resetStuckSleepDisabled()
+        }
+    }
+
+    @objc private func openAwakeSettings() {
+        SettingsWindowController.show(page: SettingsRootView.Page.advanced.rawValue)
     }
 
     @objc private func openKouen() { bringToFront() }

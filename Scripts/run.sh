@@ -66,7 +66,7 @@ case "$command" in
   prod)
     swift build -c release
     Scripts/package-app.sh release
-    codesign --force --sign - --deep Kouen.app >/dev/null
+    "$ROOT/Scripts/sign-local.sh" "$ROOT/Kouen.app"
     kill_stale_prod
     if [[ "${TERM_PROGRAM:-}" != "Kouen" ]]; then
       Scripts/clear-runtime-state.sh

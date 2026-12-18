@@ -16,6 +16,7 @@ swift build -c release --product Kouen
 swift build -c release --product KouenDaemon
 swift build -c release --product kouen-cli
 swift build -c release --product kouen-mcp
+swift build -c release --product KouenSleepHelper
 
 echo "Packaging Kouen.app..."
 "$ROOT/Scripts/package-app.sh" release

@@ -1,5 +1,6 @@
 import SwiftUI
 import KouenCore
+import KouenIPC
 import KouenSettings
 
 struct SettingsAdvancedView: View {
@@ -18,6 +19,8 @@ struct SettingsAdvancedView: View {
             }
 
             SettingsFileSearchSection(model: model)
+
+            SettingsKeepAwakeSection(model: model)
 
             Section("Updates") {
                 Toggle("Automatically install updates", isOn: Binding(
