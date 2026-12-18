@@ -9,15 +9,17 @@ KOUEN_INSTALL_LIB_ONLY=1 source "$ROOT/Scripts/install-graceful.sh"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+started="$tmp/started"
 marker="$tmp/installed"
 
 # A stand-in "pane shell" in its own process group launches the installer, then the whole
-# group is SIGKILLed like a torn-down PTY.
+# group is SIGKILLed like a torn-down PTY. Wait for the detached child to start before
+# sending SIGKILL so CPU load never kills the launching shell before detach_run executes.
 set -m
-KOUEN_INSTALL_LIB_ONLY=1 bash -c "source '$ROOT/Scripts/install-graceful.sh'; detach_run 'sleep 1; touch \"$marker\"' /dev/null; sleep 30" &
+KOUEN_INSTALL_LIB_ONLY=1 bash -c "source '$ROOT/Scripts/install-graceful.sh'; detach_run 'touch \"$started\"; sleep 1; touch \"$marker\"' /dev/null; sleep 30" &
 pane=$!
 set +m
-sleep 0.3
+for _ in $(seq 1 50); do [[ -e "$started" ]] && break; sleep 0.1; done
 kill -KILL -- "-$pane" 2>/dev/null || true
 
 for _ in $(seq 1 30); do [[ -e "$marker" ]] && break; sleep 0.1; done

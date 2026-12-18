@@ -760,6 +760,7 @@ private struct PaletteView: View {
             .font(.system(size: 15))
             .foregroundStyle(Color(nsColor: c.textPrimary))
             .focused($searchFocused)
+            .accessibilityIdentifier("field_search_commandPalette")
             .padding(.horizontal, 18)
             .frame(height: 52)
             .onSubmit { model.activateSelected() }

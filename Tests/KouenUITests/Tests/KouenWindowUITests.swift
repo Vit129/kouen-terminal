@@ -6,6 +6,8 @@ final class KouenWindowUITests: XCTestCase {
     private var isolatedHomeURL: URL!
     private var mainWindow: MainWindowScreen!
     private var tabBar: TabBarScreen!
+    private var commandPalette: CommandPaletteScreen!
+    private var settings: SettingsScreen!
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -23,6 +25,8 @@ final class KouenWindowUITests: XCTestCase {
 
         mainWindow = MainWindowScreen(app: app)
         tabBar = TabBarScreen(app: app)
+        commandPalette = CommandPaletteScreen(app: app)
+        settings = SettingsScreen(app: app)
         XCTAssertTrue(mainWindow.waitForReady(), "Main Kouen window should appear on launch")
     }
 
@@ -33,6 +37,12 @@ final class KouenWindowUITests: XCTestCase {
         if let isolatedHomeURL {
             try? FileManager.default.removeItem(at: isolatedHomeURL)
         }
+    }
+
+    func test_FE_IT_Success_cleanLaunchShowsMainWindowAndInitialTab() throws {
+        XCTAssertTrue(mainWindow.waitForReady(), "Main window and sidebar toggle should be ready after clean launch")
+        XCTAssertTrue(tabBar.waitForReady(), "Tab bar should render an initial tab on clean launch")
+        XCTAssertGreaterThanOrEqual(tabBar.tabCount, 1, "Clean launch should open at least one terminal tab")
     }
 
     func test_FE_IT_Success_cmdBackslashTogglesSidebar() throws {
@@ -77,5 +87,37 @@ final class KouenWindowUITests: XCTestCase {
             .completed,
             "Clicking second tab should mark it selected"
         )
+    }
+
+    func test_FE_IT_Success_commandPaletteOpensAndDismisses() throws {
+        commandPalette.open()
+        XCTAssertTrue(
+            commandPalette.waitForOpen(),
+            "Cmd+P should open the Command Palette search field"
+        )
+
+        commandPalette.dismiss()
+        XCTAssertEqual(
+            commandPalette.waitForDismissed(),
+            .completed,
+            "Escape should dismiss the Command Palette overlay"
+        )
+        XCTAssertTrue(mainWindow.waitForReady(), "Main window should remain ready after dismissing Command Palette")
+    }
+
+    func test_FE_IT_Success_settingsWindowOpensAndCloses() throws {
+        settings.open()
+        XCTAssertTrue(
+            settings.waitForOpen(),
+            "Cmd+, should open the Settings window on the Appearance page"
+        )
+
+        settings.close()
+        XCTAssertEqual(
+            settings.waitForClosed(),
+            .completed,
+            "Cmd+W should close the Settings window"
+        )
+        XCTAssertTrue(mainWindow.waitForReady(), "Main window should remain ready after closing Settings")
     }
 }

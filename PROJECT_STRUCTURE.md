@@ -109,4 +109,4 @@ kouen-terminal/
 - **Regression guards (before build):** `swift test --filter BrowserPaneGuardTests --filter MemoryLeakGuardTests --filter EmbeddedAISDLCRemovalTests`
 - **Benchmarks (`Tests/KouenBenchmarks/`):** `KOUEN_BENCHMARKS=1 swift test -c release --filter KouenBenchmarks` (or `make bench`)
 - **UI tests (`Tests/KouenUITests/`):** `xcodegen generate && xcodebuild test -project Kouen.xcodeproj -scheme Kouen -destination platform=macOS -only-testing:KouenUITests`
-- **Script tests (`Scripts/tests/`):** `./Scripts/tests/worktree-clean-test.sh`, `./Scripts/tests/full-cycle-test.sh`, `./Scripts/tests/install-graceful-detach-test.sh`, `./Scripts/tests/sleep-helper-signing-test.sh`
+- **Script tests (`Scripts/tests/`):** `./Scripts/tests/scripts-smoke-test.sh`, `./Scripts/tests/worktree-clean-test.sh`, `./Scripts/tests/full-cycle-test.sh`, `./Scripts/tests/install-graceful-detach-test.sh`, `./Scripts/tests/sleep-helper-signing-test.sh` (non-destructive suite runs in CI `script-tests`)
