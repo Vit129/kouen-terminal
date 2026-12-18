@@ -10,7 +10,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 ### Fixed
 - Keep split pane focus on active/clicked pane instead of drifting left ([`2acbec9`](https://github.com/Vit129/kouen-terminal/commit/2acbec9d1a47eeecec58f3de4782591fc40961db))
 
-
 ## [4.30.4] - 2026-12-17
 
 ### Documentation
