@@ -96,7 +96,7 @@ struct SettingsKeepAwakeSection: View {
 
             Toggle("Keep idle awake for external AI apps", isOn: awakeBinding(\.keepAwakeForExternalAIApps))
                 .accessibilityIdentifier("chk_externalAIIdleAwake_advancedPage")
-                .help("Prevents idle sleep while Claude Desktop, Cursor, VS Code, ChatGPT, Codex, Antigravity, Zed, or Windsurf are running.")
+                .help("Prevents idle sleep while Claude Desktop, Cursor, VS Code, ChatGPT, Codex, Antigravity, Zed, Windsurf, or OpenMausBot are running.")
 
             Toggle("Allow closed-lid for external AI apps", isOn: awakeBinding(\.closedLidForExternalAIApps))
                 .accessibilityIdentifier("chk_externalAIClosedLid_advancedPage")
