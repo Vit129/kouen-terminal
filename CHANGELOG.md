@@ -5,6 +5,18 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.30.10] - 2026-12-22
+
+### Added
+- Run claude rc and idle agy again after a daemon restart ([`1ef4d01`](https://github.com/Vit129/kouen-terminal/commit/1ef4d017cd4ec1482a0d26cee9b6e0444269eb4c))
+
+### Fixed
+- Keep test runs out of the user's real Kouen home ([`82c49f0`](https://github.com/Vit129/kouen-terminal/commit/82c49f0eb3d4b314e3fbf4f41d17cfb20554dea1))
+- Put a closed Mac to sleep when the battery or heat guard trips ([`50e3590`](https://github.com/Vit129/kouen-terminal/commit/50e3590476f2ffc189567ce38db4482eaa4f01d0))
+- Resume work with the lid closed once a hot Mac has cooled ([`96a6316`](https://github.com/Vit129/kouen-terminal/commit/96a6316c853bd50e676e71c9f8c7491d0bffeed7))
+- Put the pane buttons back in the corner, clear of app close buttons ([`f614182`](https://github.com/Vit129/kouen-terminal/commit/f614182ab202309e1895b97f88407523a77dd66f))
+
+
 ## [4.30.9] - 2026-12-22
 
 ### Added
