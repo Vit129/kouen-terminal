@@ -1,0 +1,25 @@
+Apps/Kouen/Sources/KouenApp/Settings/SwiftUI/SettingsKeepAwakeSection.swift
+  s_93521b84ba37db::t_e0c44ec16074d2 99
+docs/CLOSED_LID.md
+  s_93521b84ba37db::t_e0c44ec16074d2 21
+Tests/KouenAppTests/AwakeCoordinatorTests.swift
+  s_93521b84ba37db::t_979773a62c7ab5 31-33
+Apps/Kouen/Sources/KouenApp/Services/ExternalAIProviderMonitor.swift
+  s_93521b84ba37db::t_e0c44ec16074d2 17,31,43,103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2f0cee403c74ed83a584898ceedd6bf20e07b360",
+  "prompts": {},
+  "sessions": {
+    "s_93521b84ba37db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8624f583-2738-4805-acfc-63e8144835aa",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
