@@ -70,7 +70,7 @@ final class NewAutomationSheetModel {
         didSet { syncAgentCapabilities() }
     }
     var agyCatalog: AgyModelCatalog.Catalog?
-    var claudeModels: [String]?
+    var claudeModels: [[String]]?
     var claudeEfforts: [String]?
     var model = ""
     var effort: String?

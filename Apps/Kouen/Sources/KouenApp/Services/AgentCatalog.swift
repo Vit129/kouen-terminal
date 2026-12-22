@@ -62,12 +62,7 @@ public enum AgentCatalog {
         .claudeCode: AgentConfig(
             id: .claudeCode,
             binary: "claude",
-            models: [
-                "claude-fable-5-2",
-                "claude-opus-5-5",
-                "claude-sonnet-5-5",
-                "claude-haiku-5-5",
-            ],
+            models: ClaudeModelCatalog.fallback.compactMap(\.first),
             effortLevels: ["low", "medium", "high", "xhigh", "max"], // `claude --effort`
             modelFlag: "--model",
             effortFlag: nil,
@@ -139,11 +134,7 @@ public enum AgentCatalog {
         .antigravity: AgentConfig(
             id: .antigravity,
             binary: "agy",
-            models: [
-                "gemini-2.5-pro",
-                "gemini-2.5-flash",
-                "gemini-2.0-flash",
-            ],
+            models: [], // the pickers read `agy models`; with no model, agy uses its own default
             effortLevels: ["low", "medium", "high"],
             modelFlag: "--model",
             effortFlag: "--effort",

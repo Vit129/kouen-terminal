@@ -240,13 +240,14 @@ public enum NewTabAgentPickerLogic {
     /// The picker only offers the agents this setup actually runs.
     static let pickerKinds: Set<AgentKind> = [.claudeCode, .antigravity]
 
-    /// Fallback when the installed `claude` binary can't be read; normally the list comes from it.
-    static let claudeModelIDs = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
-
-    /// Menu label: agy's own label when it has one, else `claude-opus-5-5` → `Opus 5.5`.
-    public static func modelLabel(_ id: String, agyCatalog: AgyModelCatalog.Catalog?) -> String {
-        if let pair = agyCatalog?.models.first(where: { $0.first == id }), pair.count > 1,
-           !id.hasPrefix("claude-") {
+    /// Menu label: the CLI's own display name, else `claude-opus-5-5` → `Opus 5.5` for a saved id
+    /// that is no longer listed.
+    public static func modelLabel(_ id: String, agyCatalog: AgyModelCatalog.Catalog?, claudeModels: [[String]]? = nil) -> String {
+        if let pair = (claudeModels ?? ClaudeModelCatalog.fallback).first(where: { $0.first == id }), pair.count > 1 {
+            return pair[1]
+        }
+        // agy also serves Claude models: its `claude-` ids read better as "Opus 5.5" than its own label.
+        if !id.hasPrefix("claude-"), let pair = agyCatalog?.models.first(where: { $0.first == id }), pair.count > 1 {
             return pair[1]
         }
         let parts = id.split(separator: "-")
@@ -254,14 +255,14 @@ public enum NewTabAgentPickerLogic {
         return parts[1].capitalized + " " + parts.dropFirst(2).joined(separator: ".")
     }
 
-    /// Model ids for the picker menu: `agy models` for agy, Claude's aliases for Claude.
+    /// Model ids for the picker menu: `agy models` for agy, `claude`'s own list for Claude.
     public static func models(
         for kind: AgentKind,
         agyCatalog: AgyModelCatalog.Catalog?,
-        claudeModels: [String]? = nil
+        claudeModels: [[String]]? = nil
     ) -> [String] {
         switch kind {
-        case .claudeCode: return claudeModels ?? claudeModelIDs
+        case .claudeCode: return (claudeModels ?? ClaudeModelCatalog.fallback).compactMap(\.first)
         case .antigravity: return agyCatalog?.models.compactMap(\.first) ?? []
         default: return AutomationFormChoices.models(for: kind)
         }

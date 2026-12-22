@@ -148,7 +148,7 @@ struct NewAutomationSheetView: View {
                             Picker("Model", selection: $model.model) {
                                 Text("Default").tag("")
                                 ForEach(model.availableModels, id: \.self) { m in
-                                    Text(NewTabAgentPickerLogic.modelLabel(m, agyCatalog: model.agyCatalog)).tag(m)
+                                    Text(NewTabAgentPickerLogic.modelLabel(m, agyCatalog: model.agyCatalog, claudeModels: model.claudeModels)).tag(m)
                                 }
                             }
                             .labelsHidden()
