@@ -20,10 +20,16 @@ private final class MockSleepHelperClient: SleepHelperClientProtocol, @unchecked
     private let lock = NSLock()
     private(set) var requests: [SleepLeaseRequest] = []
     private var activeLeases: [String: AwakeLeaseSummary] = [:]
+    private var unreachable = false
+
+    func setUnreachable(_ value: Bool) {
+        lock.lock(); defer { lock.unlock() }; unreachable = value
+    }
 
     func send(_ request: SleepLeaseRequest, timeout: TimeInterval) throws -> SleepLeaseResponse {
         lock.lock()
         defer { lock.unlock() }
+        if unreachable { throw CocoaError(.fileNoSuchFile) }
         requests.append(request)
         switch request.action {
         case .acquireOrRenew:
@@ -95,7 +101,101 @@ private final class SnapshotBox: @unchecked Sendable {
     }
 }
 
+/// Battery, lid and kernel state for the closed-lid battery guard tests.
+private final class LaptopBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var percent = 95
+    private var lidClosed = true
+    private var sleepDisabled = false
+    private var sleeps = 0
+
+    func set(percent: Int? = nil, lidClosed: Bool? = nil, sleepDisabled: Bool? = nil) {
+        lock.lock(); defer { lock.unlock() }
+        if let percent { self.percent = percent }
+        if let lidClosed { self.lidClosed = lidClosed }
+        if let sleepDisabled { self.sleepDisabled = sleepDisabled }
+    }
+
+    var power: PowerSourceSnapshot {
+        lock.lock(); defer { lock.unlock() }
+        return PowerSourceSnapshot(hasBattery: true, isOnAC: false, batteryPercent: percent)
+    }
+
+    var isLidClosed: Bool { lock.lock(); defer { lock.unlock() }; return lidClosed }
+    var isSleepDisabled: Bool { lock.lock(); defer { lock.unlock() }; return sleepDisabled }
+    var sleepCount: Int { lock.lock(); defer { lock.unlock() }; return sleeps }
+    func requestSleep() -> Bool { lock.lock(); defer { lock.unlock() }; sleeps += 1; return true }
+}
+
 final class DaemonAwakeCoordinatorTests: XCTestCase {
+    private func makeBatteryFixture(
+        _ laptop: LaptopBox,
+        helper: MockSleepHelperClient = MockSleepHelperClient()
+    ) -> (DaemonAwakeCoordinator, MockSleepHelperClient) {
+        let coordinator = DaemonAwakeCoordinator(
+            workSignalsProvider: { ["claude"] },
+            safetyMonitor: SystemSafetyMonitor(thermalProvider: { .nominal }, powerProvider: { laptop.power }),
+            helperClient: helper,
+            assertionHolder: MockIdleAssertionHolder(),
+            settingsProvider: { KouenSettings() },
+            kernelSleepReader: { laptop.isSleepDisabled },
+            helperInstalledProbe: { .ready },
+            closedLidSleepExpected: { laptop.isLidClosed },
+            requestSystemSleep: { laptop.requestSleep() },
+            ownerKey: "daemon:test"
+        )
+        return (coordinator, helper)
+    }
+
+    func testUnpluggedLaptopStaysAwakeUntilBatteryLimitThenSleepsOnce() {
+        let laptop = LaptopBox()
+        let (coordinator, helper) = makeBatteryFixture(laptop)
+
+        coordinator.evaluateWorkSync()
+        XCTAssertEqual(helper.heldCount, 1, "default settings must hold the closed lid on battery")
+        laptop.set(percent: 21)
+        coordinator.evaluateWorkSync()
+        XCTAssertEqual(helper.heldCount, 1)
+        XCTAssertEqual(laptop.sleepCount, 0)
+
+        // The kernel does not re-check a lid that is already closed, so the daemon must ask.
+        laptop.set(percent: 20)
+        coordinator.evaluateWorkSync()
+        XCTAssertEqual(helper.heldCount, 0)
+        XCTAssertEqual(laptop.sleepCount, 1)
+        coordinator.evaluateWorkSync()
+        XCTAssertEqual(laptop.sleepCount, 1, "must not keep forcing sleep after it was requested")
+    }
+
+    func testBatteryLimitWithLidOpenNeverForcesSleep() {
+        let laptop = LaptopBox()
+        laptop.set(lidClosed: false)
+        let (coordinator, helper) = makeBatteryFixture(laptop)
+        coordinator.evaluateWorkSync()
+        laptop.set(percent: 20)
+        coordinator.evaluateWorkSync()
+        XCTAssertEqual(helper.heldCount, 0)
+        // Closing the lid later is a real lid event, which macOS handles itself.
+        laptop.set(lidClosed: true)
+        coordinator.evaluateWorkSync()
+        XCTAssertEqual(laptop.sleepCount, 0)
+    }
+
+    func testForcedSleepWaitsUntilKernelAllowsSleep() {
+        let laptop = LaptopBox()
+        let helper = MockSleepHelperClient()
+        let (coordinator, _) = makeBatteryFixture(laptop, helper: helper)
+        coordinator.evaluateWorkSync()
+        helper.setUnreachable(true)
+        laptop.set(percent: 20, sleepDisabled: true)
+        coordinator.evaluateWorkSync()
+        XCTAssertEqual(laptop.sleepCount, 0)
+
+        laptop.set(sleepDisabled: false)
+        coordinator.evaluateWorkSync()
+        XCTAssertEqual(laptop.sleepCount, 1)
+    }
+
     private func makeFixture(
         clock: ClockBox = ClockBox(),
         box: SnapshotBox = SnapshotBox(),

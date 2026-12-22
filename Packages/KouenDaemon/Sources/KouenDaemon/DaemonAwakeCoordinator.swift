@@ -75,6 +75,8 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
     private let settingsProvider: @Sendable () -> KouenSettings
     private let kernelSleepReader: @Sendable () -> Bool?
     private let helperInstalledProbe: @Sendable () -> ClosedLidHelperState
+    private let closedLidSleepExpected: @Sendable () -> Bool
+    private let requestSystemSleep: @Sendable () -> Bool
     private let ownerKey: String
 
     private var harnessRuns: [ClaudeCodeHarness.RunSummary] = []
@@ -85,6 +87,7 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
     private var lastWorkReasons: [String] = []
     private var lastLeaseRenewMonotonic: TimeInterval?
     private var closedLidLeaseHeld = false
+    private var closedLidSleepPending = false
     private var isShuttingDown = false
     private var started = false
     private var safetyObserverID: UUID?
@@ -101,6 +104,8 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
         settingsProvider: @escaping @Sendable () -> KouenSettings = { KouenSettings.load() },
         kernelSleepReader: @escaping @Sendable () -> Bool? = { IOPMRootDomainReader.isSleepDisabled() },
         helperInstalledProbe: @escaping @Sendable () -> ClosedLidHelperState = DaemonAwakeCoordinator.defaultHelperProbe,
+        closedLidSleepExpected: @escaping @Sendable () -> Bool = { IOPMRootDomainReader.isClosedLidSleepExpected() },
+        requestSystemSleep: @escaping @Sendable () -> Bool = DaemonAwakeCoordinator.defaultRequestSystemSleep,
         ownerKey: String = "daemon:\(ProcessInfo.processInfo.processIdentifier)"
     ) {
         if let workSignalsProvider {
@@ -117,6 +122,8 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
         self.settingsProvider = settingsProvider
         self.kernelSleepReader = kernelSleepReader
         self.helperInstalledProbe = helperInstalledProbe
+        self.closedLidSleepExpected = closedLidSleepExpected
+        self.requestSystemSleep = requestSystemSleep
         self.ownerKey = ownerKey
     }
 
@@ -393,6 +400,7 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
             if let resp = try? helperClient.send(relReq, timeout: 1.5) {
                 leaseResponse = resp
             }
+            closedLidSleepPending = !safety.allowsClosedLid
             closedLidLeaseHeld = false
             lastLeaseRenewMonotonic = nil
         }
@@ -402,6 +410,16 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
         }
 
         let kernelDisabled = leaseResponse?.kernelSleepDisabled ?? kernelSleepReader()
+        // Clearing SleepDisabled does not make macOS re-check a lid that is already closed, so a
+        // battery or thermal cutoff would leave the closed Mac running. Ask it to sleep, and retry
+        // each tick while the kernel still refuses.
+        if closedLidSleepPending {
+            if wantsClosedLid || !closedLidSleepExpected() {
+                closedLidSleepPending = false
+            } else if kernelDisabled != true, requestSystemSleep() {
+                closedLidSleepPending = false
+            }
+        }
         let activeLeases = leaseResponse?.activeLeases ?? []
         let expectedDesired = leaseResponse?.desiredSleepDisabled ?? closedLidLeaseHeld
         let hasDrift = (kernelDisabled == true) && !expectedDesired && activeLeases.isEmpty
