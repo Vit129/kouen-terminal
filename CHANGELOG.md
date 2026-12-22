@@ -16,7 +16,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Resume work with the lid closed once a hot Mac has cooled ([`96a6316`](https://github.com/Vit129/kouen-terminal/commit/96a6316c853bd50e676e71c9f8c7491d0bffeed7))
 - Put the pane buttons back in the corner, clear of app close buttons ([`f614182`](https://github.com/Vit129/kouen-terminal/commit/f614182ab202309e1895b97f88407523a77dd66f))
 
-
 ## [4.30.9] - 2026-12-22
 
 ### Added
