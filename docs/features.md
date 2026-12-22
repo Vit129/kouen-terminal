@@ -88,7 +88,7 @@ surfaces as a desktop notification instead of silently compounding into the next
   (`main`/`master`/`develop`) with no worktree isolation, or the tab's checkout already has
   uncommitted changes with no worktree isolation — each a guard against an agent clobbering work
   that isn't its own. Worktree-isolated tabs are exempt from the branch/dirty-tree checks by design.
-- **Review Changes (⌘L)** — view working tree diffs and send review comments to an agent.
+- **Review Changes (⌘L)** — view working tree diffs and send review comments to an agent. Opens by itself when an agent edits files, and updates live.
 - **Review Last Checkpoint** — open the checkpoint diff from the menu.
   `y` accepts, `r` reverts to the checkpoint, `esc` dismisses.
 - **Quick Context Injector (⌘K)** — a HUD that resolves `@`-mention tokens (`@diff`, `@file:<path>`,

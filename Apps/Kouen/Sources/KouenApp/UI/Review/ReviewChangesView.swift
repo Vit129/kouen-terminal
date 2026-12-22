@@ -6,6 +6,7 @@ import SwiftUI
 struct ReviewChangesView: View {
     let cwd: String
     @Bindable var draft: ReviewDraft
+    let openFile: (String) -> Void
 
     @State private var changes: ReviewDiff?
     @State private var selectedFileID: String?
@@ -17,6 +18,10 @@ struct ReviewChangesView: View {
     @State private var status = ""
     @State private var isLoading = false
     @State private var isSending = false
+    /// Live refreshes jump to the file that just changed until the user picks one.
+    @State private var followsLatestChange = true
+    /// A change arrived while a comment was being written; applied once that is done.
+    @State private var hasPendingChanges = false
 
     struct Target: Identifiable, Equatable {
         let id: UUID
@@ -44,17 +49,18 @@ struct ReviewChangesView: View {
                 if changes.files.isEmpty {
                     Text("No working tree changes").foregroundStyle(.secondary).padding()
                 } else {
-                    Picker("Changed file", selection: $selectedFileID) {
-                        ForEach(changes.files) { file in
-                            Text("\(file.path) · \(file.kind.rawValue)").tag(Optional(file.id))
-                        }
+                    ReviewFileList(files: changes.files, selectedID: selectedFileID) { file in
+                        followsLatestChange = false
+                        selectedFileID = file.id
+                    } open: { file in
+                        openFile(changes.root + "/" + file.path)
                     }
-                    .padding(8)
                     .disabled(isSending)
                     .onChange(of: selectedFileID) { _, _ in
                         selectedLine = nil
                         selectedRangeEnd = nil
                     }
+                    Divider()
                     if let file = changes.files.first(where: { $0.id == selectedFileID }) {
                         diffView(file).disabled(isSending)
                         if selectedLine != nil {
@@ -78,7 +84,22 @@ struct ReviewChangesView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .task { await refresh() }
+        .task {
+            await refresh()
+            // The agent may have kept editing while the first diff loaded.
+            if hasPendingChanges { await refreshLive() }
+        }
+        .task(id: changes?.root) {
+            guard let root = changes?.root else { return }
+            for await _ in WorktreeChanges.stream(root: root) { await refreshLive() }
+        }
+        // Commits and staging only touch `.git`, which the watcher ignores.
+        .onReceive(NotificationCenter.default.publisher(for: NotificationBus.shared.agentStateChanged)) { _ in
+            Task { await refreshLive() }
+        }
+        .onChange(of: isComposing) { _, composing in
+            if !composing, hasPendingChanges { Task { await refreshLive() } }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NotificationBus.shared.snapshotChanged)) { _ in
             if let changes {
                 let updated = targets(in: changes.root)
@@ -103,7 +124,8 @@ struct ReviewChangesView: View {
                             if NSEvent.modifierFlags.contains(.shift), selectedLine?.hunk == line.hunk {
                                 selectedRangeEnd = line
                             } else {
-                                selectedLine = line
+                                // A second click clears the selection, which lets live updates resume.
+                                selectedLine = selectedLine == line && selectedRangeEnd == nil ? nil : line
                                 selectedRangeEnd = nil
                             }
                         } label: {
@@ -193,6 +215,35 @@ struct ReviewChangesView: View {
         guard let selectedLine else { return false }
         let end = selectedRangeEnd?.id ?? selectedLine.id
         return (min(selectedLine.id, end)...max(selectedLine.id, end)).contains(line.id)
+    }
+
+    private var isComposing: Bool { selectedLine != nil || reattaching != nil || isSending }
+
+    /// Applies file changes without the loading text, and never under a comment being written.
+    private func refreshLive() async {
+        guard !isComposing, !isLoading else {
+            hasPendingChanges = true
+            return
+        }
+        isLoading = true
+        defer { isLoading = false }
+        repeat {
+            hasPendingChanges = false
+            guard let previous = changes, let updated = try? await ReviewDiff.load(cwd: cwd),
+                  !Task.isCancelled else { return }
+            guard !isComposing else {
+                hasPendingChanges = true
+                return
+            }
+            let latest = followsLatestChange
+                ? ReviewDiff.firstChangedFile(from: previous.files, to: updated.files) : nil
+            changes = updated
+            if let latest {
+                selectedFileID = latest.id
+            } else if !updated.files.contains(where: { $0.id == selectedFileID }) {
+                selectedFileID = updated.files.first?.id
+            }
+        } while hasPendingChanges
     }
 
     private func refresh() async {

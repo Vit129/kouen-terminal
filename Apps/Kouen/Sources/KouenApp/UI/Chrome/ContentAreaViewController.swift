@@ -194,6 +194,8 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         let structureChanged = payload.structureChanged
         let metadataOnly = payload.metadataOnly
         filePreview.switchToTab(tabID: SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab?.id.uuidString)
+        filePreview.updateReviewAutoShow(tabs: SessionCoordinator.shared.snapshot.workspaces
+            .flatMap(\.sessions).flatMap(\.tabs).map(ReviewAutoShowController.TabState.init(tab:)))
         if metadataOnly && !structureChanged {
             refreshTabBarMetadata()
             return
@@ -231,7 +233,6 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
     func setTabBarLeadingInset(_ inset: CGFloat) {
         tabBar.setLeadingInset(inset)
         tabBar.trailingInset = 0
-        PaneContainerView.splitButtonsTrailingInset = -8
     }
 
     func refreshTabBarMetadata() {
@@ -312,14 +313,6 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
 
 @MainActor
 final class PaneContainerView: NSView {
-    /// Trailing inset for each pane's `PaneSplitButtonsView` hover overlay (default `-8`).
-    /// `ContentAreaViewController.setTabBarLeadingInset` pushes this out further when the
-    /// sidebar is on the right and collapsed, so the overlay doesn't crowd `sidebarToggle`
-    /// in that same top-right corner. Read once per pane at build time — a pane built before
-    /// a sidebar-side change keeps its old inset until next split/rebuild, same tradeoff as
-    /// every other static-read-at-build-time layout constant in this file.
-    static var splitButtonsTrailingInset: CGFloat = -8
-
     private let coordinator = SessionCoordinator.shared
     private let tabID: TabID?
     private var existingHosts: [SurfaceID: TerminalHostView]
@@ -439,7 +432,8 @@ final class PaneContainerView: NSView {
                 splitButtons.layer?.zPosition = 1000
                 paneShell.addSubview(splitButtons)
                 NSLayoutConstraint.activate([
-                    splitButtons.trailingAnchor.constraint(equalTo: paneShell.trailingAnchor, constant: PaneContainerView.splitButtonsTrailingInset),
+                    // Centered: terminal apps draw their own close buttons in the top-right corner.
+                    splitButtons.centerXAnchor.constraint(equalTo: paneShell.centerXAnchor),
                     splitButtons.topAnchor.constraint(equalTo: paneShell.topAnchor, constant: 8),
                 ])
             }

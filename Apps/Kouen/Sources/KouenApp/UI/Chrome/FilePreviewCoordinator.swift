@@ -26,6 +26,10 @@ final class FilePreviewCoordinator {
     private let reviewTabID = UUID()
     private var reviewDrafts: [String: [String: ReviewDraft]] = [:]
 
+    private lazy var reviewAutoShow = ReviewAutoShowController { [weak self] tabID, cwd in
+        self?.autoShowReviewChanges(tabID: tabID, cwd: cwd)
+    }
+
     // Owned here; ContentAreaVC calls setupInitialLeadingConstraint() in viewDidLoad.
     var terminalHostLeading: NSLayoutConstraint?
 
@@ -87,10 +91,33 @@ final class FilePreviewCoordinator {
             }
             return
         }
+        openReviewChanges(tabID: tabID, cwd: cwd, activate: true)
+    }
+
+    /// Feeds agent activity to the controller that opens Review Changes when a turn edits files.
+    func updateReviewAutoShow(tabs: [ReviewAutoShowController.TabState]) {
+        reviewAutoShow.update(tabs: tabs, activeTabID: currentTabID)
+    }
+
+    private func autoShowReviewChanges(tabID: String, cwd: String) {
+        guard tabID == currentTabID, reviewView == nil else { return }
+        // Someone editing a file keeps it on screen; the review waits in its own tab.
+        let responder = containerView.window?.firstResponder as? NSView
+        let isEditing = fileEditorView.map { $0.isDirty || responder?.isDescendant(of: $0) == true } ?? false
+        openReviewChanges(tabID: tabID, cwd: cwd, activate: !isEditing)
+    }
+
+    private func openReviewChanges(tabID: String, cwd: String, activate: Bool) {
         if fileEditorPanel == nil { showFileEditorSplit() }
         guard let panel = fileEditorPanel, let tabBar = fileEditorTabBar else { return }
         let draft = reviewDraft(forTabID: tabID, cwd: cwd)
-        let host = NSHostingView(rootView: ReviewChangesView(cwd: cwd, draft: draft))
+        let host = NSHostingView(rootView: ReviewChangesView(cwd: cwd, draft: draft) { [weak self] path in
+            guard FileManager.default.fileExists(atPath: path) else {
+                DisplayMessage.show("File no longer exists")
+                return
+            }
+            self?.openFileTab(path: path)
+        })
         host.translatesAutoresizingMaskIntoConstraints = false
         host.sizingOptions = []
         panel.addSubview(host)
@@ -101,7 +128,7 @@ final class FilePreviewCoordinator {
             host.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
         ])
         reviewView = host
-        showReviewView(true)
+        showReviewView(activate)
         persistEditorState()
     }
 
@@ -124,6 +151,7 @@ final class FilePreviewCoordinator {
     }
 
     private func closeReviewChanges() {
+        if let currentTabID { reviewAutoShow.dismiss(tabID: currentTabID) }
         removeReviewView()
         if fileTabManager.hasOpenTabs {
             refreshTabBarDirtyState()
