@@ -237,4 +237,47 @@ final class AgentRecoveryPolicyTests: XCTestCase {
         let round = try JSONDecoder().decode(PaneRecoveryInfo.self, from: JSONEncoder().encode(rec))
         XCTAssertEqual(round, rec)
     }
+
+    private func relaunchInfo(kind: AgentKind, activity: AgentActivity, sid: String? = nil) -> PaneRecoveryInfo {
+        PaneRecoveryInfo(
+            agentKind: kind, agentSessionID: sid, cwd: "/tmp/repo",
+            preCrashActivity: activity, relaunchCommand: "command x"
+        )
+    }
+
+    func testRelaunchCommandRunsWhenThereIsNoSessionID() {
+        for activity in [AgentActivity.working, .idle] {
+            let decision = AgentRecoveryPolicy.classifyOnRestore(
+                info: relaunchInfo(kind: .claudeCode, activity: activity), isAlreadyLive: false)
+            XCTAssertEqual(decision.state, .resuming)
+            XCTAssertEqual(decision.resumeCommand, "command x")
+        }
+        let agy = AgentRecoveryPolicy.classifyOnRestore(
+            info: relaunchInfo(kind: .antigravity, activity: .idle), isAlreadyLive: false)
+        XCTAssertEqual(agy.resumeCommand, "command x")
+    }
+
+    /// A working agy had a conversation we could not identify: a blank one must not hide that.
+    func testWorkingAgyWithoutSessionIDStaysUnresolved() {
+        let decision = AgentRecoveryPolicy.classifyOnRestore(
+            info: relaunchInfo(kind: .antigravity, activity: .working), isAlreadyLive: false)
+        XCTAssertEqual(decision.state, .unresolved)
+        XCTAssertNil(decision.resumeCommand)
+    }
+
+    func testSessionIDWinsOverRelaunchCommand() {
+        let decision = AgentRecoveryPolicy.classifyOnRestore(
+            info: relaunchInfo(kind: .antigravity, activity: .idle, sid: "conv-1"), isAlreadyLive: false)
+        XCTAssertEqual(decision.resumeCommand, "agy --conversation conv-1")
+    }
+
+    func testRelaunchRespectsUserExitAttemptCapAndManualRetry() {
+        var info = relaunchInfo(kind: .claudeCode, activity: .idle)
+        info.attemptCount = AgentRecoveryPolicy.maxAutoAttempts
+        XCTAssertEqual(AgentRecoveryPolicy.classifyOnRestore(info: info, isAlreadyLive: false).state, .retryable)
+        XCTAssertEqual(AgentRecoveryPolicy.manualRetryCommand(info: info), "command x")
+        info.attemptCount = 0
+        info.wasAgentActive = false
+        XCTAssertEqual(AgentRecoveryPolicy.classifyOnRestore(info: info, isAlreadyLive: false).state, .exited)
+    }
 }

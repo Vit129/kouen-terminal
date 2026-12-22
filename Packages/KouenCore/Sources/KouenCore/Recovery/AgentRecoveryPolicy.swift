@@ -82,6 +82,15 @@ public enum AgentRecoveryPolicy: Sendable {
         if !info.wasAgentActive {
             return RestoreDecision(state: .exited, resumeCommand: nil)
         }
+        // A working agy had a conversation we could not identify: leave it unresolved rather
+        // than hide the loss behind a blank session.
+        if sid.isEmpty, let relaunch = info.relaunchCommand,
+           info.agentKind == .claudeCode || info.preCrashActivity == .idle {
+            guard canAutoResume(info, now: now) else {
+                return RestoreDecision(state: .retryable, resumeCommand: nil)
+            }
+            return RestoreDecision(state: .resuming, resumeCommand: relaunch)
+        }
         guard supportsResume(kind: info.agentKind), !sid.isEmpty else {
             if info.preCrashActivity == .idle {
                 return RestoreDecision(state: .exited, resumeCommand: nil)
@@ -105,6 +114,7 @@ public enum AgentRecoveryPolicy: Sendable {
     ) -> String? {
         let sid = info.agentSessionID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard info.state != .expired else { return nil }
+        if sid.isEmpty, let relaunch = info.relaunchCommand { return relaunch }
         guard supportsResume(kind: info.agentKind), !sid.isEmpty else { return nil }
         return AgentLaunchCommands.resume(kind: info.agentKind, sessionID: sid, mode: mode)
     }

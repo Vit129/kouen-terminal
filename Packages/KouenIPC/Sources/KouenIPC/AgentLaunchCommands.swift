@@ -158,7 +158,7 @@ public enum AgentLaunchCommands {
         }
     }
 
-    private static func shellQuoteIfNeeded(_ value: String) -> String {
+    public static func shellQuoteIfNeeded(_ value: String) -> String {
         guard !value.isEmpty else { return "''" }
         let isSafe = value.unicodeScalars.allSatisfy { scalar in
             let v = scalar.value

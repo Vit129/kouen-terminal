@@ -48,7 +48,7 @@ Fix and merge changes to `Scripts/install-graceful.sh` first; only then run it f
 
 ## Daemon restart & restore
 
-The first restart after an upgrade restores from the layout the old daemon wrote; panes it saved without a session ID cannot auto-resume.
+The first restart after an upgrade restores from the layout the old daemon wrote; panes it saved without a session ID cannot auto-resume, except `claude rc` and an idle `agy`, whose command is saved and run again (`AgentRelaunchCommand`).
 
 ## Worktree constraint
 
