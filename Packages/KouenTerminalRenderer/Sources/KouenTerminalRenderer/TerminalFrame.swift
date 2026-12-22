@@ -111,8 +111,11 @@ public struct FrameImage: Equatable, Sendable {
     public var rows: Int
     public var z: Int
     public var image: DecodedImage
+    public var source: ImageSourceRect
 
-    public init(id: Int, column: Int, row: Int, columns: Int, rows: Int, z: Int, image: DecodedImage) {
+    public init(id: Int, column: Int, row: Int, columns: Int, rows: Int, z: Int, image: DecodedImage,
+                source: ImageSourceRect = .full) {
+        self.source = source
         self.id = id; self.column = column; self.row = row
         self.columns = columns; self.rows = rows; self.z = z; self.image = image
     }
@@ -120,6 +123,7 @@ public struct FrameImage: Equatable, Sendable {
     public static func == (lhs: FrameImage, rhs: FrameImage) -> Bool {
         lhs.id == rhs.id && lhs.column == rhs.column && lhs.row == rhs.row
             && lhs.columns == rhs.columns && lhs.rows == rhs.rows && lhs.z == rhs.z
+            && lhs.source == rhs.source
     }
 }
 
@@ -449,7 +453,7 @@ public struct FrameBuilder {
             for p in snapshot.images {
                 guard let decoded = imageProvider(p.id) else { continue }
                 images.append(FrameImage(id: p.id, column: p.col, row: p.row,
-                                         columns: p.cols, rows: p.rows, z: p.z, image: decoded))
+                                         columns: p.cols, rows: p.rows, z: p.z, image: decoded, source: p.source))
             }
         }
         // OSC 133 prompt gutter: resolve each marked row's stripe color from the palette —

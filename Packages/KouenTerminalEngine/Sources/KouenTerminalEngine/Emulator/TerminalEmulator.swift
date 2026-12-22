@@ -126,6 +126,11 @@ public final class TerminalEmulator: VTParserHandler {
     /// identity through the map, deferred until a real client hits it.
     private var kittyPlacementIDsByImageID: [Int: [Int]] = [:]
     private let maxKittyTransmittedImages = 64
+    /// `U=1` images, mirrored into both screens so either can resolve its placeholder cells.
+    private var kittyVirtualImages: [Int: KittyPlaceholders.VirtualImage] = [:]
+    /// Negative so a virtual placement never collides with a screen's own placement ids.
+    private var nextKittyVirtualID = -1
+    private var kittyPendingKey = 0
 
     public init(cols: Int, rows: Int) {
         let c = max(1, cols)
@@ -440,11 +445,41 @@ public final class TerminalEmulator: VTParserHandler {
     private var kittyRetainedBytes: Int {
         kittyPending.values.reduce(0) { $0 + $1.payload.count }
             + kittyTransmittedImages.values.reduce(0) { $0 + $1.rgba.count }
+            + kittyVirtualImages.values.reduce(0) { $0 + $1.image.rgba.count }
+    }
+
+    /// False when the storage budget can't hold the image.
+    private func addKittyVirtualImage(_ image: DecodedImage, _ cmd: KittyGraphicsCommand) -> Bool {
+        let id = cmd.imageID
+        removeKittyVirtualImage(id)
+        if kittyVirtualImages.count >= maxKittyTransmittedImages
+            || image.rgba.count > kittyStorageByteLimit - kittyRetainedBytes {
+            for old in Array(kittyVirtualImages.keys) { removeKittyVirtualImage(old) }
+        }
+        guard image.rgba.count <= kittyStorageByteLimit - kittyRetainedBytes else { return false }
+        let cellWidth = current.cellPixelWidth
+        let cellHeight = current.cellPixelHeight
+        let virtual = KittyPlaceholders.VirtualImage(
+            placementID: nextKittyVirtualID, image: image,
+            cols: cmd.cols > 0 ? cmd.cols : max(1, (image.pixelWidth + cellWidth - 1) / cellWidth),
+            rows: cmd.rows > 0 ? cmd.rows : max(1, (image.pixelHeight + cellHeight - 1) / cellHeight))
+        nextKittyVirtualID -= 1
+        kittyVirtualImages[id] = virtual
+        for screen in [primary, alternate] { screen.setVirtualImage(virtual, kittyID: id) }
+        return true
+    }
+
+    private func removeKittyVirtualImage(_ id: Int) {
+        guard kittyVirtualImages.removeValue(forKey: id) != nil else { return }
+        for screen in [primary, alternate] { screen.setVirtualImage(nil, kittyID: id) }
     }
 
     private func handleKittyGraphics(_ cmd: KittyGraphicsCommand) {
-        let key = cmd.imageID
+        // Continuation chunks may carry only `m`: they belong to the transmission in flight.
+        let continues = cmd.keys["i"] == nil && kittyPending[kittyPendingKey] != nil
+        let key = continues ? kittyPendingKey : cmd.imageID
         if cmd.moreChunks {
+            kittyPendingKey = key
             guard cmd.payload.count <= kittyStorageByteLimit - kittyRetainedBytes else {
                 respondKitty(cmd, message: "ENOMEM:kitty storage budget exceeded", isError: true)
                 return
@@ -492,6 +527,10 @@ public final class TerminalEmulator: VTParserHandler {
                 respondKitty(base, message: "EINVAL:could not decode image", isError: true)
                 return
             }
+            if base.keys["U"] == "1" {
+                respondKittyVirtual(image, base)
+                return
+            }
             let placedID = placeImage(image, cols: base.cols, rows: base.rows, z: base.z)
             if base.keys["i"] != nil { kittyPlacementIDsByImageID[base.imageID, default: []].append(placedID) }
             respondKitty(base, message: "OK", isError: false)
@@ -523,11 +562,17 @@ public final class TerminalEmulator: VTParserHandler {
                 respondKitty(base, message: "ENOENT:no image with that id", isError: true)
                 return
             }
+            if base.keys["U"] == "1" {
+                respondKittyVirtual(image, base)
+                return
+            }
             let placedID = placeImage(image, cols: base.cols, rows: base.rows, z: base.z)
             kittyPlacementIDsByImageID[base.imageID, default: []].append(placedID)
             respondKitty(base, message: "OK", isError: false)
         case "d": // delete placements for an image id (not the full a/c/f/p/q/r/x/y/z deletion-mode matrix)
-            guard base.keys["i"] != nil, let placementIDs = kittyPlacementIDsByImageID.removeValue(forKey: base.imageID) else { return }
+            guard base.keys["i"] != nil else { return }
+            removeKittyVirtualImage(base.imageID)
+            guard let placementIDs = kittyPlacementIDsByImageID.removeValue(forKey: base.imageID) else { return }
             for id in placementIDs { current.deleteImage(id: id) }
         case "q": // query — validate without storing or displaying anything
             if base.decode(base64Payload: payload) != nil {
@@ -538,6 +583,11 @@ public final class TerminalEmulator: VTParserHandler {
         default:
             break
         }
+    }
+
+    private func respondKittyVirtual(_ image: DecodedImage, _ cmd: KittyGraphicsCommand) {
+        let stored = cmd.keys["i"] != nil && addKittyVirtualImage(image, cmd)
+        respondKitty(cmd, message: stored ? "OK" : "ENOMEM:kitty storage budget exceeded", isError: !stored)
     }
 
     /// Kitty graphics response: `<ESC>_G<control>;<message><ESC>\`. Honors the client's `q`
