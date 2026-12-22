@@ -10,9 +10,28 @@ final class ModelKeyStoreTests: XCTestCase {
     // or a protocol-seam fake in front of Security.framework — upgrade path if this ever flakes
     // in CI. The custom-endpoint metadata below (plain JSON file, no Keychain) is fully testable.
 
+    private var home: URL!
+    private var previousHome: String?
+
+    // A temporary home: tests started from a Kouen pane inherit the real KOUEN_HOME, and the
+    // cleanup below would delete the user's own endpoints and their Keychain keys.
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        previousHome = getenv("KOUEN_HOME").map { String(cString: $0) }
+        home = FileManager.default.temporaryDirectory.appendingPathComponent("model-keys-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        setenv("KOUEN_HOME", home.path, 1)
+        XCTAssertEqual(ModelKeyStore.loadCustomEndpoints().count, 0)
+    }
+
     override func tearDown() {
-        for endpoint in ModelKeyStore.loadCustomEndpoints() {
-            ModelKeyStore.removeCustomEndpoint(id: endpoint.id)
+        // Setup may have failed before the switch; never clean up in any other home.
+        if let home, getenv("KOUEN_HOME").map({ String(cString: $0) }) == home.path {
+            for endpoint in ModelKeyStore.loadCustomEndpoints() {
+                ModelKeyStore.removeCustomEndpoint(id: endpoint.id)
+            }
+            if let previousHome { setenv("KOUEN_HOME", previousHome, 1) } else { unsetenv("KOUEN_HOME") }
+            try? FileManager.default.removeItem(at: home)
         }
         super.tearDown()
     }
