@@ -93,6 +93,7 @@ public final class SystemSafetyMonitor: @unchecked Sendable {
 
     private var thermalPaused = false
     private var thermalRecoveryStart: TimeInterval?
+    private var lastEvaluation: TimeInterval?
     private var batteryPaused = false
     private var observersStarted = false
     private var changeHandlers: [UUID: @Sendable () -> Void] = [:]
@@ -183,6 +184,11 @@ public final class SystemSafetyMonitor: @unchecked Sendable {
 
         var reasons: [SafetyPauseReason] = []
         var cooldownRemaining: Int?
+        // The daemon evaluates every few seconds, so a gap this long means the Mac was asleep,
+        // which is when it cools. macOS wakes a closed Mac for only a few seconds at a time, too
+        // short to sit through the cooldown again.
+        let sleptThroughCooldown = lastEvaluation.map { now - $0 >= thermalCooldownSeconds } ?? false
+        lastEvaluation = now
 
         // 1. Thermal evaluation with 60s continuous recovery cooldown.
         let cutoffLevel: SystemThermalLevel = settings.thermalCutoff == .critical ? .critical : .serious
@@ -202,7 +208,7 @@ public final class SystemSafetyMonitor: @unchecked Sendable {
                 }
             } else {
                 thermalRecoveryStart = now
-                if thermalCooldownSeconds > 0 {
+                if thermalCooldownSeconds > 0, !sleptThroughCooldown {
                     cooldownRemaining = Int(thermalCooldownSeconds.rounded(.up))
                     reasons.append(.thermalSerious)
                 } else {
