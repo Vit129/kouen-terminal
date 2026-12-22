@@ -421,7 +421,7 @@ extension KouenTerminalSurfaceView {
 
     // MARK: - Link hover (⌘-hover affordance)
 
-    private func cellSizePoints() -> (w: CGFloat, h: CGFloat)? {
+    func cellSizePoints() -> (w: CGFloat, h: CGFloat)? {
         guard let renderer else { return nil }
         let scale = window?.backingScaleFactor ?? 2.0
         let w = CGFloat(renderer.cellPixelWidth) / scale

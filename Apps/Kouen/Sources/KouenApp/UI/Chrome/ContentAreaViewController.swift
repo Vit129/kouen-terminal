@@ -426,14 +426,13 @@ final class PaneContainerView: NSView {
                 host.bottomAnchor.constraint(equalTo: paneShell.bottomAnchor),
             ])
             if let tabID {
-                let splitButtons = PaneSplitButtonsView(tabID: tabID, paneID: leaf.id)
+                let splitButtons = PaneSplitButtonsView(tabID: tabID, paneID: leaf.id, host: host)
                 splitButtons.translatesAutoresizingMaskIntoConstraints = false
                 splitButtons.wantsLayer = true
                 splitButtons.layer?.zPosition = 1000
                 paneShell.addSubview(splitButtons)
                 NSLayoutConstraint.activate([
-                    // Centered: terminal apps draw their own close buttons in the top-right corner.
-                    splitButtons.centerXAnchor.constraint(equalTo: paneShell.centerXAnchor),
+                    splitButtons.trailingInsetConstraint(to: paneShell),
                     splitButtons.topAnchor.constraint(equalTo: paneShell.topAnchor, constant: 8),
                 ])
             }
@@ -505,17 +504,29 @@ private final class HitTestPassthroughView: NSView {
 private final class PaneSplitButtonsView: NSView {
     private let tabID: TabID
     private let paneID: PaneID
+    private weak var host: TerminalHostView?
+    private var trailingInset: NSLayoutConstraint?
     private let stack = NSStackView()
 
-    init(tabID: TabID, paneID: PaneID) {
+    init(tabID: TabID, paneID: PaneID, host: TerminalHostView) {
         self.tabID = tabID
         self.paneID = paneID
+        self.host = host
         super.init(frame: .zero)
         setup()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Leaves room for the close button that terminal apps draw in the top-right corner.
+    func trailingInsetConstraint(to pane: NSView) -> NSLayoutConstraint {
+        let constraint = trailingAnchor.constraint(
+            equalTo: pane.trailingAnchor, constant: -PaneOverlayPlacement.defaultTrailingInset
+        )
+        trailingInset = constraint
+        return constraint
+    }
 
     private var paneTrackingArea: NSTrackingArea?
     private weak var paneTrackingOwner: NSView?
@@ -595,6 +606,8 @@ private final class PaneSplitButtonsView: NSView {
         print("[DBG-BTN] mouseEntered — setting opacity=1")
         #endif
         guard window != nil else { return }
+        // Read on each hover: the cell size changes with the font, zoom and display scale.
+        if let host { trailingInset?.constant = -host.surfaceView.overlayTrailingInset }
         let anim = CABasicAnimation(keyPath: "opacity")
         anim.fromValue = layer?.presentation()?.opacity ?? layer?.opacity ?? 0
         anim.toValue = Float(1)
