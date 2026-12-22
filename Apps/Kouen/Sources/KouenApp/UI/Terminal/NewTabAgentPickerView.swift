@@ -67,7 +67,7 @@ struct NewTabAgentPickerView: View {
     @State private var projects: [AutomationFormChoices.Project] = []
     @State private var otherProjectIsGitRepo = true
     @State private var agyCatalog: AgyModelCatalog.Catalog?
-    @State private var claudeModels: [String]?
+    @State private var claudeModels: [[String]]?
     @State private var claudeEfforts: [String]?
 
     init(
@@ -110,7 +110,7 @@ struct NewTabAgentPickerView: View {
         )
     }
 
-    /// `agy models` hits the network and `claude --help` spawns the CLI; keep both off the main thread.
+    /// `agy models` hits the network and `claude` is spawned; keep both off the main thread.
     private func loadCatalogs(force: Bool) async {
         async let agy = Task.detached(priority: .userInitiated) { AgyModelCatalog.current(force: force) }.value
         async let models = Task.detached(priority: .utility) { ClaudeModelCatalog.current(force: force) }.value
@@ -170,7 +170,7 @@ struct NewTabAgentPickerView: View {
                     Picker("Model", selection: $selection.model) {
                         Text("Default").tag("")
                         ForEach(models, id: \.self) { m in
-                            Text(NewTabAgentPickerLogic.modelLabel(m, agyCatalog: agyCatalog)).tag(m)
+                            Text(NewTabAgentPickerLogic.modelLabel(m, agyCatalog: agyCatalog, claudeModels: claudeModels)).tag(m)
                         }
                         // A saved model that is no longer listed stays selectable instead of blanking the picker.
                         if !selection.model.isEmpty, !models.contains(selection.model) {

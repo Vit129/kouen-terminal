@@ -150,12 +150,15 @@ final class NewTabAgentPickerLogicTests: XCTestCase {
         let catalog = AgyModelCatalog.parse("gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\n")
         XCTAssertEqual(NewTabAgentPickerLogic.models(for: .antigravity, agyCatalog: catalog), ["gemini-4-neon"])
         XCTAssertEqual(NewTabAgentPickerLogic.models(for: .antigravity, agyCatalog: nil), [])
-        let claude = NewTabAgentPickerLogic.models(for: .claudeCode, agyCatalog: nil)
-        XCTAssertTrue(claude.allSatisfy { $0.hasPrefix("claude-") })
-        XCTAssertEqual(claude.map { NewTabAgentPickerLogic.modelLabel($0, agyCatalog: nil) },
-                       ["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"])
+        XCTAssertEqual(NewTabAgentPickerLogic.models(for: .claudeCode, agyCatalog: nil), ["fable", "opus", "sonnet", "haiku"])
+        XCTAssertEqual(NewTabAgentPickerLogic.modelLabel("sonnet", agyCatalog: nil), "Sonnet")
+        let listed = [["sonnet", "Sonnet 5.6"], ["claude-haiku-4-5-20251001", "Haiku 4.5"]]
+        XCTAssertEqual(NewTabAgentPickerLogic.models(for: .claudeCode, agyCatalog: nil, claudeModels: listed),
+                       ["sonnet", "claude-haiku-4-5-20251001"])
+        XCTAssertEqual(listed.map { NewTabAgentPickerLogic.modelLabel($0[0], agyCatalog: nil, claudeModels: listed) },
+                       ["Sonnet 5.6", "Haiku 4.5"])
+        XCTAssertEqual(NewTabAgentPickerLogic.modelLabel("claude-opus-5-5", agyCatalog: nil, claudeModels: listed), "Opus 5.5")
         XCTAssertEqual(NewTabAgentPickerLogic.modelLabel("gemini-4-neon", agyCatalog: catalog), "Gemini 4 Neon")
-        XCTAssertTrue(claude.contains("claude-opus-5-5"))
     }
 
     func testPickerEffortsUseDiscoveredListElseFallback() {

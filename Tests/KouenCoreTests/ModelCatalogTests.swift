@@ -4,18 +4,40 @@ import KouenIPC
 
 /// New models must reach the pickers without a Kouen code change.
 final class ModelCatalogTests: XCTestCase {
-    func testClaudeNewestPerFamilyPicksUpAFutureRelease() {
-        let ids = ["claude-opus-5-5", "claude-opus-4-8", "claude-opus-4-20250514", "claude-sonnet-5-5",
-                   "claude-haiku-5-5", "claude-haiku-3-55", "claude-fable-5-2", "claude-fable-5"]
-        XCTAssertEqual(ClaudeModelCatalog.newestPerFamily(ids),
-                       ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
-        XCTAssertEqual(ClaudeModelCatalog.newestPerFamily(ids + ["claude-opus-6", "claude-sonnet-5-6"]),
-                       ["claude-fable-5-2", "claude-opus-6", "claude-sonnet-5-6", "claude-haiku-5-5"])
+    /// Shape of a real `list_models` reply (Claude Code 2.1.354).
+    private let reply = #"""
+    {"type":"system","subtype":"init"}
+    {"type":"control_response","response":{"subtype":"success","request_id":"models","response":{"models":[{"value":"default","resolvedModel":"claude-opus-5-6","displayName":"Default (recommended)"},{"value":"sonnet","resolvedModel":"claude-sonnet-5-6","displayName":"Sonnet 5.6","supportedEffortLevels":["low","high"]},{"value":"claude-haiku-4-5-20251001","displayName":"Haiku 4.5"},{"value":"a b;rm","displayName":"Bad"}]}}}
+    """#
+
+    func testClaudeListModelsReplyIsParsedWithoutDefaultOrUnsafeValues() {
+        XCTAssertEqual(ClaudeModelCatalog.parse(reply),
+                       [["sonnet", "Sonnet 5.6"], ["claude-haiku-4-5-20251001", "Haiku 4.5"]])
     }
 
-    func testClaudeIdsAreFoundInsideBinaryBytes() {
-        let blob = Data("\0\u{1}xxclaude-opus-5-5\0\"claude-fable-5-2\",claude-sonnet-5-5-".utf8)
-        XCTAssertEqual(ClaudeModelCatalog.ids(in: blob), ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5"])
+    func testClaudeUnusableOutputYieldsNothing() {
+        for output in ["", "not json", #"{"type":"control_response","response":{"subtype":"error","error":"x"}}"#] {
+            XCTAssertEqual(ClaudeModelCatalog.parse(output), [], output)
+        }
+    }
+
+    func testClaudeCurrentAsksTheCliOnceUntilForced() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claude-models-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let requests = dir.appendingPathComponent("requests")
+        let script = dir.appendingPathComponent("claude")
+        let answer = #"{"type":"control_response","response":{"subtype":"success","response":{"models":[{"value":"opus","displayName":"Opus 9"}]}}}"#
+        try "#!/bin/sh\ncat >> '\(requests.path)'\necho '\(answer)'\n".write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let resolve: (String) -> String? = { _ in script.path }
+        let runs = { ((try? String(contentsOf: requests, encoding: .utf8)) ?? "").components(separatedBy: "list_models").count - 1 }
+
+        XCTAssertEqual(ClaudeModelCatalog.current(resolveExecutable: resolve), [["opus", "Opus 9"]])
+        XCTAssertEqual(ClaudeModelCatalog.current(resolveExecutable: resolve), [["opus", "Opus 9"]])
+        XCTAssertEqual(runs(), 1)
+        _ = ClaudeModelCatalog.current(force: true, resolveExecutable: resolve)
+        XCTAssertEqual(runs(), 2)
     }
 
     func testAgyFutureModelNeedsNoCodeChange() {
@@ -25,12 +47,11 @@ final class ModelCatalogTests: XCTestCase {
         XCTAssertEqual(catalog.efforts, ["high", "max"])
     }
 
-    /// Live check against the installed Claude Code; skipped where it isn't installed.
-    func testInstalledClaudeBinaryYieldsCurrentModels() throws {
-        guard let models = ClaudeModelCatalog.current() else { throw XCTSkip("claude not installed") }
+    /// Live check against the installed Claude Code; skipped where it isn't installed or signed in.
+    func testInstalledClaudeListsItsModels() throws {
+        guard let models = ClaudeModelCatalog.current() else { throw XCTSkip("claude not available") }
         print("installed claude models:", models)
-        XCTAssertEqual(models.count, 4, "\(models)")
-        XCTAssertTrue(models.allSatisfy { $0.hasPrefix("claude-") })
+        XCTAssertTrue(models.contains { $0.first == "sonnet" }, "\(models)")
     }
 }
 
