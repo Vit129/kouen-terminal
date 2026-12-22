@@ -5,6 +5,16 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.30.7] - 2026-12-22
+
+### Fixed
+- Draw Kitty Unicode placeholder images (Claude Code thumbnails)
+
+
+### Documentation
+- Update test locations and CI commands ([`19c078a`](https://github.com/Vit129/kouen-terminal/commit/19c078a5e7ab0c2514f98806c5f28136f9b94bac))
+
+
 ## [4.30.6] - 2026-12-18
 
 ### Added

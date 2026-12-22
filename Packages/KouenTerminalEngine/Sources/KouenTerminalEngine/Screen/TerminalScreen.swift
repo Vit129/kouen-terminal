@@ -33,6 +33,8 @@ final class TerminalScreen {
     private struct ImagePlacement { var id: Int; var absRow: Int; var col: Int; var cols: Int; var rows: Int; var z: Int }
     private var placements: [ImagePlacement] = []
     private var imageStore: [Int: DecodedImage] = [:]
+    /// `U=1` images by Kitty image id. Positioned by cells, so scroll, resize and clear leave them.
+    private var virtualImages: [Int: KittyPlaceholders.VirtualImage] = [:]
     private var nextImageID = 1
     private var imageByteTotal = 0
     /// Pixel size of one cell, set by the host renderer; used to size an image's cell footprint
@@ -229,12 +231,14 @@ final class TerminalScreen {
 
     /// An immutable copy of the current screen for `readGrid()` / rendering.
     func snapshot() -> TerminalGridSnapshot {
-        TerminalGridSnapshot(
+        var out = cells.array
+        let placeholders = KittyPlaceholders.resolve(&out, cols: cols, images: virtualImages)
+        return TerminalGridSnapshot(
             cols: cols,
             rows: rows,
-            cells: cells.array,
+            cells: out,
             cursor: TerminalCursor(row: cursorRow, col: cursorCol, visible: cursorVisible, shape: cursorShape, blinking: cursorBlinking),
-            images: imageSnapshots(topIndex: history.count),
+            images: imageSnapshots(topIndex: history.count) + placeholders,
             marks: markSnapshot(topIndex: history.count)
         )
     }
@@ -270,7 +274,15 @@ final class TerminalScreen {
     }
 
     /// Decoded pixels for a placed image (queried by the renderer on the main thread).
-    func image(for id: Int) -> DecodedImage? { imageStore[id] }
+    func image(for id: Int) -> DecodedImage? {
+        imageStore[id] ?? virtualImages.values.first { $0.placementID == id }?.image
+    }
+
+    /// Register or (with `nil`) drop a virtual placement. Cells already on screen may refer to it.
+    func setVirtualImage(_ virtual: KittyPlaceholders.VirtualImage?, kittyID: Int) {
+        virtualImages[kittyID] = virtual
+        markRowsDirty(0 ..< rows)
+    }
 
     /// Place a decoded image at the cursor. `cols`/`rows`, when > 0, override the computed cell
     /// footprint (Kitty `c`/`r`, iTerm2 width/height). Advances the cursor below the image.
@@ -408,13 +420,14 @@ final class TerminalScreen {
                 }
             }
         }
+        let placeholders = KittyPlaceholders.resolve(&out, cols: cols, images: virtualImages)
         return TerminalGridSnapshot(
             cols: cols,
             rows: rows,
             cells: out,
             cursor: TerminalCursor(row: cursorRow, col: cursorCol, visible: false),
             // Images are anchored in `[history ++ viewport]` space; this window starts at topIndex.
-            images: imageSnapshots(topIndex: topIndex),
+            images: imageSnapshots(topIndex: topIndex) + placeholders,
             marks: markSnapshot(topIndex: topIndex)
         )
     }

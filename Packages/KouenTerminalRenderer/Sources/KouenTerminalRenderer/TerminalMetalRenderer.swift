@@ -226,6 +226,8 @@ private struct DecoInstance {
 private struct ImageInstance {
     var origin: SIMD2<Float>
     var size: SIMD2<Float>
+    var uvOrigin: SIMD2<Float>
+    var uvSize: SIMD2<Float>
 }
 
 /// Line-decoration styles; raw values match the `kind` switch in `deco_fragment`.
@@ -1568,7 +1570,9 @@ public final class TerminalMetalRenderer {
             else { continue }
             var inst = ImageInstance(
                 origin: SIMD2(ox + Float(img.column) * cellW, oy + Float(img.row) * cellH),
-                size: SIMD2(Float(img.columns) * cellW, Float(img.rows) * cellH))
+                size: SIMD2(Float(img.columns) * cellW, Float(img.rows) * cellH),
+                uvOrigin: SIMD2(img.source.x, img.source.y),
+                uvSize: SIMD2(img.source.width, img.source.height))
             encoder.setVertexBytes(&inst, length: MemoryLayout<ImageInstance>.stride, index: 0)
             encoder.setVertexBytes(&viewport, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
             encoder.setFragmentTexture(texture, index: 0)

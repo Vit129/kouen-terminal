@@ -183,10 +183,22 @@ public struct TerminalCursor: Equatable, Sendable {
 /// (row-major) plus the cursor. This is what `readGrid()` returns and what the
 /// compositor / renderer consume. Pure value type, `Sendable`, safe to hand across
 /// threads.
+public struct ImageSourceRect: Equatable, Sendable {
+    public let x, y, width, height: Float
+
+    public init(x: Float, y: Float, width: Float, height: Float) {
+        self.x = x; self.y = y; self.width = width; self.height = height
+    }
+
+    public static let full = ImageSourceRect(x: 0, y: 0, width: 1, height: 1)
+}
+
 /// A placed inline image, in viewport-cell coordinates. Carries only geometry + the image id —
 /// the RGBA pixels stay in the emulator's store (queried by id on the render thread) so the
 /// `Sendable` snapshot never copies megabytes of pixels across threads.
 public struct ImagePlacementSnapshot: Equatable, Sendable {
+    /// The part of the image to draw, in 0...1 of its width and height.
+    public let source: ImageSourceRect
     public let id: Int
     public let row: Int      // top-left cell row (viewport space; may be negative while scrolling off)
     public let col: Int
@@ -194,7 +206,8 @@ public struct ImagePlacementSnapshot: Equatable, Sendable {
     public let rows: Int
     public let z: Int        // <0 below text, >=0 above background (Kitty z); default 0
 
-    public init(id: Int, row: Int, col: Int, cols: Int, rows: Int, z: Int) {
+    public init(id: Int, row: Int, col: Int, cols: Int, rows: Int, z: Int, source: ImageSourceRect = .full) {
+        self.source = source
         self.id = id; self.row = row; self.col = col; self.cols = cols; self.rows = rows; self.z = z
     }
 }
