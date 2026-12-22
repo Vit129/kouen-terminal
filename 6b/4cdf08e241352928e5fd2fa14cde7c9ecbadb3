@@ -1,0 +1,23 @@
+Packages/KouenCore/Sources/KouenCore/ReleaseNotes/GeneratedReleaseNotes.swift
+  s_d3305ee3b3b4b8::t_67653e9b673840 9,14-16
+Packages/KouenTerminalEngine/Sources/KouenTerminalEngine/Emulator/TerminalEmulator.swift
+  s_d3305ee3b3b4b8::t_4e910ca3cc1fea 478-483,567-569
+Tests/KouenTerminalEngineTests/KittyPlaceholderTests.swift
+  s_d3305ee3b3b4b8::t_982a398b40cacc 89-129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6b4cdf08e241352928e5fd2fa14cde7c9ecbadb3",
+  "prompts": {},
+  "sessions": {
+    "s_d3305ee3b3b4b8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a28a9793-24b6-473c-85c7-3cb64795c41f",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
