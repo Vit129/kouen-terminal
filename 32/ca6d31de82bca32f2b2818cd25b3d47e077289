@@ -1,0 +1,38 @@
+Packages/KouenOnboarding/Sources/KouenOnboarding/Install/BinaryInstaller.swift
+  s_f98f3fed6c78bb::t_74edfff4ba47d8 7-8
+  s_f98f3fed6c78bb::t_2cccfc4a6ab225 3,298
+Tests/KouenCoreTests/BinaryRefresherTests.swift
+  s_f98f3fed6c78bb::t_4cbe047b00ee7a 96-133
+.github/workflows/ci.yml
+  s_f98f3fed6c78bb::t_2cccfc4a6ab225 87,99
+Packages/KouenDaemon/Sources/KouenDaemonMain/main.swift
+  s_f98f3fed6c78bb::t_2cccfc4a6ab225 149
+Packages/KouenCore/Sources/KouenCore/Paths/BinaryRefresher.swift
+  s_f98f3fed6c78bb::t_4cbe047b00ee7a 62
+  s_f98f3fed6c78bb::t_74edfff4ba47d8 10-11
+  s_f98f3fed6c78bb::t_2cccfc4a6ab225 17-18,31,37-61
+Scripts/tests/install-graceful-daemon-signature-test.sh
+  s_f98f3fed6c78bb::t_4cbe047b00ee7a 1-45
+ARCHITECTURE.md
+  s_f98f3fed6c78bb::t_74edfff4ba47d8 444-445
+Tests/KouenOnboardingTests/BinaryInstallerVersionTests.swift
+  s_f98f3fed6c78bb::t_4cbe047b00ee7a 221-237
+Scripts/install-graceful.sh
+  s_f98f3fed6c78bb::t_2cccfc4a6ab225 28-41,154,176,209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "32ca6d31de82bca32f2b2818cd25b3d47e077289",
+  "prompts": {},
+  "sessions": {
+    "s_f98f3fed6c78bb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d463e89b-2a16-46c2-b584-0c0fbf14bec7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
