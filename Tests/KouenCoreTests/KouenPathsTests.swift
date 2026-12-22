@@ -46,9 +46,26 @@ final class KouenPathsTests: XCTestCase {
         }
     }
 
+    func testTestsNeverResolveToTheRealHome() {
+        let real = KouenPaths.defaultDataHome.path
+        unsetenv("KOUEN_HOME")
+        let fallback = KouenPaths.applicationSupport
+        XCTAssertNotEqual(fallback.path, real)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fallback.path))
+        XCTAssertNoThrow(try KouenPaths.validatedSocketPath())
+
+        // Tests started from a Kouen pane inherit the real home explicitly.
+        for inherited in [real, real + "/"] {
+            setenv("KOUEN_HOME", inherited, 1)
+            XCTAssertEqual(KouenPaths.applicationSupport, fallback)
+            XCTAssertEqual(KouenPaths.socketURL.deletingLastPathComponent().path, fallback.path)
+            XCTAssertEqual(KouenPaths.pastedImagesDirectory.deletingLastPathComponent().path, fallback.path)
+        }
+    }
+
     func testWithoutOverrideFallsBackToPlatformDefaultDataHome() {
         unsetenv("KOUEN_HOME")
-        let path = KouenPaths.applicationSupport.path
+        let path = KouenPaths.defaultDataHome.path
         XCTAssertFalse(path.isEmpty)
         #if canImport(Glibc)
         XCTAssertTrue(path.hasSuffix("/.local/share/kouen"), "expected an XDG kouen data path, got \(path)")

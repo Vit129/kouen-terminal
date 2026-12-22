@@ -15,10 +15,17 @@ public enum KouenPaths {
     /// can't look up Swift classes by name, so a Linux debug test run thought it *wasn't* under
     /// XCTest and pointed every test at the real `~/Library/Application Support/KouenDebug`.
     /// SwiftPM's test runner is always a `*.xctest` binary, which covers Linux.
-    private static var isRunningUnderXCTest: Bool {
-        NSClassFromString("XCTestCase") != nil
-            || (ProcessInfo.processInfo.arguments.first ?? "").hasSuffix(".xctest")
-    }
+    private static let isRunningUnderXCTest = NSClassFromString("XCTestCase") != nil
+        || (ProcessInfo.processInfo.arguments.first ?? "").hasSuffix(".xctest")
+
+    /// Stands in for the user's real home in a test process, one per run.
+    private static let testHome: URL = {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kouen-test-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try? FileManager.default.createDirectory(
+            at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return url
+    }()
 
     private static var overrideRoot: URL? {
         guard let raw = overrideRootRaw, !raw.isEmpty else {
@@ -66,8 +73,18 @@ public enum KouenPaths {
         return URL(fileURLWithPath: (raw as NSString).expandingTildeInPath, isDirectory: true)
     }
 
+    /// Tests never get the user's real home, whether `KOUEN_HOME` is unset or was inherited from a
+    /// Kouen pane that points it there. A test that sets its own `KOUEN_HOME` gets that folder.
     public static var applicationSupport: URL {
-        if let overrideRoot { return overrideRoot }
+        let home = overrideRoot ?? defaultDataHome
+        if isRunningUnderXCTest, home.standardizedFileURL.path == defaultDataHome.standardizedFileURL.path {
+            return testHome
+        }
+        return home
+    }
+
+    /// Where Kouen keeps the user's data when nothing overrides it.
+    static var defaultDataHome: URL {
         #if os(Linux)
         // Headless/Linux daemon: follow the XDG base-dir spec rather than ~/Library.
         let env = ProcessInfo.processInfo.environment
@@ -92,7 +109,7 @@ public enum KouenPaths {
     /// A `KOUEN_HOME` override always wins, so tests keep the socket inside their temp root.
     public static var runtimeDirectory: URL {
         #if os(Linux)
-        if overrideRoot == nil,
+        if overrideRoot == nil, !isRunningUnderXCTest,
            let xdg = ProcessInfo.processInfo.environment["XDG_RUNTIME_DIR"], !xdg.isEmpty
         {
             return URL(fileURLWithPath: xdg, isDirectory: true)
@@ -184,6 +201,9 @@ public enum KouenPaths {
     /// socket/session state stays private there, while image paths are intentionally handed to
     /// child tools and other apps. The writer prunes old files.
     public static var pastedImagesDirectory: URL {
+        if isRunningUnderXCTest {
+            return applicationSupport.appendingPathComponent("pasted-images", isDirectory: true)
+        }
         if let raw = ProcessInfo.processInfo.environment["KOUEN_HOME"], !raw.isEmpty {
             return URL(fileURLWithPath: (raw as NSString).expandingTildeInPath, isDirectory: true)
                 .appendingPathComponent("pasted-images", isDirectory: true)
