@@ -1,0 +1,23 @@
+Tests/KouenCoreTests/KouenPathsTests.swift
+  s_5f72fee796041b::t_b788c4633d3488 49-65,68
+Packages/KouenCore/Sources/KouenCore/Paths/KouenPaths.swift
+  s_5f72fee796041b::t_b788c4633d3488 18-28,76-77,79-87,112,204-206
+Tests/KouenAppTests/ModelKeyStoreTests.swift
+  s_5f72fee796041b::t_c7f074e673b9ab 13-26,28-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "82c49f0eb3d4b314e3fbf4f41d17cfb20554dea1",
+  "prompts": {},
+  "sessions": {
+    "s_5f72fee796041b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "81859927-55b7-46f5-abf9-927adb84881a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
