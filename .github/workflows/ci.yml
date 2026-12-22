@@ -84,7 +84,7 @@ jobs:
         run: swift test
 
       # Runs the fast, non-destructive Scripts/tests/ suites (syntax, --help, --dry-run,
-      # worktree-clean, full-cycle helpers, and install-graceful detach).
+      # worktree-clean, full-cycle helpers, install-graceful detach and daemon signature).
       # Excluded from CI:
       # - Scripts/tests/sleep-helper-signing-test.sh (performs a full 5-product build + app packaging + codesign).
       # - Tests/KouenUITests (XCUITest requires an interactive macOS GUI WindowServer session and
@@ -96,6 +96,7 @@ jobs:
           ./Scripts/tests/worktree-clean-test.sh
           ./Scripts/tests/full-cycle-test.sh
           ./Scripts/tests/install-graceful-detach-test.sh
+          ./Scripts/tests/install-graceful-daemon-signature-test.sh
 
       - name: Format lint (advisory)
         continue-on-error: true

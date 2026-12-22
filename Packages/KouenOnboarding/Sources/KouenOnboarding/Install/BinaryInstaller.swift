@@ -1,10 +1,11 @@
 import Foundation
 import AppKit
+import KouenCore
 
 /// The one-click installer logic for the standalone Kouen CLI onboarding experience.
 ///
-/// It is deliberately self-contained (no link to KouenCore) but follows the exact
-/// same paths, plist template, and launchctl patterns as the real `kouen-cli install`
+/// It is deliberately self-contained (only `BinaryRefresher` comes from KouenCore) but follows
+/// the exact same paths, plist template, and launchctl patterns as the real `kouen-cli install`
 /// and `LaunchAgentInstaller` so that the result is 100% compatible with a future
 /// full Kouen.app or CLI-only distribution.
 @MainActor
@@ -294,7 +295,7 @@ enum BinaryInstaller {
             if let installedBuild, let sourceBuild, installedBuild > sourceBuild {
                 return .keptNewerInstalled
             }
-            try FileManager.default.removeItem(at: dest)
+            try BinaryRefresher.clearForReplacement(dest)
         }
         try FileManager.default.copyItem(at: src, to: dest)
         if executable {

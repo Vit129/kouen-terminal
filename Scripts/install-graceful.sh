@@ -25,6 +25,20 @@ detach_run() {
     /bin/bash -c "$snippet" </dev/null >>"$log" 2>&1
 }
 
+# Install a daemon binary, moving the current one to previous/<unique>/KouenDaemon. The daemon
+# may keep running through the install, and the sleep helper validates it against its file on
+# disk; replacing that file cost it closed-lid awake. The next daemon start deletes previous/.
+# Same layout as `BinaryRefresher.clearForReplacement`.
+replace_daemon_binary() {
+  local src="$1" dest="$2" retired
+  if [[ -e "$dest" ]]; then
+    mkdir -p "$(dirname "$dest")/previous"
+    retired="$(mktemp -d "$(dirname "$dest")/previous/XXXXXXXX")"
+    mv "$dest" "$retired/KouenDaemon"
+  fi
+  ditto "$src" "$dest"
+}
+
 if [[ "${KOUEN_INSTALL_LIB_ONLY:-0}" == "1" ]]; then
   return 0 2>/dev/null || exit 0
 fi
@@ -137,6 +151,7 @@ if pgrep -x Kouen > /dev/null 2>&1; then
   echo "==> Scheduling background installer..."
   # Hand install + relaunch off to a process that survives Kouen dying.
   detach_run "
+$(declare -f replace_daemon_binary)
     echo '-- waiting for Kouen GUI to exit'
     for i in \$(seq 1 600); do
       pgrep -x Kouen > /dev/null 2>&1 || break
@@ -158,7 +173,7 @@ $STOP_DAEMON_LINES
     rm -rf '$DEST_ABS'
     ditto '$SRC_ABS' '$DEST_ABS'
     mkdir -p '$APP_SUPPORT_BIN'
-    ditto '$DEST_ABS/Contents/MacOS/KouenDaemon' '$APP_SUPPORT_BIN/KouenDaemon'
+    replace_daemon_binary '$DEST_ABS/Contents/MacOS/KouenDaemon' '$APP_SUPPORT_BIN/KouenDaemon'
     ditto '$DEST_ABS/Contents/MacOS/kouen-cli' '$APP_SUPPORT_BIN/kouen-cli'
     chmod +x '$APP_SUPPORT_BIN/KouenDaemon' '$APP_SUPPORT_BIN/kouen-cli'
     xattr -dr com.apple.quarantine '$DEST_ABS' 2>/dev/null || true
@@ -191,7 +206,7 @@ else
   rm -rf "$DEST"
   ditto "$ROOT/Kouen.app" "$DEST"
   mkdir -p "$APP_SUPPORT_BIN"
-  ditto "$DEST/Contents/MacOS/KouenDaemon" "$APP_SUPPORT_BIN/KouenDaemon"
+  replace_daemon_binary "$DEST/Contents/MacOS/KouenDaemon" "$APP_SUPPORT_BIN/KouenDaemon"
   ditto "$DEST/Contents/MacOS/kouen-cli" "$APP_SUPPORT_BIN/kouen-cli"
   chmod +x "$APP_SUPPORT_BIN/KouenDaemon" "$APP_SUPPORT_BIN/kouen-cli"
   xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true

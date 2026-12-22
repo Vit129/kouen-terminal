@@ -218,4 +218,21 @@ final class BinaryInstallerVersionTests: XCTestCase {
         XCTAssertLessThan(elapsed, BinaryInstaller.probeTimeout + 3,
                           "the probe must give up within the bounded window, not block forever")
     }
+
+    /// Onboarding can run while the old daemon is alive; its file must move aside, not vanish.
+    @MainActor
+    func testReplacingDaemonKeepsPreviousFile() throws {
+        let dir = try makeDir()
+        let src = dir.appendingPathComponent("src")
+        let dest = dir.appendingPathComponent("KouenDaemon")
+        try write("NEW", to: src)
+        try write("OLD", to: dest)
+
+        XCTAssertEqual(try BinaryInstaller.copyReplacing(src: src, dest: dest, executable: true), .copied)
+
+        XCTAssertEqual(read(dest), "NEW")
+        let previous = dir.appendingPathComponent("previous")
+        let retired = try FileManager.default.contentsOfDirectory(at: previous, includingPropertiesForKeys: nil)
+        XCTAssertEqual(retired.map { read($0.appendingPathComponent("KouenDaemon")) }, ["OLD"])
+    }
 }
