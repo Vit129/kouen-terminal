@@ -27,6 +27,8 @@ public struct PaneRecoveryInfo: Codable, Sendable, Equatable {
     public var failureReason: String?
     public var agentPIDAtSave: Int32?
     public var shellPIDAtSave: Int32?
+    /// Command to run again when there is no session ID to resume (`claude rc`, a fresh `agy`).
+    public var relaunchCommand: String?
 
     public init(
         agentKind: AgentKind,
@@ -40,7 +42,8 @@ public struct PaneRecoveryInfo: Codable, Sendable, Equatable {
         wasAgentActive: Bool = true,
         failureReason: String? = nil,
         agentPIDAtSave: Int32? = nil,
-        shellPIDAtSave: Int32? = nil
+        shellPIDAtSave: Int32? = nil,
+        relaunchCommand: String? = nil
     ) {
         self.agentKind = agentKind
         self.agentSessionID = agentSessionID
@@ -54,12 +57,13 @@ public struct PaneRecoveryInfo: Codable, Sendable, Equatable {
         self.failureReason = failureReason
         self.agentPIDAtSave = agentPIDAtSave
         self.shellPIDAtSave = shellPIDAtSave
+        self.relaunchCommand = relaunchCommand
     }
 
     private enum CodingKeys: String, CodingKey {
         case agentKind, agentSessionID, cwd, preCrashActivity, state, lastUpdatedAt
         case lastRespawnAttemptAt, attemptCount, wasAgentActive, failureReason
-        case agentPIDAtSave, shellPIDAtSave
+        case agentPIDAtSave, shellPIDAtSave, relaunchCommand
     }
 
     /// Backward-compatible: v20 `layout.json` records lack the new keys.
@@ -77,5 +81,6 @@ public struct PaneRecoveryInfo: Codable, Sendable, Equatable {
         failureReason = try c.decodeIfPresent(String.self, forKey: .failureReason)
         agentPIDAtSave = try c.decodeIfPresent(Int32.self, forKey: .agentPIDAtSave)
         shellPIDAtSave = try c.decodeIfPresent(Int32.self, forKey: .shellPIDAtSave)
+        relaunchCommand = try c.decodeIfPresent(String.self, forKey: .relaunchCommand)
     }
 }

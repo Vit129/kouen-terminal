@@ -37,6 +37,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
     private let shellReadinessTimeout: TimeInterval
     private let sessionValidator: SessionValidator
     private let agentScan: AgentScan
+    /// Command line of a live process, by PID.
+    private let agentArguments: @Sendable (Int32) -> [String]?
     /// Post-resume verification polls (seconds after the resume command is typed).
     private let resumeVerificationDelays: [TimeInterval]
     /// Set by `prepareForShutdown()`: PTY teardown during an orderly shutdown must not rewrite
@@ -266,6 +268,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         resumeWriter: ResumeWriter? = nil,
         shellReadinessTimeout: TimeInterval = 8.0,
         agentScan: AgentScan? = nil,
+        agentArguments: @escaping @Sendable (Int32) -> [String]? = AgentDetector.processArguments,
         resumeVerificationDelays: [TimeInterval] = [2, 5, 12],
         automationPromptDelay: TimeInterval = 3.0,
         computeDirtyTree: (@Sendable (String) -> Bool)? = nil,
@@ -277,6 +280,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
             AgentSessionValidator.existence(kind: kind, sessionID: sid, cwd: cwd, mode: mode)
         }
         self.agentScan = agentScan ?? { AgentDetector.scan(table: AgentTable.loadFromDisk()) }
+        self.agentArguments = agentArguments
         self.resumeVerificationDelays = resumeVerificationDelays
         self.sessionIDResolver = sessionIDResolver
         self.customOrphanReaper = orphanReaper
@@ -2110,7 +2114,13 @@ public final class SurfaceRegistry: @unchecked Sendable {
             info.agentSessionID = nil
         }
         if !cwd.isEmpty { info.cwd = cwd }
-        if let resolvedID = sessionIDResolver(snapshot.kind, snapshot.pid, cwd) {
+        if snapshot.pid > 0, let arguments = agentArguments(snapshot.pid) {
+            info.relaunchCommand = AgentRelaunchCommand.build(kind: snapshot.kind, arguments: arguments)
+        }
+        if snapshot.kind == .claudeCode, info.relaunchCommand != nil {
+            // `claude rc` is a server: any saved ID belongs to a session that ran here before it.
+            info.agentSessionID = nil
+        } else if let resolvedID = sessionIDResolver(snapshot.kind, snapshot.pid, cwd) {
             let trimmedID = resolvedID.trimmingCharacters(in: .whitespacesAndNewlines)
             let existing = info.agentSessionID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             // RC-4: an idle pane already bound to the same live process keeps its session ID —
@@ -3064,9 +3074,13 @@ public final class SurfaceRegistry: @unchecked Sendable {
             for surfaceID in tab.rootPane.allSurfaceIDs() {
                 let key = surfaceID.uuidString
                 let wasMissing = sessions[key] == nil
+                // A repeated command must run in the folder it served, which in a split tab can
+                // differ from the tab's.
+                let saved = tab.rootPane.surfaceRecovery(surfaceID)
+                let relaunchCwd = saved?.relaunchCommand != nil && saved?.wasAgentActive == true ? saved?.cwd : nil
                 _ = createOrEnsureSurface(
                     surfaceID: key,
-                    cwd: tab.cwd,
+                    cwd: relaunchCwd ?? tab.cwd,
                     shell: nil,
                     rows: 24,
                     cols: 80,

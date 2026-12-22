@@ -439,7 +439,7 @@ public enum AgentDetector {
     /// via KERN_PROCARGS2 after `exec_path`; Linux uses `/proc/<pid>/cmdline`.
     /// The parser is argc-bounded on Darwin so environment bytes after argv are
     /// never interpreted as command arguments.
-    private static func processArguments(_ pid: Int32) -> [String]? {
+    public static func processArguments(_ pid: Int32) -> [String]? {
         #if canImport(Darwin)
         var size = 0
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]

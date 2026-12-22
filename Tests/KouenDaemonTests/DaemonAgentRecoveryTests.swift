@@ -852,6 +852,63 @@ final class DaemonAgentRecoveryTests: XCTestCase {
 
     // MARK: Expired-session recovery regressions
 
+    /// `claude rc` has no session ID: the pane must run the same command, in its own folder,
+    /// after a restart. It also must not resume the session that ran in the pane before it.
+    func testClaudeRemoteControlServerIsRunAgainAfterRestart() throws {
+        let surface = UUID()
+        let key = surface.uuidString
+        let folder = root.appendingPathComponent("served", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try saveSingleSurface(surface, rec: PaneRecoveryInfo(
+            agentKind: .claudeCode, agentSessionID: "old-session", cwd: folder.path,
+            preCrashActivity: .idle, state: .exited, wasAgentActive: false))
+        let first = SurfaceRegistry(
+            enableVersionBanner: false,
+            sessionValidator: { _, _, _, _ in .unknown },
+            sessionIDResolver: { _, _, _ in nil },
+            resumeWriter: { _, _ in },
+            agentArguments: { $0 == 4242 ? ["claude", "-n", "Personal", "rc"] : nil }
+        )
+        self.registry = first
+        first.applyAgentChanges([key: AgentDetector.AgentDetection(
+            primary: AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 4242, activity: .working),
+            subagents: [])])
+        var rec = try XCTUnwrap(firstTab(first)?.rootPane.surfaceRecovery(surface))
+        XCTAssertEqual(rec.relaunchCommand, "command claude -n Personal rc")
+        XCTAssertNil(rec.agentSessionID)
+
+        rec.cwd = folder.path
+        rec.agentPIDAtSave = nil
+        first.stopMonitoring()
+        if case let .snapshot(snap) = first.handle(.getSnapshot) {
+            for ws in snap.workspaces { _ = first.handle(.closeWorkspace(id: ws.id)) }
+        }
+        try saveSingleSurface(surface, rec: rec)
+
+        let typed = LockedStrings()
+        let written = expectation(description: "relaunch command typed")
+        let second = SurfaceRegistry(
+            enableVersionBanner: false,
+            sessionValidator: { _, _, _, _ in .unknown },
+            asyncOrphanReaper: { _, _, _, _ in },
+            resumeWriter: { _, command in typed.append(command); written.fulfill() },
+            shellReadinessTimeout: 0.1,
+            resumeVerificationDelays: []
+        )
+        self.registry = second
+        wait(for: [written], timeout: 10)
+        XCTAssertEqual(typed.all(), ["command claude -n Personal rc"])
+        let restored = try XCTUnwrap(firstTab(second)?.rootPane.surfaceRecovery(surface))
+        XCTAssertEqual(restored.state, .resuming)
+        // The child process changes folder just after the spawn, so wait for it.
+        let expected = folder.resolvingSymlinksInPath().path
+        let inFolder = expectation(for: NSPredicate { _, _ in
+            second.spawnedCwdForTesting(surfaceID: key)
+                .map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path } == expected
+        }, evaluatedWith: nil)
+        wait(for: [inFolder], timeout: 10)
+    }
+
     private func saveSingleSurface(_ surface: UUID, rec: PaneRecoveryInfo, staleAgent: AgentSnapshot? = nil) throws {
         let leaf = PaneLeaf(
             id: UUID(), surfaceID: surface,
