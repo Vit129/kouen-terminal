@@ -1,0 +1,30 @@
+PRODUCT.md
+  s_93521b84ba37db::t_38008ac45887dc 43
+DESIGN.md
+  s_93521b84ba37db::t_38008ac45887dc 86-89
+PROJECT_STRUCTURE.md
+  s_93521b84ba37db::t_bbbcbf94e682e7 95
+  s_93521b84ba37db::t_38008ac45887dc 88
+README.md
+  s_93521b84ba37db::t_38008ac45887dc 28
+docs/CLOSED_LID.md
+  s_93521b84ba37db::t_38008ac45887dc 8,11-12,20,24-29
+ARCHITECTURE.md
+  s_93521b84ba37db::t_38008ac45887dc 443
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a1c2eab9bb78128a719d7ea74bc77bbbbd04c382",
+  "prompts": {},
+  "sessions": {
+    "s_93521b84ba37db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8624f583-2738-4805-acfc-63e8144835aa",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
