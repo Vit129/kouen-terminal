@@ -18,7 +18,7 @@ Kouen automatically keeps your Mac awake while AI agents, subagents, headless `c
    - **Thermal cutoff**: defaults to `.serious` with a continuous `60s` cooldown before resuming closed-lid awake.
    - **Battery floor**: defaults to `20%` (`+3%` hysteresis to resume at `23%`) and optional AC-only toggle. Desktop Macs without a battery are never blocked.
 4. **External AI GUI apps**:
-   - `Claude`, `VS Code`, `Cursor`, `ChatGPT`, `Codex`, `Antigravity`, `Zed`, `Windsurf` hold **idle-sleep only** by default; closed-lid awake for external AI apps is opt-in in Settings.
+   - `Claude`, `VS Code`, `Cursor`, `ChatGPT`, `Codex`, `Antigravity`, `Zed`, `Windsurf`, `OpenMausBot` hold **idle-sleep only** by default; closed-lid awake for external AI apps is opt-in in Settings.
 
 ## Zero-Terminal Setup (UI)
 

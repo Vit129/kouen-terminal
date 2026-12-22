@@ -28,6 +28,9 @@ final class AwakeCoordinatorTests: XCTestCase {
         XCTAssertTrue(ExternalAIProviderMonitor.isProvider(bundleID: nil, name: "Antigravity"))
         XCTAssertTrue(ExternalAIProviderMonitor.isProvider(bundleID: "x.y", name: "ChatGPT"))
         XCTAssertFalse(ExternalAIProviderMonitor.isProvider(bundleID: "com.apple.finder", name: "Finder"))
+        XCTAssertTrue(ExternalAIProviderMonitor.isProvider(bundleID: "com.openmausbot.app", name: "OpenMausBot"))
+        // A macOS service whose name merely contains a provider's name.
+        XCTAssertFalse(ExternalAIProviderMonitor.isProvider(bundleID: "com.apple.TextInputUI.xpc.CursorUIViewService", name: "CursorUIViewService"))
     }
 
     func test_TS_2515_FE_IT_externalAIGuiAppsDefaultIdleOnlyAndOptInClosedLid() async {

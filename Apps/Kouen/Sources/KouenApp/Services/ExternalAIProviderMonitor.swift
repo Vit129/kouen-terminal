@@ -14,7 +14,7 @@ public struct DetectedExternalAIApp: Equatable, Sendable {
 }
 
 /// Observes running external AI provider desktop/IDE apps (`Claude`, `VS Code`,
-/// `Cursor`, `ChatGPT`, `Codex`, `Antigravity`, `Zed`, `Windsurf`).
+/// `Cursor`, `ChatGPT`, `Codex`, `Antigravity`, `Zed`, `Windsurf`, `OpenMausBot`).
 @MainActor
 public final class ExternalAIProviderMonitor {
     public static let assertionKeyPrefix = "provider-app:"
@@ -28,6 +28,7 @@ public final class ExternalAIProviderMonitor {
         "com.google.antigravity",
         "dev.zed.Zed",
         "com.exafunction.windsurf",
+        "com.openmausbot.app",
     ]
 
     private static let providerNames = [
@@ -39,6 +40,7 @@ public final class ExternalAIProviderMonitor {
         "antigravity",
         "zed",
         "windsurf",
+        "openmausbot",
     ]
 
     private var workspaceObservers: [NSObjectProtocol] = []
@@ -98,7 +100,7 @@ public final class ExternalAIProviderMonitor {
             return true
         }
         if let lower = name?.lowercased(),
-           providerNames.contains(where: { lower.contains($0) }) {
+           providerNames.contains(lower) {
             return true
         }
         return false
