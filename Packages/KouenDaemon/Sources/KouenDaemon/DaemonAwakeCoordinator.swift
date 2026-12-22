@@ -92,6 +92,7 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
     private var started = false
     private var safetyObserverID: UUID?
     private var ticker: DispatchSourceTimer?
+    private var wakeTicker: DispatchSourceTimer?
     private var latestSnapshot = AwakeStatusSnapshot()
 
     public init(
@@ -146,6 +147,16 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
             }
             timer.resume()
             self.ticker = timer
+            // `ticker` stops counting while the Mac sleeps. A wall-clock timer is already due on
+            // wake, so a wake that lasts a few seconds still gets a check. Both are kept because
+            // setting the clock back would stall this one.
+            let wakeTimer = DispatchSource.makeTimerSource(queue: self.queue)
+            wakeTimer.schedule(wallDeadline: .now() + 5, repeating: 5)
+            wakeTimer.setEventHandler { [weak self] in
+                self?.evaluateLocked()
+            }
+            wakeTimer.resume()
+            self.wakeTicker = wakeTimer
             self.evaluateLocked()
         }
     }
@@ -156,6 +167,8 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
             isShuttingDown = true
             ticker?.cancel()
             ticker = nil
+            wakeTicker?.cancel()
+            wakeTicker = nil
             let id = safetyObserverID
             safetyObserverID = nil
             return id

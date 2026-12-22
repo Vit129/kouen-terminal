@@ -65,6 +65,33 @@ final class SystemSafetyMonitorTests: XCTestCase {
         XCTAssertNil(resumed.thermalCooldownRemainingSeconds)
     }
 
+    func testTimeAsleepCountsAsThermalCooldown() {
+        let state = SafetyFixtureState()
+        let monitor = SystemSafetyMonitor(
+            clock: { state.withLock { $0.now } },
+            thermalProvider: { state.withLock { $0.thermal } },
+            powerProvider: { state.withLock { $0.power } },
+            thermalCooldownSeconds: 60
+        )
+        let settings = AwakeSettings()
+        state.withLock { $0.thermal = .serious }
+        XCTAssertFalse(monitor.evaluate(settings: settings).allowsClosedLid)
+
+        // Still hot after a long sleep: stays paused.
+        state.withLock { $0.now += 900 }
+        XCTAssertFalse(monitor.evaluate(settings: settings).allowsClosedLid)
+
+        // A short sleep is not enough to skip the cooldown.
+        state.withLock { $0.now += 27; $0.thermal = .nominal }
+        XCTAssertFalse(monitor.evaluate(settings: settings).allowsClosedLid)
+        state.withLock { $0.thermal = .serious }
+        XCTAssertFalse(monitor.evaluate(settings: settings).allowsClosedLid)
+
+        // Cool after sleeping through the whole cooldown: resumes on the first check.
+        state.withLock { $0.now += 60; $0.thermal = .nominal }
+        XCTAssertTrue(monitor.evaluate(settings: settings).allowsClosedLid)
+    }
+
     func test_TS_2508_BE_BL_batteryHysteresisACOverrideAndDesktopNoBattery() {
         let state = SafetyFixtureState()
         let monitor = SystemSafetyMonitor(

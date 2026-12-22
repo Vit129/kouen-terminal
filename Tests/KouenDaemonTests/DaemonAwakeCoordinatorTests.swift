@@ -108,12 +108,14 @@ private final class LaptopBox: @unchecked Sendable {
     private var lidClosed = true
     private var sleepDisabled = false
     private var sleeps = 0
+    private var thermalLevel = SystemThermalLevel.nominal
 
-    func set(percent: Int? = nil, lidClosed: Bool? = nil, sleepDisabled: Bool? = nil) {
+    func set(percent: Int? = nil, lidClosed: Bool? = nil, sleepDisabled: Bool? = nil, thermal: SystemThermalLevel? = nil) {
         lock.lock(); defer { lock.unlock() }
         if let percent { self.percent = percent }
         if let lidClosed { self.lidClosed = lidClosed }
         if let sleepDisabled { self.sleepDisabled = sleepDisabled }
+        if let thermal { thermalLevel = thermal }
     }
 
     var power: PowerSourceSnapshot {
@@ -121,6 +123,7 @@ private final class LaptopBox: @unchecked Sendable {
         return PowerSourceSnapshot(hasBattery: true, isOnAC: false, batteryPercent: percent)
     }
 
+    var thermal: SystemThermalLevel { lock.lock(); defer { lock.unlock() }; return thermalLevel }
     var isLidClosed: Bool { lock.lock(); defer { lock.unlock() }; return lidClosed }
     var isSleepDisabled: Bool { lock.lock(); defer { lock.unlock() }; return sleepDisabled }
     var sleepCount: Int { lock.lock(); defer { lock.unlock() }; return sleeps }
@@ -130,13 +133,19 @@ private final class LaptopBox: @unchecked Sendable {
 final class DaemonAwakeCoordinatorTests: XCTestCase {
     private func makeBatteryFixture(
         _ laptop: LaptopBox,
-        helper: MockSleepHelperClient = MockSleepHelperClient()
+        helper: MockSleepHelperClient = MockSleepHelperClient(),
+        clock: ClockBox = ClockBox()
     ) -> (DaemonAwakeCoordinator, MockSleepHelperClient) {
         let coordinator = DaemonAwakeCoordinator(
             workSignalsProvider: { ["claude"] },
-            safetyMonitor: SystemSafetyMonitor(thermalProvider: { .nominal }, powerProvider: { laptop.power }),
+            safetyMonitor: SystemSafetyMonitor(
+                clock: { clock.get() },
+                thermalProvider: { laptop.thermal },
+                powerProvider: { laptop.power }
+            ),
             helperClient: helper,
             assertionHolder: MockIdleAssertionHolder(),
+            monotonicNow: { clock.get() },
             settingsProvider: { KouenSettings() },
             kernelSleepReader: { laptop.isSleepDisabled },
             helperInstalledProbe: { .ready },
@@ -165,6 +174,26 @@ final class DaemonAwakeCoordinatorTests: XCTestCase {
         XCTAssertEqual(laptop.sleepCount, 1)
         coordinator.evaluateWorkSync()
         XCTAssertEqual(laptop.sleepCount, 1, "must not keep forcing sleep after it was requested")
+    }
+
+    func testHotClosedMacSleepsThenResumesOnFirstWakeWhenCool() {
+        let laptop = LaptopBox()
+        let clock = ClockBox()
+        let (coordinator, helper) = makeBatteryFixture(laptop, clock: clock)
+        coordinator.evaluateWorkSync()
+        XCTAssertEqual(helper.heldCount, 1)
+
+        laptop.set(thermal: .serious)
+        coordinator.evaluateWorkSync()
+        XCTAssertEqual(helper.heldCount, 0)
+        XCTAssertEqual(laptop.sleepCount, 1)
+
+        // macOS wakes the closed Mac for only a few seconds, so the first check must be enough.
+        clock.advance(by: 580)
+        laptop.set(thermal: .nominal)
+        coordinator.evaluateWorkSync()
+        XCTAssertEqual(helper.heldCount, 1)
+        XCTAssertEqual(laptop.sleepCount, 1)
     }
 
     func testBatteryLimitWithLidOpenNeverForcesSleep() {
