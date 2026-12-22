@@ -7,13 +7,11 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
 ## [4.30.7] - 2026-12-22
 
-### Fixed
-- Draw Kitty Unicode placeholder images (Claude Code thumbnails)
-
-
 ### Documentation
 - Update test locations and CI commands ([`19c078a`](https://github.com/Vit129/kouen-terminal/commit/19c078a5e7ab0c2514f98806c5f28136f9b94bac))
 
+### Fixed
+- Draw Kitty Unicode placeholder images (Claude Code thumbnails) ([`45acbd6`](https://github.com/Vit129/kouen-terminal/commit/45acbd690a8ed04a124e0b0418ceaa4558ff73b9))
 
 ## [4.30.6] - 2026-12-18
 
