@@ -6,13 +6,13 @@
 extension ReleaseNotes {
     public static let current = ReleaseNotes(
         version: "4.30.7",
-        changelogDigest: "ee8e72695e57e6af",
+        changelogDigest: "a357e5ecc71f6e37",
         sections: [
-            Section(title: "Fixed", items: [
-                "Draw Kitty Unicode placeholder images (Claude Code thumbnails)",
-            ]),
             Section(title: "Documentation", items: [
                 "Update test locations and CI commands (19c078a)",
+            ]),
+            Section(title: "Fixed", items: [
+                "Draw Kitty Unicode placeholder images (Claude Code thumbnails) (45acbd6)",
             ]),
         ]
     )

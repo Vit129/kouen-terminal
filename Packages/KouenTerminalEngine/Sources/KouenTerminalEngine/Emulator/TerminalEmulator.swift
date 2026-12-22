@@ -475,6 +475,12 @@ public final class TerminalEmulator: VTParserHandler {
     }
 
     private func handleKittyGraphics(_ cmd: KittyGraphicsCommand) {
+        // Only direct data is read. Reading a path or shared memory named by terminal output is a
+        // file-disclosure risk, so refuse it and let the client fall back to `t=d`.
+        if let medium = cmd.keys["t"], medium != "d" {
+            respondKitty(cmd, message: "EINVAL:unsupported transmission medium", isError: true)
+            return
+        }
         // Continuation chunks may carry only `m`: they belong to the transmission in flight.
         let continues = cmd.keys["i"] == nil && kittyPending[kittyPendingKey] != nil
         let key = continues ? kittyPendingKey : cmd.imageID
@@ -558,7 +564,9 @@ public final class TerminalEmulator: VTParserHandler {
             kittyTransmittedImages[base.imageID] = image
             respondKitty(base, message: "OK", isError: false)
         case "p": // place-by-id — no payload, look up a previously transmitted image
-            guard base.keys["i"] != nil, let image = kittyTransmittedImages[base.imageID] else {
+            // An `a=T,U=1` image lives only in the virtual store, and may be placed again.
+            let stored = kittyTransmittedImages[base.imageID] ?? kittyVirtualImages[base.imageID]?.image
+            guard base.keys["i"] != nil, let image = stored else {
                 respondKitty(base, message: "ENOENT:no image with that id", isError: true)
                 return
             }
