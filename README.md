@@ -25,6 +25,7 @@ xcodegen generate && xcodebuild test -project Kouen.xcodeproj -scheme Kouen -des
 - [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) — folder tree, role-to-path map, module inventory, and test commands
 - [ARCHITECTURE.md](ARCHITECTURE.md) — system layers, protocols, domain language, testing invariants, and decisions
 - [docs/USAGE.md](docs/USAGE.md) — install and CLI instructions
+- [docs/CLOSED_LID.md](docs/CLOSED_LID.md) — keeping the Mac awake while agents work, including with the lid closed
 
 See [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) for the full folder tree, module inventory, and entry points.
 

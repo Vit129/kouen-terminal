@@ -85,14 +85,14 @@ kouen-terminal/
 | `KouenTheme` | `Packages/KouenTheme/` | Theme catalog (`.kouentheme`), base64 embedded in `BundledThemesData.swift` | All |
 | `KouenLSP` | `Packages/KouenLSP/` | LSP client, server registry, transport (21 languages) | All |
 | `CKouenSys` | `Packages/CKouenSys/` | C shim for variadic `ioctl` and POSIX PTY helpers | Darwin / Glibc |
-| `KouenDaemonCore` / `KouenDaemon` | `Packages/KouenDaemon/` | Daemon library and executable: socket server, PTY registry, keep-awake coordinator (`DaemonAwakeCoordinator`), checkpoints/verify, automations, agent adapters, headless workers | All |
+| `KouenDaemonCore` / `KouenDaemon` | `Packages/KouenDaemon/` | Daemon library and executable: socket server, PTY registry, keep-awake coordinator (`DaemonAwakeCoordinator`, `+SystemSleep` for sleeping a closed Mac), checkpoints/verify, automations, agent adapters, headless workers | All |
 | `KouenSleepHelperCore` / `KouenSleepHelper` | `Packages/KouenSleepHelperCore/`, `Tools/kouen-sleep-helper/` | Root LaunchDaemon + pure lease ledger (`CLOCK_MONOTONIC_RAW`, `pmset -a disablesleep` authority) | macOS |
 | `KouenCLI` | `Tools/kouen/Sources/KouenCLI/` | Command-line client (`attach`, `send-keys`, `capture-pane`, `undo`, `verify`, `cc`, `history`, `task`) | All |
 | `KouenMCP` | `Tools/kouen-mcp/Sources/KouenMCP/` | MCP server (`kouen-mcp`): stdio and remote HTTP/SSE transports; browser, task, worktree, host, automation, and worker tools | All |
 | `KouenSyntaxResources` | `Packages/KouenSyntaxResources/` | Tree-sitter grammar and markdown/mermaid preview bundles | macOS |
 | `KouenOnboarding` | `Packages/KouenOnboarding/` | First-run onboarding flow | macOS |
 | `KouenTerminalRenderer` | `Packages/KouenTerminalRenderer/` | CoreText & Metal glyph atlas, GPU frame builder, wide-gamut sRGB/Display P3 | macOS |
-| `KouenTerminalKit` | `Packages/KouenTerminalKit/` | AppKit terminal host view (`TerminalHostView`, gesture/input handling) | macOS |
+| `KouenTerminalKit` | `Packages/KouenTerminalKit/` | AppKit terminal host view (`TerminalHostView`, gesture/input handling, pane overlay placement) | macOS |
 | `KouenApp` | `Apps/Kouen/Sources/KouenApp/` | Native macOS application: windows, sidebar, Fleet/Jobs/History views, diff and file editor | macOS |
 
 ## Structure deviations
