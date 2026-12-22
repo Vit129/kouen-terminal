@@ -13,7 +13,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Stop SIGPIPE from killing the app on lid close ([`803f31e`](https://github.com/Vit129/kouen-terminal/commit/803f31ed294e0c200903a970d4874509efef1107))
 - Keep a running daemon's file so the sleep helper accepts it ([`32ca6d3`](https://github.com/Vit129/kouen-terminal/commit/32ca6d31de82bca32f2b2818cd25b3d47e077289))
 
-
 ## [4.30.7] - 2026-12-22
 
 ### Documentation
