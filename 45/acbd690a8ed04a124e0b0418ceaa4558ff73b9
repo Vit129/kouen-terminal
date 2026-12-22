@@ -1,0 +1,43 @@
+Tests/KouenTerminalEngineTests/KittyPlaceholderTests.swift
+  s_d3305ee3b3b4b8::t_d284839bcebfc0 1-53,65-81
+  s_d3305ee3b3b4b8::t_6b611b7ba2d456 54-64
+  s_d3305ee3b3b4b8::t_2db1216abaf8ac 82-96
+Packages/KouenTerminalEngine/Sources/KouenTerminalEngine/Emulator/TerminalEmulator.swift
+  s_d3305ee3b3b4b8::t_209572908f859a 129-133,448-474,478-480,482,530-533,565-568,573-575,588-592
+Packages/KouenTerminalEngine/Sources/KouenTerminalEngine/Images/KittyPlaceholders.swift
+  s_d3305ee3b3b4b8::t_d468e718262879 1-108
+Packages/KouenTerminalEngine/Sources/KouenTerminalEngine/Model/TerminalGridModel.swift
+  s_d3305ee3b3b4b8::t_0589dad0157d9b 186-195,200-201,209-210
+Packages/KouenTerminalEngine/Sources/KouenTerminalEngine/Screen/TerminalScreen.swift
+  s_d3305ee3b3b4b8::t_02403c9b1a64d9 36-37,234-236,239,241,277-285,423,430
+Packages/KouenTerminalRenderer/Sources/KouenTerminalRenderer/MetalShaders.swift
+  s_d3305ee3b3b4b8::t_ab5a0f1ba73d85 116,126-127
+Packages/KouenTerminalRenderer/Sources/KouenTerminalRenderer/TerminalFrame.swift
+  s_d3305ee3b3b4b8::t_654b925d384c4d 114,116-118,126,456
+Packages/KouenTerminalRenderer/Sources/KouenTerminalRenderer/TerminalMetalRenderer.swift
+  s_d3305ee3b3b4b8::t_deab5983add2c8 229-230,1573-1575
+Apps/Kouen/Sources/KouenApp/Resources/Info.plist
+  s_d3305ee3b3b4b8::t_0e981a3d7f42c6 100,115
+CHANGELOG.md
+  s_d3305ee3b3b4b8::t_70f4ca6faeae29 8-17
+Packages/KouenCore/Sources/KouenCore/KouenVersion.swift
+  s_d3305ee3b3b4b8::t_4039f43e7c1a18 15,18
+Packages/KouenCore/Sources/KouenCore/ReleaseNotes/GeneratedReleaseNotes.swift
+  s_d3305ee3b3b4b8::t_379ab001256284 1,8-9,11-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "45acbd690a8ed04a124e0b0418ceaa4558ff73b9",
+  "prompts": {},
+  "sessions": {
+    "s_d3305ee3b3b4b8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a28a9793-24b6-473c-85c7-3cb64795c41f",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
