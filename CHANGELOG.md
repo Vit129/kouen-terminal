@@ -5,6 +5,12 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.30.9] - 2026-12-22
+
+### Added
+- Open Review Changes by itself when an agent edits files ([`b0a76e7`](https://github.com/Vit129/kouen-terminal/commit/b0a76e726bef8fac18bdb35fc937adc7affc65d6))
+
+
 ## [4.30.8] - 2026-12-22
 
 ### Fixed
