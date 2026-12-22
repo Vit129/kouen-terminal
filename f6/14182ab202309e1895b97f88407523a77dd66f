@@ -1,0 +1,27 @@
+Apps/Kouen/Sources/KouenApp/UI/Chrome/ContentAreaViewController.swift
+  s_93521b84ba37db::t_39512c4f34e059 429,435,507-508,511,514,522-530,609-610
+Packages/KouenTerminalKit/Sources/KouenTerminalKit/PaneOverlayPlacement.swift
+  s_93521b84ba37db::t_39512c4f34e059 1-21
+Packages/KouenTerminalKit/Sources/KouenTerminalKit/KouenTerminalSurfaceView.swift
+  s_93521b84ba37db::t_9b84687c0af0b6 424
+Packages/KouenTerminalKit/Sources/KouenTerminalKit/KouenTerminalSurfaceView+SelectionAndLinks.swift
+  s_93521b84ba37db::t_39512c4f34e059 424
+Tests/KouenTerminalKitTests/PaneOverlayPlacementTests.swift
+  s_93521b84ba37db::t_39512c4f34e059 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f614182ab202309e1895b97f88407523a77dd66f",
+  "prompts": {},
+  "sessions": {
+    "s_93521b84ba37db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8624f583-2738-4805-acfc-63e8144835aa",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
