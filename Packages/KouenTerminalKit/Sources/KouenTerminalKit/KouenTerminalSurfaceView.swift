@@ -421,7 +421,7 @@ public final class KouenTerminalSurfaceView: NSView {
     var canvasOpacity: Float
     /// Window padding in points (`window-padding-x/y`); converted to device
     /// pixels and used both as the grid inset and the renderer's draw origin.
-    private var paddingPointsX: CGFloat = 0
+    var paddingPointsX: CGFloat = 0
     private var paddingPointsY: CGFloat = 0
     /// Center the grid by splitting the sub-cell remainder onto both sides (`window-padding-balance`).
     private var paddingBalanced = true
