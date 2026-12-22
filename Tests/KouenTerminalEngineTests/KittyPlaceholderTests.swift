@@ -86,6 +86,47 @@ final class KittyPlaceholderTests: XCTestCase {
         XCTAssertEqual(term.readGrid().images.count, 1)
     }
 
+    /// Kouen reads image data from the stream only. Saying OK to a file-medium probe makes the
+    /// client send paths that decode to nothing, so no image ever appears.
+    func testFileAndSharedMemoryMediaAreRefused() {
+        let term = TerminalEmulator(cols: 40, rows: 10)
+        var replies: [String] = []
+        term.onResponse = { replies.append(String(decoding: $0, as: UTF8.self)) }
+        let path = Data("/tmp/tty-graphics-protocol-probe".utf8).base64EncodedString()
+        for medium in ["f", "t", "s"] {
+            term.feed("\u{1b}_Gi=31,s=1,v=1,a=q,t=\(medium),f=32;\(path)\u{1b}\\")
+        }
+        XCTAssertEqual(replies.count, 3)
+        XCTAssertFalse(replies.contains { $0.contains(";OK") })
+    }
+
+    /// Claude Code re-places a transmitted thumbnail with `a=p,U=1`, possibly at a new size.
+    func testVirtualPutAfterTransmitAndDisplayResizesTheImage() {
+        let term = TerminalEmulator(cols: 40, rows: 10)
+        transmitVirtual(term, id: 42, cols: 3, rows: 2)
+        term.feed("\u{1b}_Ga=p,U=1,q=2,i=42,c=2,r=1\u{1b}\\")
+        term.feed(placeholderRow(0, cols: 2, id: 42))
+        XCTAssertEqual(term.readGrid().images.map(\.source), [.full])
+    }
+
+    /// The Antigravity CLI transmits in chunks with `a=t`, places with `a=p,U=1`, drops the
+    /// placement with `d=i` (the data stays) and may place it again.
+    func testAntigravitySequence() {
+        let term = TerminalEmulator(cols: 40, rows: 10)
+        let pixels = Data([UInt8](repeating: 100, count: 16 * 16 * 4)).base64EncodedString()
+        let half = pixels.count / 2
+        term.feed("\u{1b}_Ga=t,f=32,s=16,v=16,i=5,q=2,m=1;\(pixels.prefix(half))\u{1b}\\")
+        term.feed("\u{1b}_Gm=0;\(pixels.dropFirst(half))\u{1b}\\")
+        term.feed("\u{1b}_Ga=p,U=1,i=5,c=2,r=1,q=2;\u{1b}\\")
+        term.feed(placeholderRow(0, cols: 2, id: 5))
+        XCTAssertEqual(term.readGrid().images.count, 1)
+
+        term.feed("\u{1b}_Ga=d,d=i,i=5,q=2;\u{1b}\\")
+        XCTAssertTrue(term.readGrid().images.isEmpty)
+        term.feed("\u{1b}_Ga=p,U=1,i=5,c=2,r=1,q=2;\u{1b}\\")
+        XCTAssertEqual(term.readGrid().images.count, 1)
+    }
+
     func testDeleteRemovesTheVirtualImage() {
         let term = TerminalEmulator(cols: 40, rows: 10)
         transmitVirtual(term, id: 42, cols: 2, rows: 1)
