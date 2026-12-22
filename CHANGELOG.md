@@ -10,7 +10,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 ### Added
 - Open Review Changes by itself when an agent edits files ([`b0a76e7`](https://github.com/Vit129/kouen-terminal/commit/b0a76e726bef8fac18bdb35fc937adc7affc65d6))
 
-
 ## [4.30.8] - 2026-12-22
 
 ### Fixed
