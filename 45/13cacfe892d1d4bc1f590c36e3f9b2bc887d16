@@ -1,0 +1,35 @@
+ARCHITECTURE.md
+  s_5bf110669b3549::t_7b5a8b7cc0ecff 101
+Apps/Kouen/Sources/KouenApp/Services/AgentCatalog.swift
+  s_5bf110669b3549::t_0a1f9f0a2714ed 65,137
+Apps/Kouen/Sources/KouenApp/UI/Automations/NewAutomationSheetModel.swift
+  s_5bf110669b3549::t_6c1acbc299a9c1 73
+Apps/Kouen/Sources/KouenApp/UI/Automations/NewAutomationSheetView.swift
+  s_5bf110669b3549::t_4089d671af729f 151
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerLogic.swift
+  s_5bf110669b3549::t_8173323e410d34 243-250,258,262,265
+Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerView.swift
+  s_5bf110669b3549::t_13a8ebc9ddc40c 70,113,173
+Packages/KouenCore/Sources/KouenCore/Platform/ClaudeModelCatalog.swift
+  s_5bf110669b3549::t_a37d1e4c3dba9c 4-6,8-9,12-14,17-22,25-34,36,39-41,44-50,54-74
+Tests/KouenAppTests/NewTabAgentPickerLogicTests.swift
+  s_5bf110669b3549::t_4e17f7275214e0 153-160
+Tests/KouenCoreTests/ModelCatalogTests.swift
+  s_5bf110669b3549::t_407cb030c899af 7-21,24-40,50-52,54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4513cacfe892d1d4bc1f590c36e3f9b2bc887d16",
+  "prompts": {},
+  "sessions": {
+    "s_5bf110669b3549": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ebddfe3b-f90c-45b6-816c-f4542ac36b1a",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
