@@ -70,7 +70,9 @@ Source: `KouenDesign.swift`
 ### Review Changes
 
 - Use the File Preview split beside the terminal. Review Changes has a close button in the tab bar and Refresh above the diff. ⌘L opens or closes the active review tab.
-- Show the file and change kind before the diff. Click a line or Shift-click within a hunk to select a range. Keep comments visible through refresh and expose Resolve and Reattach actions.
+- When an agent's turn changes files in the terminal tab on screen, the review opens by itself without taking keyboard focus. Closing it keeps it closed until that tab's next turn. While a file is being edited in the split, the review only adds its tab.
+- List every changed file with its added and removed line counts above the diff. The diff follows file changes live and jumps to the file that just changed until the user picks one; it holds still while a comment is being written.
+- Click a line or Shift-click within a hunk to select a range. Keep comments visible through refresh and expose Resolve and Reattach actions.
 
 ## Avoid
 - System accent blue in chrome

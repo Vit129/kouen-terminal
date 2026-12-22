@@ -436,7 +436,7 @@ Offline Marked/Highlight/Mermaid/DOMPurify bundles are injected as WKUserScripts
 
 ## Worktree review
 
-`FilePreviewCoordinator` hosts Review Changes in its editor split and owns its in-memory drafts per terminal tab and working directory. `ReviewDiff` reads Git patches independently of the UI. The review view verifies the selected terminal surface and worktree before sending feedback through the daemon.
+`FilePreviewCoordinator` hosts Review Changes in its editor split and owns its in-memory drafts per terminal tab and working directory. `ReviewDiff` reads Git patches independently of the UI. `ReviewAutoShowController` compares the worktree with its state at the start of an agent's turn and asks the coordinator to open the review when they differ; `WorktreeChanges` supplies the rate-limited file events for it and for the open diff. The review view verifies the selected terminal surface and worktree before sending feedback through the daemon.
 
 ## Keep-Awake & Closed-Lid Lease Boundary (IPC v23)
 

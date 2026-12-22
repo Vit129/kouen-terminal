@@ -24,12 +24,16 @@ struct ReviewDiff: Sendable {
         var id: String { kind.rawValue + ":" + path }
 
         let lines: [Line]
+        let additions: Int
+        let deletions: Int
 
         init(path: String, kind: Kind, patch: String) {
             self.path = path
             self.kind = kind
             self.patch = patch
             self.lines = Self.parseLines(patch)
+            self.additions = lines.count { $0.text.hasPrefix("+") }
+            self.deletions = lines.count { $0.text.hasPrefix("-") }
         }
 
         private static func parseLines(_ patch: String) -> [Line] {
@@ -82,6 +86,35 @@ struct ReviewDiff: Sendable {
 
     static func worktreeRoot(cwd: String) async throws -> String {
         try await run(["rev-parse", "--show-toplevel"], at: cwd).trimmingCharacters(in: .newlines)
+    }
+
+    /// Identifies the content of a worktree's changes, to tell whether they moved on.
+    struct Fingerprint: Equatable, Sendable {
+        let root: String
+        let tracked: String
+        let untracked: [String]
+        var isClean: Bool { tracked.isEmpty && untracked.isEmpty }
+    }
+
+    /// `nil` when `cwd` is not in a Git worktree or its changes are too large to review.
+    static func fingerprint(cwd: String) async -> Fingerprint? {
+        guard let root = try? await worktreeRoot(cwd: cwd),
+              let tracked = try? await run(["diff", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD", "--"], at: root),
+              let paths = try? await run(["ls-files", "--others", "--exclude-standard", "-z"], at: root)
+        else { return nil }
+        // New files have no Git object to compare, so their size and date stand in for content.
+        let untracked = paths.split(separator: "\0").map { path in
+            let attributes = try? FileManager.default.attributesOfItem(atPath: root + "/" + path)
+            let modified = (attributes?[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate ?? 0
+            return "\(path):\(attributes?[.size] as? Int ?? 0):\(modified)"
+        }
+        return Fingerprint(root: root, tracked: tracked, untracked: untracked)
+    }
+
+    /// The file to show after a live refresh: the first whose patch is new or changed.
+    static func firstChangedFile(from old: [File], to new: [File]) -> File? {
+        let patches = Dictionary(old.map { ($0.id, $0.patch) }, uniquingKeysWith: { first, _ in first })
+        return new.first { patches[$0.id] != $0.patch }
     }
 
     static func load(cwd: String, restrictingTo selection: [File]? = nil) async throws -> Self {
