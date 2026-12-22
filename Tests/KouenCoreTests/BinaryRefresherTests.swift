@@ -93,4 +93,42 @@ final class BinaryRefresherTests: XCTestCase {
         XCTAssertEqual(try mode(file), 0o755)
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "payload")
     }
+
+    /// A daemon that keeps running through an install must keep its own file: the sleep helper
+    /// checks the running code against it. The file moves aside; it is not deleted.
+    func testReplacingDaemonKeepsEveryPreviousFileUntilPurged() throws {
+        let bin = try makeDir()
+        let daemon = bin.appendingPathComponent("KouenDaemon")
+        try write("v1", to: daemon)
+        let runningInode = try inode(daemon)
+
+        for version in ["v2", "v3"] {
+            let source = bin.appendingPathComponent("source")
+            try write(version, to: source)
+            try BinaryRefresher.copyExecutable(from: source, to: daemon)
+            XCTAssertEqual(try String(contentsOf: daemon, encoding: .utf8), version)
+        }
+
+        let previous = bin.appendingPathComponent("previous")
+        let retired = try FileManager.default.contentsOfDirectory(at: previous, includingPropertiesForKeys: nil)
+            .map { $0.appendingPathComponent("KouenDaemon") }
+        XCTAssertEqual(Set(try retired.map { try String(contentsOf: $0, encoding: .utf8) }), ["v1", "v2"])
+        XCTAssertTrue(try retired.map { try inode($0) }.contains(runningInode), "must move the file, not copy it")
+
+        BinaryRefresher.purgeRetiredDaemons(in: bin)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: previous.path))
+        XCTAssertEqual(try String(contentsOf: daemon, encoding: .utf8), "v3")
+    }
+
+    func testReplacingOtherBinariesLeavesNothingBehind() throws {
+        let bin = try makeDir()
+        let cli = bin.appendingPathComponent("kouen-cli")
+        let source = bin.appendingPathComponent("source")
+        try write("old", to: cli)
+        try write("new", to: source)
+
+        try BinaryRefresher.copyExecutable(from: source, to: cli)
+        XCTAssertEqual(try String(contentsOf: cli, encoding: .utf8), "new")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: bin.appendingPathComponent("previous").path))
+    }
 }

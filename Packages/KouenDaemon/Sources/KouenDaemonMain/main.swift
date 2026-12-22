@@ -146,6 +146,7 @@ atexit { removePIDFile() }
 
 do {
     try server.start()
+    BinaryRefresher.purgeRetiredDaemons()
     server.awakeCoordinator.start()
     AgentScanner.shared.start(registry: server.registry)
     AutomationScheduler.shared.start(registry: server.registry)
