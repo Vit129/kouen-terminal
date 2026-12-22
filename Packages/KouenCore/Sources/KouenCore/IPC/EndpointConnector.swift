@@ -30,6 +30,9 @@ public enum EndpointConnector {
         }
         let fd = makeUnixStreamSocket()
         guard fd >= 0 else { throw EndpointError.connectionFailed }
+        // Before connect: Darwin rejects this with EINVAL once the peer has hung up, which would
+        // leave the first write free to raise SIGPIPE.
+        setNoSigPipe(fd)
 
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
@@ -55,7 +58,6 @@ public enum EndpointConnector {
             close(fd)
             throw EndpointError.connectionFailed
         }
-        setNoSigPipe(fd)
         return fd
     }
 }
