@@ -1,0 +1,26 @@
+Packages/KouenDaemon/Sources/KouenDaemon/DaemonAwakeCoordinator.swift
+  s_93521b84ba37db::t_fc07ff60cd04d9 95,150-159,170-171
+Tests/KouenCoreTests/SystemSafetyMonitorTests.swift
+  s_93521b84ba37db::t_fc07ff60cd04d9 68-94
+Tests/KouenDaemonTests/DaemonAwakeCoordinatorTests.swift
+  s_93521b84ba37db::t_fc07ff60cd04d9 111,113,118,126,136-137,141-145,148,179-196
+  s_93521b84ba37db::t_c19f54582d3155 197-198
+Packages/KouenCore/Sources/KouenCore/Power/SystemSafetyMonitor.swift
+  s_93521b84ba37db::t_fc07ff60cd04d9 96,187-191,211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "96a6316c853bd50e676e71c9f8c7491d0bffeed7",
+  "prompts": {},
+  "sessions": {
+    "s_93521b84ba37db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8624f583-2738-4805-acfc-63e8144835aa",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Vit129 <vitosk129@gmail.com>"
+    }
+  }
+}
