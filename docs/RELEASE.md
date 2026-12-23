@@ -30,9 +30,10 @@
 
 `Scripts/full-cycle.sh [patch|minor|major] [--version X.Y.Z] [--build N] [--no-bump]` (menu: `make start`)
 runs steps 1–5 above in order: verify the build, bump the version (rolled back if the build fails),
-commit/push/merge via `commit-push-merge.sh`, graceful install (`install-graceful.sh`), then regenerate
-`CHANGELOG.md` with git-cliff and create the tag and GitHub release. Older minor versions roll into
-`docs/CHANGELOG-archive.md` automatically. The run ends by comparing the running daemon's build with
+commit/push/merge via `commit-push-merge.sh`, regenerate `CHANGELOG.md` with git-cliff and the in-app
+release notes from it, graceful install (`install-graceful.sh`), then commit both and create the tag
+and GitHub release. The notes are generated before the build, so the installed app matches the tag.
+Older minor versions roll into `docs/CHANGELOG-archive.md` automatically. The run ends by comparing the running daemon's build with
 the app's; on mismatch it offers to run `kouen-cli install`.
 Confirm the result with `kouen-cli version --json` after the run: a mismatch warning printed during the
 run can be stale (the daemon may finish restarting after it), so the live version is the proof.

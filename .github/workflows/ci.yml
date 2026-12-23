@@ -95,6 +95,7 @@ jobs:
           ./Scripts/tests/scripts-smoke-test.sh
           ./Scripts/tests/worktree-clean-test.sh
           ./Scripts/tests/full-cycle-test.sh
+          ./Scripts/tests/full-cycle-release-notes-test.sh
           ./Scripts/tests/install-graceful-detach-test.sh
           ./Scripts/tests/install-graceful-daemon-signature-test.sh
 

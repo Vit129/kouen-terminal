@@ -213,9 +213,9 @@ run() {
 # Build the changelog block before touching any file, so a release with nothing to list stops
 # here instead of leaving a half-applied bump. It comes from the real unreleased commits so
 # `make release-notes` (the in-app What's New) lists them. A placeholder here shipped "Release
-# version bump" as the whole changelog in v4.20.16 -- full-cycle's git-cliff only rewrites
-# CHANGELOG.md later, after the notes are already baked into the build. COMMIT_MESSAGE is the
-# commit full-cycle will make after this script, so its work is listed too.
+# version bump" as the whole changelog in v4.20.16. full-cycle rewrites CHANGELOG.md and the
+# notes again before its production build, but a manual release uses these as they are.
+# COMMIT_MESSAGE is the commit full-cycle will make after this script, so its work is listed too.
 tmp_block=""
 if [[ "$cl_version" != "$version" ]]; then
   tmp_block="$(mktemp)"
