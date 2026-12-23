@@ -24,7 +24,7 @@
 | AI / Non-interactive Commit | `make start 1 msg="<message>"` (or `COMMIT_MESSAGE="..." make start 1`) |
 | AI / Non-interactive Release | `make start patch msg="<message>" y=1` (or `COMMIT_MESSAGE="..." make start 3 minor y=1`) |
 
-Full cycle: verify → bump → commit+push → prod → CHANGELOG → tag → GitHub release → install.
+Full cycle: verify → bump → commit+push → CHANGELOG + release notes → prod build + install → commit → tag → GitHub release.
 
 Fix and merge changes to `Scripts/install-graceful.sh` first; only then run it from inside Kouen to install the new build.
 

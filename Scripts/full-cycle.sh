@@ -9,6 +9,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+RELEASE_NOTES_SWIFT="Packages/KouenCore/Sources/KouenCore/ReleaseNotes/GeneratedReleaseNotes.swift"
+
 # Print a one-line restore summary from daemon.log lines written after start_line.
 # Never fails the release (always returns 0).
 summarize_daemon_restore() {
@@ -97,6 +99,85 @@ check_commit_subject_version() {
   done
 }
 
+# Write the final CHANGELOG.md for the release, then regenerate the in-app release notes from
+# it. Runs before the production build, so the installed app and the tagged commit carry the
+# same notes. Works on the checkout in the current directory, which in a worktree release is
+# the main repo, not the worktree. Errors are chained: `set -e` is off inside `if !`.
+finalize_release_notes() {
+  local version="$1" major minor prev_minor
+
+  if ! command -v git-cliff &>/dev/null; then
+    echo "❌ git-cliff not found. Install with: brew install git-cliff" >&2
+    return 1
+  fi
+
+  # Archive old minor/major versions before regenerating CHANGELOG.
+  # Keep: current minor (X.Y.*) + previous minor (X.Y-1.*)
+  # Archive: anything older than that into docs/CHANGELOG-archive.md
+  mkdir -p docs || return 1
+  major="${version%%.*}"
+  minor="${version%.*}"; minor="${minor##*.}"
+  prev_minor=$((minor - 1))
+
+  python3 - <<PYEOF CHANGELOG.md docs/CHANGELOG-archive.md "$major" "$minor" "$prev_minor" || return 1
+import sys, re
+
+changelog_path, archive_path, major, minor_s, prev_s = sys.argv[1:]
+major, minor, prev = int(major), int(minor_s), int(prev_s)
+
+with open(changelog_path, 'r') as f:
+    content = f.read()
+
+# Split into header + version blocks
+header_match = re.match(r'(.*?)(?=^## \[)', content, re.DOTALL | re.MULTILINE)
+header = header_match.group(1) if header_match else ''
+blocks = re.findall(r'^## \[.*?(?=^## \[|\Z)', content, re.DOTALL | re.MULTILINE)
+
+keep, archive = [], []
+for block in blocks:
+    m = re.match(r'^## \[(\d+)\.(\d+)\.\d+\]', block)
+    if m:
+        v_major, v_minor = int(m.group(1)), int(m.group(2))
+        if v_major == major and v_minor >= prev:
+            keep.append(block)
+        else:
+            archive.append(block)
+    else:
+        keep.append(block)
+
+if archive:
+    archive_header = "# Changelog Archive\n\nOlder releases. See [CHANGELOG.md](../CHANGELOG.md) for recent versions.\n\n"
+    existing_archive = ''
+    try:
+        with open(archive_path, 'r') as f:
+            existing = f.read()
+            # strip header
+            existing_archive = re.sub(r'^.*?(?=^## \[)', '', existing, flags=re.DOTALL|re.MULTILINE)
+    except FileNotFoundError:
+        pass
+    with open(archive_path, 'w') as f:
+        f.write(archive_header + ''.join(archive) + existing_archive)
+    print(f"Archived {len(archive)} version block(s) to docs/CHANGELOG-archive.md")
+
+with open(changelog_path, 'w') as f:
+    f.write(header + ''.join(keep))
+PYEOF
+
+  # Generate full CHANGELOG.md from all tags
+  git-cliff --tag "v$version" --output CHANGELOG.md || return 1
+  make release-notes || return 1
+  check_changelog_heading CHANGELOG.md "$version"
+}
+
+# Commit what finalize_release_notes wrote; a no-op when a re-run changed nothing.
+commit_release_changelog() {
+  git add CHANGELOG.md "$RELEASE_NOTES_SWIFT" || return 1
+  if [[ -f docs/CHANGELOG-archive.md ]]; then git add docs/CHANGELOG-archive.md || return 1; fi
+  if ! git diff --cached --quiet; then
+    git commit -m "chore(release): update CHANGELOG for $1"
+  fi
+}
+
 if [[ "${KOUEN_FULL_CYCLE_LIB_ONLY:-0}" == "1" ]]; then
   return 0 2>/dev/null || exit 0
 fi
@@ -109,12 +190,12 @@ Usage:
 Runs:
   1. Pre-build verification (swift build).
   2. Bump release metadata (skipped with --no-bump).
-  3. Build production app.
-  4. If prod build fails → rollback version bump.
-  5. Commit, push, CHANGELOG, tag, GitHub release.
-  6. Install to /Applications via install-graceful — preserves session state, and
-     skips the daemon restart (keeping running tasks alive) when the IPC protocol
-     didn't change.
+  3. Commit, push and merge into main.
+  4. Generate the final CHANGELOG and in-app release notes.
+  5. Build the production app and install to /Applications via install-graceful —
+     preserves session state, and skips the daemon restart (keeping running tasks
+     alive) when the IPC protocol didn't change. If it fails → roll back.
+  6. Commit CHANGELOG + release notes, tag, push, GitHub release.
 USAGE
 }
 
@@ -191,8 +272,9 @@ rollback_version_bump() {
   git checkout -- \
     Apps/Kouen/Sources/KouenApp/Resources/Info.plist \
     Packages/KouenCore/Sources/KouenCore/KouenVersion.swift \
-    Packages/KouenCore/Sources/KouenCore/ReleaseNotes/GeneratedReleaseNotes.swift \
+    "$RELEASE_NOTES_SWIFT" \
     CHANGELOG.md
+  git checkout -- docs/CHANGELOG-archive.md 2>/dev/null || true
 }
 
 # Ask before build/version preparation: the release notes and release commit both use this
@@ -277,7 +359,20 @@ elif [[ "$prior_branch" != "main" ]]; then
 fi
 
 
-# Step 4: Build production app + install to /Applications.
+# Step 4: Final CHANGELOG + release notes, before the build so the app ships them.
+# Every commit in the release exists by now, so git-cliff's output is final.
+echo ""
+echo "▶ Step 4: Generating CHANGELOG and release notes..."
+NEW_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Apps/Kouen/Sources/KouenApp/Resources/Info.plist)"
+TAG="v${NEW_VERSION}"
+if ! finalize_release_notes "$NEW_VERSION"; then
+  echo ""
+  echo "❌ CHANGELOG / release notes generation failed — nothing was built or tagged."
+  rollback_version_bump
+  exit 1
+fi
+
+# Step 5: Build production app + install to /Applications.
 # Build BEFORE tagging/releasing so a broken build never creates a public tag.
 # Uses install-graceful (not `make install`): it builds before touching the running
 # app/daemon, preserves workspace/session state instead of wiping it, and — when the
@@ -286,7 +381,7 @@ fi
 # safely hands off to a detached process when run from inside a Kouen pane, unlike
 # `make install`'s unconditional `pkill -x Kouen` which would kill this very session.
 echo ""
-echo "▶ Step 4: Building production app and installing (graceful)..."
+echo "▶ Step 5: Building production app and installing (graceful)..."
 if ! Scripts/install-graceful.sh; then
   echo ""
   echo "❌ Production build failed — rolling back version bump..."
@@ -295,72 +390,9 @@ if ! Scripts/install-graceful.sh; then
   exit 1
 fi
 
-# Step 5: Generate CHANGELOG + tag + GitHub release via git-cliff.
+# Step 6: Commit CHANGELOG + release notes, tag, GitHub release.
 echo ""
-echo "▶ Step 5: Generating CHANGELOG and creating GitHub release..."
-NEW_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ROOT/Apps/Kouen/Sources/KouenApp/Resources/Info.plist")"
-TAG="v${NEW_VERSION}"
-
-if ! command -v git-cliff &>/dev/null; then
-  echo "❌ git-cliff not found. Install with: brew install git-cliff"
-  exit 1
-fi
-
-# Archive old minor/major versions before regenerating CHANGELOG.
-# Keep: current minor (X.Y.*) + previous minor (X.Y-1.*)
-# Archive: anything older than that into docs/CHANGELOG-archive.md
-ARCHIVE_FILE="$ROOT/docs/CHANGELOG-archive.md"
-mkdir -p "$ROOT/docs"
-CURRENT_MAJOR="${NEW_VERSION%%.*}"
-CURRENT_MINOR="${NEW_VERSION%.*}"; CURRENT_MINOR="${CURRENT_MINOR##*.}"
-PREV_MINOR=$((CURRENT_MINOR - 1))
-
-python3 - <<PYEOF "$ROOT/CHANGELOG.md" "$ARCHIVE_FILE" "$CURRENT_MAJOR" "$CURRENT_MINOR" "$PREV_MINOR"
-import sys, re
-
-changelog_path, archive_path, major, minor_s, prev_s = sys.argv[1:]
-major, minor, prev = int(major), int(minor_s), int(prev_s)
-
-with open(changelog_path, 'r') as f:
-    content = f.read()
-
-# Split into header + version blocks
-header_match = re.match(r'(.*?)(?=^## \[)', content, re.DOTALL | re.MULTILINE)
-header = header_match.group(1) if header_match else ''
-blocks = re.findall(r'^## \[.*?(?=^## \[|\Z)', content, re.DOTALL | re.MULTILINE)
-
-keep, archive = [], []
-for block in blocks:
-    m = re.match(r'^## \[(\d+)\.(\d+)\.\d+\]', block)
-    if m:
-        v_major, v_minor = int(m.group(1)), int(m.group(2))
-        if v_major == major and v_minor >= prev:
-            keep.append(block)
-        else:
-            archive.append(block)
-    else:
-        keep.append(block)
-
-if archive:
-    archive_header = "# Changelog Archive\n\nOlder releases. See [CHANGELOG.md](../CHANGELOG.md) for recent versions.\n\n"
-    existing_archive = ''
-    try:
-        with open(archive_path, 'r') as f:
-            existing = f.read()
-            # strip header
-            existing_archive = re.sub(r'^.*?(?=^## \[)', '', existing, flags=re.DOTALL|re.MULTILINE)
-    except FileNotFoundError:
-        pass
-    with open(archive_path, 'w') as f:
-        f.write(archive_header + ''.join(archive) + existing_archive)
-    print(f"Archived {len(archive)} version block(s) to docs/CHANGELOG-archive.md")
-
-with open(changelog_path, 'w') as f:
-    f.write(header + ''.join(keep))
-PYEOF
-
-# Generate full CHANGELOG.md from all tags
-git-cliff --tag "$TAG" --output CHANGELOG.md
+echo "▶ Step 6: Creating GitHub release..."
 
 # Generate release notes for this tag only (since previous tag).
 # Range the previous tag against HEAD, not "$TAG": the tag is only created further
@@ -385,13 +417,9 @@ if [[ $NOTES_LEN -gt 120000 ]]; then
   NOTES="$(echo "$NOTES" | head -c 119000)"$'\n\n'"...(truncated, see CHANGELOG.md for the rest)"
 fi
 
-# Commit the updated CHANGELOG
-git add CHANGELOG.md docs/CHANGELOG-archive.md 2>/dev/null || git add CHANGELOG.md
-if ! git diff --cached --quiet; then
-  git commit -m "chore(release): update CHANGELOG for ${TAG}"
-fi
+commit_release_changelog "$TAG"
 
-check_changelog_heading "$ROOT/CHANGELOG.md" "$NEW_VERSION"
+check_changelog_heading CHANGELOG.md "$NEW_VERSION"
 check_commit_subject_version "$(git log -1 --pretty=%s)" "$NEW_VERSION"
 
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
