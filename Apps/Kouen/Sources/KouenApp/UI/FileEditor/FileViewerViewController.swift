@@ -253,6 +253,7 @@ final class FileViewerViewController: NSViewController {
             self?.toggleMarkdownMode()
             self?.syntaxView.showFindBar()
         }
+        markdownPreviewView.onFind = tableView.onFind
         view.addSubview(tableView)
 
         banner.onLoadMore = { [weak self] in self?.loadMore() }

@@ -328,6 +328,7 @@ final class FileEditorView: NSView {
         tableView.translatesAutoresizingMaskIntoConstraints = false
         tableView.isHidden = true
         tableView.onFind = { [weak self] in self?.showFindBar() }
+        markdownPreviewView.onFind = tableView.onFind
         addSubview(tableView)
 
         banner.onLoadMore = { [weak self] in self?.loadMore() }
@@ -411,8 +412,8 @@ final class FileEditorView: NSView {
     }
 
     func showFindBar() {
-        // The table has no find bar; its text mode does.
-        if isShowingTable { toggleMarkdownMode() }
+        // The table and the rendered preview have no find bar; their text mode does.
+        if isShowingTable || isShowingMarkdownPreview { toggleMarkdownMode() }
         syntaxView.showFindBar()
     }
 

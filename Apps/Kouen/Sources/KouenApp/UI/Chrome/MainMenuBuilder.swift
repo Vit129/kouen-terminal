@@ -465,25 +465,22 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
     /// `if cmd && key == "f" { showFindBar() }` never fired even when the file preview
     /// had focus. Route by first responder instead of hardcoding the terminal find bar.
     @objc func find() {
-        let responder = NSApp.keyWindow?.firstResponder
-        NSLog("[DBG-cmdf] find() called, firstResponder=\(String(describing: responder)) class=\(type(of: responder))")
-        if let syntaxView = Self.enclosingSyntaxTextView(of: responder) {
-            NSLog("[DBG-cmdf] routing to SyntaxTextView.showFindBar()")
-            syntaxView.showFindBar()
-            return
-        }
-        if let table = Self.enclosing(DelimitedTableView.self, of: responder) {
-            table.onFind?()
-            return
-        }
-        NSLog("[DBG-cmdf] no enclosing SyntaxTextView found, falling back to terminal toggleFindBar()")
+        if Self.findInFile(from: NSApp.keyWindow?.firstResponder) { return }
         SessionCoordinator.shared.toggleFindBar()
     }
 
-    /// The first responder may be `SyntaxTextView` itself (it accepts first responder and
-    /// handles `keyDown` directly) or its inner `NSTextView` — walk up either way.
-    private static func enclosingSyntaxTextView(of responder: NSResponder?) -> SyntaxTextView? {
-        enclosing(SyntaxTextView.self, of: responder)
+    /// Opens the find bar of the file view that holds `responder` (text, table or rendered
+    /// preview, in the sidebar or a tab). Returns false when the focus is not in a file.
+    static func findInFile(from responder: NSResponder?) -> Bool {
+        if let text = enclosing(SyntaxTextView.self, of: responder) {
+            text.showFindBar()
+        } else if let onFind = enclosing(DelimitedTableView.self, of: responder)?.onFind
+            ?? enclosing(MarkdownPreviewView.self, of: responder)?.onFind {
+            onFind()
+        } else {
+            return false
+        }
+        return true
     }
 
     private static func enclosing<T: NSView>(_: T.Type, of responder: NSResponder?) -> T? {

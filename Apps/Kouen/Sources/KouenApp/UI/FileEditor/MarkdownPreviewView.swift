@@ -17,6 +17,8 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate {
 
     /// Callback when user clicks a relative file link inside markdown
     var onOpenFile: ((String) -> Void)?
+    /// ⌘F while the preview has focus: the host switches to text mode, which has a find bar.
+    var onFind: (() -> Void)?
 
     /// Test-only seam: evaluates arbitrary JS in the live webview so tests can assert the
     /// actual rendered state (e.g. that `window.renderMarkdown` is really defined) instead of
