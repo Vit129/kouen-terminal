@@ -420,7 +420,7 @@ One-line records; reasoning lives in each plan under `agent-memory/plans/`.
 
 - **Origin** (`ClaudeSessionOrigin`, `ClaudeSessionOriginStore`): the first `entrypoint` in a transcript proves Mobile/Web (`remote-control`) or Desktop (`claude-desktop`). `cli` proves nothing, so Kouen records the sessions its own panes start, and the id and origin of each copy, in `claude-session-origins.json`. A fork rewrites the entrypoint and keeps no link to its original, which is why the origin is saved before the launch. The tag is added after the History scan and is never written to the history cache.
 - **Liveness** (`ClaudeLiveSessionRegistry`): `~/.claude/sessions/<pid>.json`, an undocumented Claude Code file. Anything unreadable means "unknown", never "not running".
-- **Opening** (`ExternalSessionOpenPlan`): resume when the session has ended; fork when it is live elsewhere, unknown, or was written in the last two minutes, because two processes on one session overwrite each other's messages. The plan is decided again at the click, and Resume in the History list uses it too.
+- **Opening** (`ExternalSessionOpenPlan`): resume when the session has ended; fork when it is live elsewhere, because two processes on one session overwrite each other's messages. For a Mobile/Web or Desktop session, "unknown" and "written in the last two minutes" also mean fork. The plan is decided at the click from the live files, never from the row or its tag, and Resume in the History list uses it for every local Claude session. A repeat click within 20 seconds is ignored, because Claude lists a new process only after it has started.
 - **UI** (`ExternalSessionsModel`): watches the sessions folder while the sidebar exists, so the badge updates with History hidden.
 
 ## Claude artifacts
@@ -429,7 +429,7 @@ One-line records; reasoning lives in each plan under `agent-memory/plans/`.
 
 ## Partial file preview
 
-`PartialFileReader` loads one end of a file over 1 MB, up to 16 MB. The text is read-only while partial: saving it would drop the rest of the file.
+`PartialFileReader` loads one end of a file over 1 MB (sidebar) or 5 MB (tab), up to 16 MB. The text is read-only while partial: saving it would drop the rest of the file.
 
 ## Commit preparation
 

@@ -74,7 +74,7 @@ Source: `KouenDesign.swift`
 ### File preview
 
 - CSV and TSV open as a table; Markdown opens rendered. ⌘E switches to text, and ⌘F switches to text with the find bar open.
-- A file over 1 MB opens in part, read-only, with a banner that says how much is shown and a Load more button. Logs and JSONL start from the end, other files from the beginning.
+- A file over 1 MB in the sidebar, or 5 MB in a tab, opens in part, read-only, with a banner that says how much is shown and a Load more button. Logs and JSONL start from the end, other files from the beginning.
 
 ### Pane panel menu
 
