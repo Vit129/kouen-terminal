@@ -17,6 +17,13 @@ final class FileViewerViewController: NSViewController {
     private let modeButton = KouenDesign.softIconButton(symbol: "pencil", tooltip: "Edit / View Source (⌘E)", size: 24)
     private let syntaxView = SyntaxTextView()
     private let markdownPreviewView = MarkdownPreviewView(frame: .zero)
+    private let tableView = DelimitedTableView(frame: .zero)
+    private let banner = PartialFileBanner(frame: .zero)
+    private var partialWindow = PartialFileReader.initialWindow
+    private var contentBottoms: [NSLayoutConstraint] = []
+    /// Only part of a large file is loaded, so the text is read-only.
+    var isPartial: Bool { !banner.isHidden }
+    var partialBannerText: String { banner.text }
     /// Created on first QuickLook file, closed and dropped when another kind of file shows.
     private var quickLookView: QLPreviewView?
     private let messageLabel = NSTextField(labelWithString: "")
@@ -24,9 +31,19 @@ final class FileViewerViewController: NSViewController {
     // LSP integration (hover, go-to-definition, diagnostics) enabled.
     private let lspSession = LSPFileSession()
 
+    /// The file has a rendered preview (markdown, code or table) that ⌘E toggles with text.
     private var isMarkdownFile = false
+    private var isTableFile = false
     private var isMarkdownEditMode = false
     private var currentMarkdownRaw = ""
+    /// The text on disk, as last loaded or saved.
+    private var savedRaw = ""
+    /// The user opened the file and its content has not arrived yet. A reload after the file
+    /// changed on disk must not take the keyboard from the terminal.
+    private var needsFocus = false
+
+    var isShowingTable: Bool { !tableView.isHidden }
+    var isShowingSyntaxView: Bool { !syntaxView.isHidden }
 
     /// Invoked when the user taps the back button.
     var onBack: (() -> Void)?
@@ -45,6 +62,17 @@ final class FileViewerViewController: NSViewController {
     /// Reads `path` from disk and displays it. Shows a placeholder message for
     /// binary/oversized files or read failures.
     func load(path: String) {
+        needsFocus = true
+        reload(path: path)
+    }
+
+    private func focusIfOpened(_ focus: () -> Void) {
+        guard needsFocus else { return }
+        needsFocus = false
+        focus()
+    }
+
+    private func reload(path: String) {
         var cleanPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
         if (cleanPath.hasPrefix("'") && cleanPath.hasSuffix("'")) ||
            (cleanPath.hasPrefix("\"") && cleanPath.hasSuffix("\"")) {
@@ -53,6 +81,10 @@ final class FileViewerViewController: NSViewController {
         let isReloadingSamePath = pathLabel.toolTip == cleanPath
         pathLabel.stringValue = (cleanPath as NSString).lastPathComponent
         pathLabel.toolTip = cleanPath
+        if !isReloadingSamePath {
+            partialWindow = PartialFileReader.initialWindow
+            setPart(nil)
+        }
 
         let expanded = (cleanPath as NSString).expandingTildeInPath
         let url = URL(fileURLWithPath: expanded).resolvingSymlinksInPath()
@@ -60,7 +92,7 @@ final class FileViewerViewController: NSViewController {
 
         fileWatcher.start(path: expanded) { [weak self] in
             guard let self, self.pathLabel.toolTip == cleanPath else { return }
-            self.load(path: cleanPath)
+            self.reload(path: cleanPath)
         }
 
         if FileViewRouting.usesQuickLook(ext: ext) || Self.quickLookExtensions.contains(ext) {
@@ -70,23 +102,34 @@ final class FileViewerViewController: NSViewController {
 
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: expanded),
               let size = attributes[.size] as? Int else {
+            setPart(nil)
             showMessage("Unable to read file.")
             return
         }
         guard size <= Self.maxPreviewBytes else {
-            showMessage("File too large to preview (\(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))).")
+            // Until the part arrives the view may still hold the previous file's text.
+            syntaxView.isReadOnly = true
+            loadPart(url: url, ext: ext, cleanPath: cleanPath, isReloadingSamePath: isReloadingSamePath)
             return
         }
+        setPart(nil)
         guard let data = FileEditorPersistence.load(from: url), let contents = String(data: data, encoding: .utf8) else {
             showMessage("Unable to preview this file (binary or unsupported encoding).")
             return
         }
 
-        let isRich = MarkdownPreviewView.isRichPreviewExtension(ext)
-        let isCode = MarkdownPreviewView.isSupportedCodeFile(url)
-        if isRich || isCode {
+        display(contents, url: url, ext: ext, isReloadingSamePath: isReloadingSamePath)
+    }
+
+    private func display(_ contents: String, url: URL, ext: String, isReloadingSamePath: Bool) {
+        // Part of a file is plain text or a table; a rendered page of it would be broken.
+        let isRich = !isPartial && MarkdownPreviewView.isRichPreviewExtension(ext)
+        let isCode = !isPartial && MarkdownPreviewView.isSupportedCodeFile(url)
+        isTableFile = DelimitedTextParser.isDelimited(fileExtension: ext)
+        if isRich || isCode || isTableFile {
             isMarkdownFile = true
             currentMarkdownRaw = contents
+            savedRaw = contents
             modeButton.isHidden = false
             // Code files default to the syntax editor (keeps LSP/save/diff gutter as the primary
             // view); markdown/mermaid default to the rendered preview. Reset on every new path so
@@ -110,6 +153,53 @@ final class FileViewerViewController: NSViewController {
         modeButton.isHidden = true
         markdownPreviewView.isHidden = true
         showText(contents, url: url, fileExtension: ext, resetScroll: !isReloadingSamePath)
+    }
+
+    // MARK: - Part of a large file
+
+    /// Loads one end of a file over the preview limit; `Load more` doubles the window.
+    private func loadPart(url: URL, ext: String, cleanPath: String, isReloadingSamePath: Bool, keepEnd: Bool = false) {
+        let window = partialWindow
+        let edge = PartialFileReader.edge(forExtension: ext)
+        Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try PartialFileReader.read(url, edge: edge, maxBytes: window) }
+            }.value
+            guard let self, self.pathLabel.toolTip == cleanPath, self.partialWindow == window else { return }
+            switch result {
+            case .failure:
+                self.setPart(nil)
+                self.showMessage("Unable to read file.")
+            case .success(nil):
+                self.setPart(nil)
+                self.showMessage("Binary file — cannot preview.")
+            case .success(let part?):
+                self.setPart(part)
+                if keepEnd, edge == .end, self.isShowingSyntaxView {
+                    self.syntaxView.loadKeepingEnd(text: part.text, fileExtension: ext)
+                    return
+                }
+                self.display(part.text, url: url, ext: ext, isReloadingSamePath: isReloadingSamePath)
+                if edge == .end, !isReloadingSamePath, self.isShowingSyntaxView { self.syntaxView.scrollToEnd() }
+            }
+        }
+    }
+
+    private func setPart(_ part: PartialFileText?) {
+        let wasPartialText = isPartial && isShowingSyntaxView
+        banner.update(part, window: partialWindow)
+        // Load more that completes a file keeps showing text, not its rendered preview.
+        if wasPartialText, !isPartial { isMarkdownEditMode = true }
+        syntaxView.isReadOnly = isPartial
+        for constraint in contentBottoms { constraint.constant = isPartial ? -PartialFileBanner.height : 0 }
+    }
+
+    func loadMore() {
+        guard isPartial else { return }
+        partialWindow = PartialFileReader.nextWindow(after: partialWindow)
+        guard let path = pathLabel.toolTip else { return }
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath()
+        loadPart(url: url, ext: url.pathExtension.lowercased(), cleanPath: path, isReloadingSamePath: true, keepEnd: true)
     }
 
     // MARK: - Setup
@@ -160,6 +250,7 @@ final class FileViewerViewController: NSViewController {
             let expanded = (path as NSString).expandingTildeInPath
             FileEditorPersistence.save(text, to: expanded)
             self?.currentMarkdownRaw = text
+            self?.savedRaw = text
             self?.markdownPreviewView.update(markdown: text)
             DisplayMessage.show("Saved \((path as NSString).lastPathComponent)")
         }
@@ -178,6 +269,18 @@ final class FileViewerViewController: NSViewController {
         }
         view.addSubview(markdownPreviewView)
 
+        tableView.translatesAutoresizingMaskIntoConstraints = false
+        tableView.isHidden = true
+        tableView.onFind = { [weak self] in
+            self?.toggleMarkdownMode()
+            self?.syntaxView.showFindBar()
+        }
+        markdownPreviewView.onFind = tableView.onFind
+        view.addSubview(tableView)
+
+        banner.onLoadMore = { [weak self] in self?.loadMore() }
+        view.addSubview(banner)
+
         // LSP diagnostics
         lspSession.onDiagnostics = { [weak self] diagnostics in
             self?.syntaxView.setDiagnostics(diagnostics)
@@ -187,14 +290,22 @@ final class FileViewerViewController: NSViewController {
             syntaxView.topAnchor.constraint(equalTo: header.bottomAnchor),
             syntaxView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             syntaxView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            syntaxView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
             markdownPreviewView.topAnchor.constraint(equalTo: header.bottomAnchor),
             markdownPreviewView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             markdownPreviewView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             markdownPreviewView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            tableView.topAnchor.constraint(equalTo: header.bottomAnchor),
+            tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+            banner.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            banner.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            banner.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ]
-        NSLayoutConstraint.activate(constraints)
+        contentBottoms = [syntaxView, tableView].map { $0.bottomAnchor.constraint(equalTo: view.bottomAnchor) }
+        NSLayoutConstraint.activate(constraints + contentBottoms)
     }
 
     private func setupMessageLabel() {
@@ -220,16 +331,22 @@ final class FileViewerViewController: NSViewController {
         messageLabel.isHidden = true
         syntaxView.isHidden = true
         hideQuickLook()
-        markdownPreviewView.isHidden = false
+        markdownPreviewView.isHidden = isTableFile
+        tableView.isHidden = !isTableFile
         modeButton.isHidden = false
         updateModeButtonUI()
 
+        if isTableFile {
+            tableView.load(text: text, fileExtension: url.pathExtension, resetScroll: resetScroll)
+            focusIfOpened { tableView.focus() }
+            return
+        }
         if resetScroll {
             markdownPreviewView.load(markdown: text, fileURL: url)
         } else {
             markdownPreviewView.update(markdown: text)
         }
-        view.window?.makeFirstResponder(markdownPreviewView)
+        focusIfOpened { view.window?.makeFirstResponder(markdownPreviewView) }
     }
 
     @objc func toggleMarkdownMode() {
@@ -245,11 +362,18 @@ final class FileViewerViewController: NSViewController {
         if isMarkdownEditMode {
             markdownPreviewView.isHidden = true
             showText(currentMarkdownRaw, url: url, fileExtension: ext, resetScroll: false)
+            syntaxView.markSaved(savedRaw)
             syntaxView.focus()
         } else {
             let text = syntaxView.string
             currentMarkdownRaw = text
             syntaxView.isHidden = true
+            if isTableFile {
+                tableView.isHidden = false
+                tableView.load(text: text, fileExtension: ext, resetScroll: false)
+                tableView.focus()
+                return
+            }
             markdownPreviewView.isHidden = false
             markdownPreviewView.update(markdown: text)
             view.window?.makeFirstResponder(markdownPreviewView)
@@ -272,8 +396,15 @@ final class FileViewerViewController: NSViewController {
         messageLabel.isHidden = true
         hideQuickLook()
         markdownPreviewView.isHidden = true
+        tableView.isHidden = true
         syntaxView.isHidden = false
         syntaxView.load(text: text, fileExtension: ext, resetScroll: resetScroll)
+        // Line numbers of a part do not match the file, so no diff marks and no language server.
+        guard !isPartial else {
+            lspSession.close()
+            focusIfOpened { syntaxView.focus() }
+            return
+        }
         if ["diff", "patch"].contains(ext) {
             let diffLines = GitDiffGutter.contentLines(text)
             syntaxView.setDiffLines(diffLines)
@@ -294,7 +425,7 @@ final class FileViewerViewController: NSViewController {
             }
         }
         lspSession.open(url: url, text: text, fileExtension: ext)
-        syntaxView.focus()
+        focusIfOpened { syntaxView.focus() }
     }
 
     private func showQuickLook(_ url: URL) {
@@ -305,6 +436,7 @@ final class FileViewerViewController: NSViewController {
         }
         modeButton.isHidden = true
         markdownPreviewView.isHidden = true
+        tableView.isHidden = true
         messageLabel.isHidden = true
         syntaxView.isHidden = true
         if quickLookView.previewItem?.previewItemURL == url {
@@ -341,6 +473,7 @@ final class FileViewerViewController: NSViewController {
         lspSession.close()
         modeButton.isHidden = true
         markdownPreviewView.isHidden = true
+        tableView.isHidden = true
         syntaxView.isHidden = true
         hideQuickLook()
         messageLabel.isHidden = false
@@ -349,7 +482,11 @@ final class FileViewerViewController: NSViewController {
 
     /// Only the syntax editor is ever actually editable (markdown/rich preview is a
     /// read-only WKWebView render), and only while it's the visible mode.
-    var isDirty: Bool { !syntaxView.isHidden && syntaxView.isDirty }
+    /// Edits made in text mode stay unsaved while the preview or table shows.
+    var isDirty: Bool {
+        if !markdownPreviewView.isHidden || isShowingTable { return currentMarkdownRaw != savedRaw }
+        return isShowingSyntaxView && syntaxView.isDirty
+    }
 
     @objc private func backTapped() {
         guard isDirty, let path = pathLabel.toolTip, !path.isEmpty else {
@@ -371,14 +508,20 @@ final class FileViewerViewController: NSViewController {
         case .alertFirstButtonReturn:
             syntaxView.saveNow()
         case .alertSecondButtonReturn:
-            syntaxView.discardChanges()
+            if isShowingSyntaxView {
+                syntaxView.discardChanges()
+            } else {
+                reload(path: path)
+            }
         default:
             break
         }
     }
 
     @objc func copy(_ sender: Any?) {
-        if isMarkdownFile && !isMarkdownEditMode {
+        if isShowingTable {
+            tableView.copy(sender)
+        } else if isMarkdownFile && !isMarkdownEditMode {
             markdownPreviewView.copy(sender)
         } else {
             syntaxView.copy(sender)
@@ -408,6 +551,7 @@ final class FileViewerViewController: NSViewController {
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         let ext = url.pathExtension.lowercased()
         if ["mermaid", "mmd"].contains(ext) { return "Mermaid" }
+        if DelimitedTextParser.isDelimited(fileExtension: ext) { return "Table" }
         if let lang = MarkdownPreviewView.language(forFile: url) { return lang.capitalized }
         return "Markdown"
     }

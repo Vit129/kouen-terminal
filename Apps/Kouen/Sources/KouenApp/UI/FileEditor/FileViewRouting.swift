@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// `FileViewerViewController` (they used to carry diverging hard-coded lists).
 enum FileViewRouting {
     /// Text-like formats Quick Look would otherwise claim (csv is a spreadsheet UTType) —
-    /// these stay in the editor so they are copyable/searchable. `gs` (Apps Script) has no
+    /// these stay in our own views (csv/tsv: table, ⌘E for text) so they are copyable/searchable. `gs` (Apps Script) has no
     /// system UTType; it is JavaScript and highlighted via `codeExtensionToLanguage`.
     /// `ts` is also the MPEG transport-stream video UTType; here it is TypeScript.
     private static let textExtensions: Set<String> = ["csv", "tsv", "gs", "ts"]

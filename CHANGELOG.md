@@ -5,6 +5,31 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.31.0] - 2026-12-27
+
+### Added
+- Show CSV and TSV files as a table ([`78dd7a0`](https://github.com/Vit129/kouen-terminal/commit/78dd7a011d4c6e2aa4f75efddb46cf8ab620247e))
+- Show part of a large file instead of refusing it ([`930ddad`](https://github.com/Vit129/kouen-terminal/commit/930ddadc6dbc28f489d86c50d6c931ed4fa2f20b))
+- Open a session's Claude artifacts from its pane ([`bdf56bc`](https://github.com/Vit129/kouen-terminal/commit/bdf56bcf904583d2a91cf748f9f35579a3d9a3ab))
+- Tag Claude sessions with where they started ([`51351c4`](https://github.com/Vit129/kouen-terminal/commit/51351c4e719683a6f4d8f2f98956430cbd52ef83))
+- Open sessions from mobile and Claude Desktop with one click ([`be0454c`](https://github.com/Vit129/kouen-terminal/commit/be0454c9f8ef1375cc611b2a460c3e978c2000cb))
+
+### Changed
+- Keep only artifacts and changes in the pane menu ([`c008256`](https://github.com/Vit129/kouen-terminal/commit/c00825654431f4bfb0d0aafe8d9b4febb5b6f6db))
+
+### Documentation
+- Describe closed-lid sleep and resume, app matching and pane button placement ([`a1c2eab`](https://github.com/Vit129/kouen-terminal/commit/a1c2eab9bb78128a719d7ea74bc77bbbbd04c382))
+- Describe external sessions, session artifacts and file preview ([`1b1a223`](https://github.com/Vit129/kouen-terminal/commit/1b1a223dbe9190698b0a5521cf73ad31324e3cd4))
+- Match the review fixes ([`8a476fb`](https://github.com/Vit129/kouen-terminal/commit/8a476fbf978a32175bb372eeaa965187187a907d))
+
+### Fixed
+- Keep in-app release notes matching the tagged CHANGELOG ([`762763e`](https://github.com/Vit129/kouen-terminal/commit/762763e8cef155b8cd68950d72f6eff5b813ef90))
+- Open the find bar with Cmd-F ([`f543c79`](https://github.com/Vit129/kouen-terminal/commit/f543c794053088419fabdb712a84de64e9a151c6))
+- Search the file when Cmd-F is pressed in a rendered preview ([`17ff783`](https://github.com/Vit129/kouen-terminal/commit/17ff783556aae86b26c730646ac25d20bc4ec039))
+- Keep focus, unsaved edits and text mode across reloads ([`97547e4`](https://github.com/Vit129/kouen-terminal/commit/97547e4871eef2b03854aa72fc7ae9476b1114b2))
+- Never start a second process on a live Claude session ([`150905d`](https://github.com/Vit129/kouen-terminal/commit/150905df3d2a0454583d90a43ac7bdc02b99894f))
+
+
 ## [4.30.11] - 2026-12-22
 
 ### Fixed

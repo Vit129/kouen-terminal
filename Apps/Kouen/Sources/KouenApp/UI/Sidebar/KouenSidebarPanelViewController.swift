@@ -40,6 +40,7 @@ final class KouenSidebarPanelViewController: NSViewController {
     private let jobsModel = AutomationsFleetModel()
     private var sessionHistoryHostingView: NSView?
     let sessionHistoryModel = AgentSessionHistoryModel()
+    let externalSessionsModel = ExternalSessionsModel()
     let fleetModel = FleetViewModel()
     // Project & Workspace Storage (Orca Session == Project)
     let projectStore = ProjectStore()
@@ -367,6 +368,7 @@ final class KouenSidebarPanelViewController: NSViewController {
     private func setupSidebarTabs() {
         let hosting = NSHostingView(rootView: SidebarTabBarView(
             model: sidebarSectionModel,
+            external: externalSessionsModel,
             onTabChange: { [weak self] index in self?.selectSidebarTab(index: index) }
         ))
         hosting.translatesAutoresizingMaskIntoConstraints = false
@@ -539,6 +541,7 @@ final class KouenSidebarPanelViewController: NSViewController {
 
     private func setupSessionHistoryView() {
         sessionHistoryModel.warmUp()
+        externalSessionsModel.start()
         let historyView = makeSessionHistoryView()
         let hosting = NSHostingView(rootView: historyView)
         hosting.translatesAutoresizingMaskIntoConstraints = false
@@ -554,7 +557,7 @@ final class KouenSidebarPanelViewController: NSViewController {
     }
 
     private func makeSessionHistoryView() -> AgentSessionHistoryView {
-        AgentSessionHistoryView(
+        var view = AgentSessionHistoryView(
             model: sessionHistoryModel,
             onResume: { [weak self] record in
                 self?.resumeAgentSession(record)
@@ -572,6 +575,8 @@ final class KouenSidebarPanelViewController: NSViewController {
                 self?.sidebarSectionModel.selectedTab == 3 && self?.sidebarListModel.isSidebarVisible == true
             }
         )
+        view.external = externalSessionsModel
+        return view
     }
 
 
@@ -688,6 +693,13 @@ final class KouenSidebarPanelViewController: NSViewController {
               FileManager.default.fileExists(atPath: record.projectPath, isDirectory: &isDirectory),
               isDirectory.boolValue else { return }
 
+        Task {
+            guard let plan = await externalSessionsModel.resumeFromHistory(record) else { return openResumedSession(record) }
+            if plan == .copy { DisplayMessage.show("This session may still be open elsewhere, so it continues in a copy") }
+        }
+    }
+
+    private func openResumedSession(_ record: AgentSessionRecord) {
         let cmd = Self.resumeCommand(for: record)
         let req = DefaultTerminalLaunchRequest(
             command: cmd,

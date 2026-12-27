@@ -507,6 +507,8 @@ private final class PaneSplitButtonsView: NSView {
     private weak var host: TerminalHostView?
     private var trailingInset: NSLayoutConstraint?
     private let stack = NSStackView()
+    private var panelButton: NSButton?
+    private var panelButtonWidth: NSLayoutConstraint?
 
     init(tabID: TabID, paneID: PaneID, host: TerminalHostView) {
         self.tabID = tabID
@@ -549,12 +551,15 @@ private final class PaneSplitButtonsView: NSView {
         let splitRight = makeButton("rectangle.righthalf.inset.filled", tooltip: "Split Right (⌘D)", action: #selector(doSplitRight))
         let splitDown = makeButton("rectangle.bottomhalf.inset.filled", tooltip: "Split Down (⌘⇧D)", action: #selector(doSplitDown))
         let openBrowser = makeButton("safari", tooltip: "Open Browser Pane (⌘B)", action: #selector(openBrowserPane))
+        let openPanel = makeButton("list.bullet.rectangle", tooltip: "Artifacts and Changes", action: #selector(showPanelMenu))
+        panelButton = openPanel
         let closeBtn = makeButton("xmark", tooltip: "Close Pane (⌥⇧⌘W)", action: #selector(closePane))
 
         stack.addArrangedSubview(dragGrip)
         stack.addArrangedSubview(splitRight)
         stack.addArrangedSubview(splitDown)
         stack.addArrangedSubview(openBrowser)
+        stack.addArrangedSubview(openPanel)
         stack.addArrangedSubview(closeBtn)
 
         NSLayoutConstraint.activate([
@@ -606,6 +611,7 @@ private final class PaneSplitButtonsView: NSView {
         print("[DBG-BTN] mouseEntered — setting opacity=1")
         #endif
         guard window != nil else { return }
+        refreshArtifactCount()
         // Read on each hover: the cell size changes with the font, zoom and display scale.
         if let host { trailingInset?.constant = -host.surfaceView.overlayTrailingInset }
         let anim = CABasicAnimation(keyPath: "opacity")
@@ -640,10 +646,39 @@ private final class PaneSplitButtonsView: NSView {
         btn.target = self
         btn.action = action
         btn.translatesAutoresizingMaskIntoConstraints = false
-        btn.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        let width = btn.widthAnchor.constraint(equalToConstant: 24)
+        width.isActive = true
+        if action == #selector(showPanelMenu) { panelButtonWidth = width }
         btn.heightAnchor.constraint(equalToConstant: 22).isActive = true
         btn.contentTintColor = .white.withAlphaComponent(0.7)
         return btn
+    }
+
+    /// Shows how many artifacts this pane's session has, like the count in Claude Desktop.
+    private func refreshArtifactCount() {
+        Task { [weak self, paneID] in
+            let count = await SessionPanelMenu.artifacts(paneID: paneID).count
+            self?.showArtifactCount(count)
+        }
+    }
+
+    private func showArtifactCount(_ count: Int) {
+        guard let panelButton else { return }
+        panelButton.title = count > 0 ? "\(min(count, 99))" : ""
+        panelButton.font = .systemFont(ofSize: 10, weight: .semibold)
+        panelButton.imagePosition = count > 0 ? .imageLeading : .imageOnly
+        panelButton.toolTip = count > 0 ? "Artifacts (\(count)) and Changes" : "Artifacts and Changes"
+        panelButtonWidth?.constant = count > 9 ? 42 : count > 0 ? 36 : 24
+    }
+
+    @objc private func showPanelMenu(_ sender: NSButton) {
+        Task { [weak self, weak sender, paneID] in
+            let artifacts = await SessionPanelMenu.artifacts(paneID: paneID)
+            guard let self, let sender, sender.window != nil else { return }
+            self.showArtifactCount(artifacts.count)
+            SessionPanelMenu.shared.makeMenu(artifacts: artifacts)
+                .popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+        }
     }
 
     @objc private func doSplitRight() { SessionCoordinator.shared.splitActivePane(direction: .horizontal) }

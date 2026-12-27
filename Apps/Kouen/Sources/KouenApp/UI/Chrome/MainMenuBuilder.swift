@@ -187,6 +187,9 @@ enum MainMenuBuilder {
         view.submenu?.addItem(injectorItem)
         let diffReviewerItem = menuItem("Review Changes", action: #selector(MenuTarget.toggleReviewChanges), binding: BannerShortcutRegistry.reviewChanges)
         view.submenu?.addItem(diffReviewerItem)
+        let artifactsItem = NSMenuItem(title: "Claude Artifacts", action: #selector(MenuTarget.openArtifactsGallery), keyEquivalent: "")
+        artifactsItem.target = MenuTarget.shared
+        view.submenu?.addItem(artifactsItem)
         let checkpointItem = NSMenuItem(title: "Review Last Checkpoint", action: #selector(MenuTarget.reviewLastCheckpoint), keyEquivalent: "")
         checkpointItem.target = MenuTarget.shared
         view.submenu?.addItem(checkpointItem)
@@ -462,24 +465,30 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
     /// `if cmd && key == "f" { showFindBar() }` never fired even when the file preview
     /// had focus. Route by first responder instead of hardcoding the terminal find bar.
     @objc func find() {
-        let responder = NSApp.keyWindow?.firstResponder
-        NSLog("[DBG-cmdf] find() called, firstResponder=\(String(describing: responder)) class=\(type(of: responder))")
-        if let syntaxView = Self.enclosingSyntaxTextView(of: responder) {
-            NSLog("[DBG-cmdf] routing to SyntaxTextView.showFindBar()")
-            syntaxView.showFindBar()
-            return
-        }
-        NSLog("[DBG-cmdf] no enclosing SyntaxTextView found, falling back to terminal toggleFindBar()")
+        if Self.findInFile(from: NSApp.keyWindow?.firstResponder) { return }
         SessionCoordinator.shared.toggleFindBar()
     }
 
-    /// The first responder may be `SyntaxTextView` itself (it accepts first responder and
-    /// handles `keyDown` directly) or its inner `NSTextView` — walk up either way.
-    private static func enclosingSyntaxTextView(of responder: NSResponder?) -> SyntaxTextView? {
+    /// Opens the find bar of the file view that holds `responder` (text, table or rendered
+    /// preview, in the sidebar or a tab). Returns false when the focus is not in a file.
+    static func findInFile(from responder: NSResponder?) -> Bool {
+        if let text = enclosing(SyntaxTextView.self, of: responder) {
+            text.showFindBar()
+        } else if let onFind = enclosing(DelimitedTableView.self, of: responder)?.onFind
+            ?? enclosing(MarkdownPreviewView.self, of: responder)?.onFind {
+            onFind()
+        } else if let editor = enclosing(FileEditorView.self, of: responder) {
+            editor.showFindBar()
+        } else {
+            return false
+        }
+        return true
+    }
+
+    private static func enclosing<T: NSView>(_: T.Type, of responder: NSResponder?) -> T? {
         var view = responder as? NSView
         while let current = view {
-            NSLog("[DBG-cmdf] walk ancestor: \(type(of: current))")
-            if let syntaxView = current as? SyntaxTextView { return syntaxView }
+            if let match = current as? T { return match }
             view = current.superview
         }
         return nil
@@ -818,6 +827,8 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
             ?? NSApp.windows.compactMap { $0.contentViewController as? MainSplitViewController }.first
         split?.showSessionHistory()
     }
+
+    @objc func openArtifactsGallery() { SessionPanelMenu.open(SessionPanelMenu.galleryURL) }
 
     @objc func toggleSidebarPosition() {
         for window in NSApp.windows {

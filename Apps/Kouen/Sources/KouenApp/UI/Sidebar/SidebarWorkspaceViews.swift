@@ -245,6 +245,7 @@ final class SidebarSectionModel {
 
 struct SidebarTabBarView: View {
     let model: SidebarSectionModel
+    let external: ExternalSessionsModel
     let onTabChange: (Int) -> Void
 
     var body: some View {
@@ -264,6 +265,7 @@ struct SidebarTabBarView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(width: 172) // 4 icons (Sessions 0, Files 1, Jobs 2, History 3)
+            .overlay(alignment: .topTrailing) { historyBadge }
             .accessibilityIdentifier("tab_sidebarTabs_sidebar")
 
             Spacer()
@@ -274,6 +276,21 @@ struct SidebarTabBarView: View {
                 let split = NSApp.keyWindow?.contentViewController as? MainSplitViewController
                 split?.toggleSidebarPosition()
             }
+        }
+    }
+
+    /// Sessions from mobile & Desktop not opened yet, over the History icon (the last segment).
+    @ViewBuilder
+    private var historyBadge: some View {
+        if !external.rows.isEmpty {
+            Text("\(external.rows.count)")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(minWidth: 12, minHeight: 12)
+                .background(Capsule().fill(Color(nsColor: KouenDesign.chrome.accent)))
+                .offset(x: -3, y: -3)
+                .allowsHitTesting(false)
+                .accessibilityLabel("\(external.rows.count) new sessions from mobile and Desktop")
         }
     }
 }

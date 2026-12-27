@@ -2,6 +2,16 @@ import AppKit
 import KouenCore
 import KouenLSP
 
+extension NSTextView {
+    /// AppKit reads the action from the sender's `tag`. Passing the enum itself raises
+    /// "unrecognized selector" (it has no `tag`), so nothing opened.
+    func performFind(_ action: NSTextFinder.Action) {
+        let sender = NSMenuItem()
+        sender.tag = action.rawValue
+        performTextFinderAction(sender)
+    }
+}
+
 struct SyntaxDefinitionTarget {
     let url: URL
     let line: Int
@@ -94,6 +104,37 @@ final class SyntaxTextView: NSView {
 
     var string: String { textView.string }
 
+    static let readOnlyMessage = "Read-only: only part of this file is loaded"
+    /// Set while only part of a large file is loaded: saving that text would drop the rest.
+    var isReadOnly: Bool {
+        get { textView.isReadOnly }
+        set {
+            textView.isReadOnly = newValue
+            if newValue { vi.enter(mode: .normal) }
+        }
+    }
+
+    func scrollToEnd() { textView.scrollToEndOfDocument(nil) }
+
+    /// Replaces the text with a longer version that ends the same way (more of a log loaded above)
+    /// and keeps the line at the top of the view in place.
+    func loadKeepingEnd(text: String, fileExtension ext: String) {
+        guard let layoutManager = textView.layoutManager, let container = textView.textContainer else { return }
+        let visible = scrollView.contentView.bounds
+        let glyphs = layoutManager.glyphRange(forBoundingRect: visible, in: container)
+        let top = layoutManager.characterIndexForGlyph(at: glyphs.location)
+        let fromEnd = (textView.string as NSString).length - top
+        load(text: text, fileExtension: ext, resetScroll: false)
+        let index = max(0, (text as NSString).length - fromEnd)
+        guard index < (text as NSString).length else { return scrollToEnd() }
+        let range = NSRange(location: index, length: 1)
+        layoutManager.ensureLayout(forCharacterRange: range)
+        let line = layoutManager.boundingRect(
+            forGlyphRange: layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: container)
+        scrollView.contentView.scroll(to: NSPoint(x: visible.origin.x, y: line.minY + textView.textContainerOrigin.y))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
     func load(text: String, fileExtension ext: String, resetScroll: Bool = true) {
         let previousOrigin = scrollView.contentView.bounds.origin
         fileExtension = ext.lowercased()
@@ -123,10 +164,20 @@ final class SyntaxTextView: NSView {
         savedContent = text
     }
 
+    /// Sets what counts as saved after loading a buffer that already holds unsaved edits.
+    func markSaved(_ text: String) {
+        savedContent = text
+        onDirtyChange?()
+    }
+
     /// Writes the current text out via `onSave` and re-snapshots `savedContent` so
     /// `isDirty` immediately reports clean again — shared by ⌘S, `:w`/`:wq`/`ZZ`, and any
     /// host-triggered "Save" action (e.g. a close-tab confirmation's Save button).
     private func performSave() {
+        guard !isReadOnly else {
+            DisplayMessage.show(Self.readOnlyMessage)
+            return
+        }
         onSave?(textView.string)
         savedContent = textView.string
         onDirtyChange?()
@@ -190,8 +241,10 @@ final class SyntaxTextView: NSView {
     /// Callback to save the current text content to disk.
     var onSave: ((String) -> Void)?
 
+    var isFindBarVisible: Bool { scrollView.isFindBarVisible }
+
     func showFindBar() {
-        textView.performFindPanelAction(NSTextFinder.Action.showFindInterface)
+        textView.performFind(.showFindInterface)
     }
 
     /// Jumps straight to vi insert mode — used when a host view (e.g. `FileEditorView`
@@ -853,6 +906,22 @@ enum SyntaxHighlighter {
 @MainActor
 final class SyntaxTextViewInner: NSTextView {
     weak var parentView: SyntaxTextView?
+    /// Blocks typing and every vi operator (they all edit through `replaceCharacters`).
+    var isReadOnly = false { didSet { if isReadOnly { isEditable = false } } }
+
+    override var isEditable: Bool {
+        get { super.isEditable }
+        set { super.isEditable = newValue && !isReadOnly }
+    }
+
+    override func replaceCharacters(in range: NSRange, with string: String) {
+        guard !isReadOnly else {
+            DisplayMessage.show(SyntaxTextView.readOnlyMessage)
+            return
+        }
+        super.replaceCharacters(in: range, with: string)
+    }
+
     var diffLineTypes: [Int: SyntaxTextView.DiffLineType] = [:] {
         didSet { needsDisplay = true }
     }

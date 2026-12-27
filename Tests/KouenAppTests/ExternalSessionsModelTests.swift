@@ -1,0 +1,148 @@
+import KouenIPC
+import KouenSettings
+import XCTest
+@testable import KouenApp
+@testable import KouenCore
+
+@MainActor
+final class ExternalSessionsModelTests: XCTestCase {
+    private var dir: URL!
+    private var sessions: URL { dir.appendingPathComponent("sessions") }
+    private var launched: [DefaultTerminalLaunchRequest] = []
+
+    override func setUp() async throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        launched = []
+        for folder in ["sessions", "projects/-tmp"] {
+            try FileManager.default.createDirectory(at: dir.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+    }
+
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: dir) }
+
+    private func makeModel(kouenPIDs: Set<Int32> = [], focus: @escaping @MainActor (Int32) -> Void = { _ in }) -> ExternalSessionsModel {
+        ExternalSessionsModel(
+            store: ClaudeSessionOriginStore(fileURL: dir.appendingPathComponent("origins.json"),
+                                            projectsDirectory: dir.appendingPathComponent("projects")),
+            sessionsDirectory: sessions, kouenPIDs: { kouenPIDs }, launch: { [unowned self] in launched.append($0) },
+            focusPane: focus)
+    }
+
+    @discardableResult
+    private func transcript(_ entrypoint: String) throws -> String {
+        let id = UUID().uuidString.lowercased()
+        let url = dir.appendingPathComponent("projects/-tmp/\(id).jsonl")
+        try #"{"type":"user","entrypoint":"\#(entrypoint)","cwd":"\#(dir.path)","timestamp":"2026-12-27T00:00:00Z","message":{"role":"user","content":"hi"}}"#
+            .write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-600)], ofItemAtPath: url.path)
+        return id
+    }
+
+    /// The test process stands in for a Claude process that is still running.
+    private func markLive(_ id: String, entrypoint: String = "claude-desktop") throws {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        try #"{"pid":\#(pid),"sessionId":"\#(id)","entrypoint":"\#(entrypoint)"}"#
+            .write(to: sessions.appendingPathComponent("\(pid).json"), atomically: true, encoding: .utf8)
+    }
+
+    private func record(_ id: String, tag: String?) -> AgentSessionRecord {
+        AgentSessionRecord(id: id, agentKind: .claudeCode, title: "t", projectPath: dir.path, projectName: "p", messageCount: 1,
+                           updatedAt: Date().addingTimeInterval(-600), firstPrompt: "", transcriptPath: "/x", worktreeAvailable: true,
+                           surfaceTag: tag)
+    }
+
+    // TC-0913. The fallback timer is an hour, so only the file event can deliver the new row.
+    func testNewSessionFileUpdatesRowsWithoutHistoryShowing() async throws {
+        let model = makeModel()
+        model.start(fallback: .seconds(3600), pause: .milliseconds(20))
+        defer { model.stop() }
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(model.rows, [])
+        let id = try transcript("claude-desktop")
+        try markLive(id)
+        for _ in 0..<100 where model.rows.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(model.rows.map(\.id), [id])
+        XCTAssertEqual(model.rows.first?.plan, .copy)
+    }
+
+    // TC-0914
+    func testDoubleClickOpensOneTab() async throws {
+        let id = try transcript("remote-control")
+        let model = makeModel()
+        await model.refresh()
+        let session = try XCTUnwrap(model.rows.first?.session)
+        async let first: Void = model.open(session)
+        async let second: Void = model.open(session)
+        _ = await (first, second)
+        XCTAssertEqual(launched.count, 1)
+        XCTAssertEqual(launched.first?.cwd, dir.path)
+        XCTAssertEqual(launched.first?.command?.contains("--resume \(id)"), true)
+        XCTAssertEqual(launched.first?.command?.contains("--fork-session"), false)
+        XCTAssertEqual(model.rows, [])
+    }
+
+    // TC-0907: the session went live after the row was drawn as "Open".
+    func testSessionThatWentLiveElsewhereOpensAsACopy() async throws {
+        let id = try transcript("claude-desktop")
+        let model = makeModel()
+        await model.refresh()
+        XCTAssertEqual(model.rows.first?.plan, .resume)
+        try markLive(id)
+        await model.open(try XCTUnwrap(model.rows.first?.session))
+        XCTAssertEqual(launched.first?.command?.contains("--fork-session --session-id"), true)
+    }
+
+    // Resume in the History list: the rule depends on what is running, not on the row's tag.
+    func testHistoryResumeCopiesASessionThatIsLiveElsewhereWhateverItsTag() async throws {
+        for (entrypoint, tag) in [("claude-desktop", "Desktop"), ("claude-desktop", nil), ("cli", "Kouen"), ("cli", nil)] {
+            let id = try transcript(entrypoint)
+            try markLive(id)
+            launched = []
+            let plan = await makeModel().resumeFromHistory(record(id, tag: tag))
+            XCTAssertEqual(plan, .copy)
+            XCTAssertEqual(launched.first?.command?.contains("--fork-session"), true, "\(entrypoint) \(tag ?? "no tag")")
+        }
+    }
+
+    func testDoubleClickOnHistoryResumeStartsOneProcess() async throws {
+        let id = try transcript("cli")
+        let model = makeModel()
+        for _ in 0..<2 { _ = await model.resumeFromHistory(record(id, tag: nil)) }
+        XCTAssertEqual(launched.count, 1)
+        XCTAssertEqual(launched.first?.command?.contains("--fork-session"), false)
+    }
+
+    func testClickUsesTheTranscriptAsItIsNow() async throws {
+        let id = try transcript("claude-desktop")
+        let model = makeModel()
+        await model.refresh()
+        let session = try XCTUnwrap(model.rows.first?.session)
+        let file = dir.appendingPathComponent("projects/-tmp/\(id).jsonl")
+        try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
+        await model.open(session)
+        XCTAssertEqual(launched.first?.command?.contains("--fork-session"), true)
+    }
+
+    func testSessionAlreadyOpenInKouenJumpsToItsPane() async throws {
+        let id = try transcript("claude-desktop")
+        try markLive(id, entrypoint: "cli")
+        let pid = ProcessInfo.processInfo.processIdentifier
+        var focused: [Int32] = []
+        let model = makeModel(kouenPIDs: [pid]) { focused.append($0) }
+        let plan = await model.resumeFromHistory(record(id, tag: "Desktop"))
+        XCTAssertEqual(plan, .alreadyInKouen)
+        XCTAssertEqual(focused, [pid])
+        XCTAssertEqual(launched, [])
+    }
+
+    func testOtherSessionsKeepTheirOwnResume() async throws {
+        let codex = AgentSessionRecord(id: UUID().uuidString, agentKind: .codex, title: "t", projectPath: dir.path, projectName: "p",
+                                       messageCount: 1, updatedAt: Date(), firstPrompt: "", transcriptPath: "/x", worktreeAvailable: true)
+        let cloud = record(UUID().uuidString, tag: nil).withLivePlacement(.cloud, status: nil)
+        for other in [codex, cloud] {
+            let plan = await makeModel().resumeFromHistory(other)
+            XCTAssertNil(plan)
+        }
+        XCTAssertEqual(launched, [])
+    }
+}

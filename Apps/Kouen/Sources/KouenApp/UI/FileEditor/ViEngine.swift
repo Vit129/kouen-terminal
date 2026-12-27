@@ -126,6 +126,15 @@ final class ViEngine {
                 lastVisualIsLine = isLine
             }
         }
+        var newMode = newMode
+        if (textView as? SyntaxTextViewInner)?.isReadOnly == true {
+            switch newMode {
+            case .insert, .replace:
+                DisplayMessage.show(SyntaxTextView.readOnlyMessage)
+                newMode = .normal
+            default: break
+            }
+        }
         mode = newMode
         onModeChange?(newMode)
         if case .insert = newMode {
