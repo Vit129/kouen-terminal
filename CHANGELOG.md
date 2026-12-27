@@ -29,7 +29,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Keep focus, unsaved edits and text mode across reloads ([`97547e4`](https://github.com/Vit129/kouen-terminal/commit/97547e4871eef2b03854aa72fc7ae9476b1114b2))
 - Never start a second process on a live Claude session ([`150905d`](https://github.com/Vit129/kouen-terminal/commit/150905df3d2a0454583d90a43ac7bdc02b99894f))
 
-
 ## [4.30.11] - 2026-12-22
 
 ### Fixed
