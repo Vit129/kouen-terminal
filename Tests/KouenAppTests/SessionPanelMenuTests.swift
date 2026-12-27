@@ -11,11 +11,10 @@ final class SessionPanelMenuTests: XCTestCase {
         ClaudeArtifact(url: URL(string: "https://claude.ai/artifact/\(key)")!, title: title)
     }
 
-    func testMenuListsArtifactsThenGalleryAndPanels() {
+    func testMenuListsArtifactsThenGalleryAndChanges() {
         let menu = SessionPanelMenu.shared.makeMenu(artifacts: [artifact("A", "ฝึกภาษาญี่ปุ่น"), artifact("B", "Board")])
         XCTAssertEqual(menu.items.map(\.title), [
-            "Artifacts in this session (2)", "ฝึกภาษาญี่ปุ่น", "Board", "All Artifacts…", "",
-            "Changes", "Browser", "Files", "Terminal",
+            "Artifacts in this session (2)", "ฝึกภาษาญี่ปุ่น", "Board", "All Artifacts…", "", "Changes",
         ])
         XCTAssertEqual(menu.items[1].representedObject as? URL, URL(string: "https://claude.ai/artifact/A"))
         XCTAssertEqual(menu.items[3].representedObject as? URL, SessionPanelMenu.galleryURL)
@@ -26,8 +25,7 @@ final class SessionPanelMenuTests: XCTestCase {
 
     func testEmptySessionStillOffersTheGallery() {
         let menu = SessionPanelMenu.shared.makeMenu(artifacts: [])
-        XCTAssertEqual(menu.items.prefix(3).map(\.title), ["Artifacts", "None in this session yet", "All Artifacts…"])
-        XCTAssertFalse(menu.items[1].isEnabled)
+        XCTAssertEqual(menu.items.map(\.title), ["All Artifacts…", "", "Changes"])
     }
 
     func testPIDComesFromTheRightPane() {

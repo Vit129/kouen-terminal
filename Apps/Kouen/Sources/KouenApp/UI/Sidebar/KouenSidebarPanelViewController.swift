@@ -959,11 +959,6 @@ final class KouenSidebarPanelViewController: NSViewController {
         previewFile(path: expanded)
     }
 
-    func selectFilesTab() {
-        sidebarSectionModel.selectedTab = 1
-        selectSidebarTab(index: 1)
-    }
-
     func selectHistoryTab() {
         sidebarSectionModel.selectedTab = 3
         selectSidebarTab(index: 3)

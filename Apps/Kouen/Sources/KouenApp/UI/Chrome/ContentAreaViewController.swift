@@ -551,7 +551,7 @@ private final class PaneSplitButtonsView: NSView {
         let splitRight = makeButton("rectangle.righthalf.inset.filled", tooltip: "Split Right (⌘D)", action: #selector(doSplitRight))
         let splitDown = makeButton("rectangle.bottomhalf.inset.filled", tooltip: "Split Down (⌘⇧D)", action: #selector(doSplitDown))
         let openBrowser = makeButton("safari", tooltip: "Open Browser Pane (⌘B)", action: #selector(openBrowserPane))
-        let openPanel = makeButton("list.bullet.rectangle", tooltip: "Artifacts and Panels", action: #selector(showPanelMenu))
+        let openPanel = makeButton("list.bullet.rectangle", tooltip: "Artifacts and Changes", action: #selector(showPanelMenu))
         panelButton = openPanel
         let closeBtn = makeButton("xmark", tooltip: "Close Pane (⌥⇧⌘W)", action: #selector(closePane))
 
@@ -667,7 +667,7 @@ private final class PaneSplitButtonsView: NSView {
         panelButton.title = count > 0 ? "\(min(count, 99))" : ""
         panelButton.font = .systemFont(ofSize: 10, weight: .semibold)
         panelButton.imagePosition = count > 0 ? .imageLeading : .imageOnly
-        panelButton.toolTip = count > 0 ? "Artifacts (\(count)) and Panels" : "Artifacts and Panels"
+        panelButton.toolTip = count > 0 ? "Artifacts (\(count)) and Changes" : "Artifacts and Changes"
         panelButtonWidth?.constant = count > 9 ? 42 : count > 0 ? 36 : 24
     }
 

@@ -76,9 +76,9 @@ Source: `KouenDesign.swift`
 - CSV and TSV open as a table; Markdown opens rendered. ⌘E switches to text, and ⌘F switches to text with the find bar open.
 - A file over 1 MB in the sidebar, or 5 MB in a tab, opens in part, read-only, with a banner that says how much is shown and a Load more button. Logs and JSONL start from the end, other files from the beginning.
 
-### Pane panel menu
+### Pane artifacts menu
 
-- The pane toolbar's panel button shows how many artifacts the pane's Claude session published. Its menu lists them first, then All Artifacts, Changes, Browser, Files and Terminal.
+- The pane toolbar's artifacts button shows how many artifacts the pane's Claude session published. Its menu lists them, then All Artifacts and Changes. Do not repeat panels that already have a button, such as Browser, Split or Files.
 
 ### Review Changes
 

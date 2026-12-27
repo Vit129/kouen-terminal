@@ -2,9 +2,9 @@ import AppKit
 import KouenCore
 import KouenIPC
 
-/// The pane toolbar's "open a panel" menu, modelled on Claude Desktop's side panel: the artifacts
-/// this pane's Claude session published, then the panels Kouen already has. Everything here opens
-/// with a click, without asking the agent.
+/// The pane toolbar's menu for what this pane's Claude session made: the artifacts it published, the
+/// gallery, and its changes. Everything here opens with a click, without asking the agent. Browser,
+/// Files and Terminal are left out on purpose: they have their own buttons.
 @MainActor
 final class SessionPanelMenu: NSObject {
     static let shared = SessionPanelMenu()
@@ -37,11 +37,8 @@ final class SessionPanelMenu: NSObject {
     func makeMenu(artifacts: [ClaudeArtifact]) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        menu.addItem(.sectionHeader(title: artifacts.isEmpty ? "Artifacts" : "Artifacts in this session (\(artifacts.count))"))
-        if artifacts.isEmpty {
-            let none = NSMenuItem(title: "None in this session yet", action: nil, keyEquivalent: "")
-            none.isEnabled = false
-            menu.addItem(none)
+        if !artifacts.isEmpty {
+            menu.addItem(.sectionHeader(title: "Artifacts in this session (\(artifacts.count))"))
         }
         for artifact in artifacts.prefix(Self.maxListed) {
             let item = add("\(artifact.title.prefix(60))", "doc.richtext", #selector(openArtifact), target: self, to: menu)
@@ -53,9 +50,6 @@ final class SessionPanelMenu: NSObject {
 
         menu.addItem(.separator())
         add("Changes", "plus.forwardslash.minus", #selector(MenuTarget.toggleReviewChanges), binding: BannerShortcutRegistry.reviewChanges, to: menu)
-        add("Browser", "safari", #selector(MenuTarget.openBrowserPane), binding: BannerShortcutRegistry.browserPane, to: menu)
-        add("Files", "folder", #selector(MenuTarget.showFiles), to: menu)
-        add("Terminal", "terminal", #selector(MenuTarget.splitH), binding: BannerShortcutRegistry.splitRight, to: menu)
         return menu
     }
 

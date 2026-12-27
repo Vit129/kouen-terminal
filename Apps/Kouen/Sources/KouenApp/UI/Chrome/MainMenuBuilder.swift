@@ -821,15 +821,12 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
         }
     }
 
-    private var mainSplit: MainSplitViewController? {
+    @objc func showSessionHistory() {
         let activeWindow = NSApp.keyWindow ?? NSApp.mainWindow
-        return activeWindow?.contentViewController as? MainSplitViewController
+        let split = activeWindow?.contentViewController as? MainSplitViewController
             ?? NSApp.windows.compactMap { $0.contentViewController as? MainSplitViewController }.first
+        split?.showSessionHistory()
     }
-
-    @objc func showSessionHistory() { mainSplit?.showSessionHistory() }
-
-    @objc func showFiles() { mainSplit?.showFiles() }
 
     @objc func openArtifactsGallery() { SessionPanelMenu.open(SessionPanelMenu.galleryURL) }
 
