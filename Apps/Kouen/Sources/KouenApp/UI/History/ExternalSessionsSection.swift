@@ -57,7 +57,7 @@ struct ExternalSessionsSection: View {
         .padding(.vertical, 5)
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .stroke(Color.accentColor.opacity(0.4), lineWidth: 1)
+                .stroke(Color(nsColor: c.accent).opacity(0.4), lineWidth: 1)
         )
     }
 

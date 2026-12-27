@@ -287,7 +287,7 @@ struct SidebarTabBarView: View {
                 .font(.system(size: 8, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(minWidth: 12, minHeight: 12)
-                .background(Capsule().fill(Color.accentColor))
+                .background(Capsule().fill(Color(nsColor: KouenDesign.chrome.accent)))
                 .offset(x: -3, y: -3)
                 .allowsHitTesting(false)
                 .accessibilityLabel("\(external.rows.count) new sessions from mobile and Desktop")
