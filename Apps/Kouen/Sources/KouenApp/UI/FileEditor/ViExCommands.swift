@@ -97,7 +97,7 @@ extension ViEngine {
             displayExMessage(text)
             return
         case "noh", "nohlsearch":
-            tv.performFindPanelAction(NSTextFinder.Action.hideFindInterface)
+            tv.performFind(.hideFindInterface)
             onSearchHighlight?("")  // clear inline highlights
         default:
             // :set option  — notify host to apply setting
@@ -354,7 +354,7 @@ extension ViEngine {
         case "hlsearch", "hls":      onSetOption?("hlsearch", "true")
         case "nohlsearch", "nohls":
             onSetOption?("hlsearch", "false")
-            tv.performFindPanelAction(NSTextFinder.Action.hideFindInterface)
+            tv.performFind(.hideFindInterface)
         case "ignorecase", "ic":     onSetOption?("ignorecase", "true")
         case "noignorecase", "noic": onSetOption?("ignorecase", "false")
         case "wrap":                 onSetOption?("wrap", "true")
@@ -401,7 +401,7 @@ extension ViEngine {
 
     func beginSearch(_ tv: NSTextView, forward: Bool) {
         // Use NSTextView's built-in find panel
-        tv.performFindPanelAction(NSTextFinder.Action.showFindInterface)
+        tv.performFind(.showFindInterface)
         lastSearch.forward = forward
     }
 
@@ -409,9 +409,9 @@ extension ViEngine {
         let fwd = reverse ? !lastSearch.forward : lastSearch.forward
         for _ in 0..<count {
             if fwd {
-                tv.performFindPanelAction(NSTextFinder.Action.nextMatch)
+                tv.performFind(.nextMatch)
             } else {
-                tv.performFindPanelAction(NSTextFinder.Action.previousMatch)
+                tv.performFind(.previousMatch)
             }
         }
     }

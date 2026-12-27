@@ -2,6 +2,16 @@ import AppKit
 import KouenCore
 import KouenLSP
 
+extension NSTextView {
+    /// AppKit reads the action from the sender's `tag`. Passing the enum itself raises
+    /// "unrecognized selector" (it has no `tag`), so nothing opened.
+    func performFind(_ action: NSTextFinder.Action) {
+        let sender = NSMenuItem()
+        sender.tag = action.rawValue
+        performTextFinderAction(sender)
+    }
+}
+
 struct SyntaxDefinitionTarget {
     let url: URL
     let line: Int
@@ -190,8 +200,10 @@ final class SyntaxTextView: NSView {
     /// Callback to save the current text content to disk.
     var onSave: ((String) -> Void)?
 
+    var isFindBarVisible: Bool { scrollView.isFindBarVisible }
+
     func showFindBar() {
-        textView.performFindPanelAction(NSTextFinder.Action.showFindInterface)
+        textView.performFind(.showFindInterface)
     }
 
     /// Jumps straight to vi insert mode — used when a host view (e.g. `FileEditorView`
