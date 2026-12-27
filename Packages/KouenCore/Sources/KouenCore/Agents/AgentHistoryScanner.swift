@@ -266,6 +266,16 @@ public struct AgentSessionRecord: Identifiable, Sendable, Equatable {
         )
     }
 
+    func withSurfaceTag(_ tag: String) -> AgentSessionRecord {
+        AgentSessionRecord(
+            id: id, agentKind: agentKind, title: title, projectPath: projectPath, projectName: projectName,
+            gitBranch: gitBranch, modelName: modelName, messageCount: messageCount, updatedAt: updatedAt,
+            firstPrompt: firstPrompt, latestTurns: latestTurns, transcriptPath: transcriptPath,
+            worktreeAvailable: worktreeAvailable, placement: placement, liveStatus: liveStatus,
+            resumeCommandOverride: resumeCommandOverride, surfaceTag: tag, topicSegments: topicSegments, usage: usage
+        )
+    }
+
     /// `nil` for `.local`/`.remoteControl` — both resolve through the ordinary
     /// `agentKind.resumeCommand`/`ClaudeSessionMode` path already.
     fileprivate static func resumeOverride(placement: AgentSessionPlacement, sessionID: String) -> String? {
@@ -645,6 +655,9 @@ public actor AgentHistoryScanner {
         results = Self.mergeLivePlacements(
             results, live: live + ClaudeCloudSessionStore.offlineRows(remembered, excluding: live)
         )
+
+        // Tagged after the scan, not in the parser, so the tag is never written to the history cache.
+        results = await ClaudeSessionOriginStore.shared.tagged(results)
 
         results.sort { $0.updatedAt > $1.updatedAt }
         cachedRecords = results
