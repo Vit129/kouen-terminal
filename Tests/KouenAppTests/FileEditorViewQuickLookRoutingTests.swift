@@ -89,13 +89,11 @@ final class FileEditorViewQuickLookRoutingTests: XCTestCase {
         }
     }
 
-    func testGSAndCSVOpenInSyntaxView() {
-        for name in ["Code.gs", "data.csv"] {
-            let view = FileEditorView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
-            view.load(path: writeFile(named: name, contents: "function a() {}\n1,2,3"))
-            XCTAssertTrue(view.isShowingSyntaxView, "\(name) must show the text editor")
-            XCTAssertFalse(view.isShowingQuickLook, "\(name) must not use Quick Look")
-        }
+    func testGSOpensInSyntaxView() {
+        let view = FileEditorView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
+        view.load(path: writeFile(named: "Code.gs", contents: "function a() {}"))
+        XCTAssertTrue(view.isShowingSyntaxView)
+        XCTAssertFalse(view.isShowingQuickLook)
     }
 
     func testGSIsHighlightedAsJavaScript() {

@@ -17,6 +17,7 @@ final class FileViewerViewController: NSViewController {
     private let modeButton = KouenDesign.softIconButton(symbol: "pencil", tooltip: "Edit / View Source (⌘E)", size: 24)
     private let syntaxView = SyntaxTextView()
     private let markdownPreviewView = MarkdownPreviewView(frame: .zero)
+    private let tableView = DelimitedTableView(frame: .zero)
     /// Created on first QuickLook file, closed and dropped when another kind of file shows.
     private var quickLookView: QLPreviewView?
     private let messageLabel = NSTextField(labelWithString: "")
@@ -24,9 +25,14 @@ final class FileViewerViewController: NSViewController {
     // LSP integration (hover, go-to-definition, diagnostics) enabled.
     private let lspSession = LSPFileSession()
 
+    /// The file has a rendered preview (markdown, code or table) that ⌘E toggles with text.
     private var isMarkdownFile = false
+    private var isTableFile = false
     private var isMarkdownEditMode = false
     private var currentMarkdownRaw = ""
+
+    var isShowingTable: Bool { !tableView.isHidden }
+    var isShowingSyntaxView: Bool { !syntaxView.isHidden }
 
     /// Invoked when the user taps the back button.
     var onBack: (() -> Void)?
@@ -84,7 +90,8 @@ final class FileViewerViewController: NSViewController {
 
         let isRich = MarkdownPreviewView.isRichPreviewExtension(ext)
         let isCode = MarkdownPreviewView.isSupportedCodeFile(url)
-        if isRich || isCode {
+        isTableFile = DelimitedTextParser.isDelimited(fileExtension: ext)
+        if isRich || isCode || isTableFile {
             isMarkdownFile = true
             currentMarkdownRaw = contents
             modeButton.isHidden = false
@@ -178,6 +185,14 @@ final class FileViewerViewController: NSViewController {
         }
         view.addSubview(markdownPreviewView)
 
+        tableView.translatesAutoresizingMaskIntoConstraints = false
+        tableView.isHidden = true
+        tableView.onFind = { [weak self] in
+            self?.toggleMarkdownMode()
+            self?.syntaxView.showFindBar()
+        }
+        view.addSubview(tableView)
+
         // LSP diagnostics
         lspSession.onDiagnostics = { [weak self] diagnostics in
             self?.syntaxView.setDiagnostics(diagnostics)
@@ -193,6 +208,11 @@ final class FileViewerViewController: NSViewController {
             markdownPreviewView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             markdownPreviewView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             markdownPreviewView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            tableView.topAnchor.constraint(equalTo: header.bottomAnchor),
+            tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ]
         NSLayoutConstraint.activate(constraints)
     }
@@ -220,10 +240,16 @@ final class FileViewerViewController: NSViewController {
         messageLabel.isHidden = true
         syntaxView.isHidden = true
         hideQuickLook()
-        markdownPreviewView.isHidden = false
+        markdownPreviewView.isHidden = isTableFile
+        tableView.isHidden = !isTableFile
         modeButton.isHidden = false
         updateModeButtonUI()
 
+        if isTableFile {
+            tableView.load(text: text, fileExtension: url.pathExtension, resetScroll: resetScroll)
+            tableView.focus()
+            return
+        }
         if resetScroll {
             markdownPreviewView.load(markdown: text, fileURL: url)
         } else {
@@ -250,6 +276,12 @@ final class FileViewerViewController: NSViewController {
             let text = syntaxView.string
             currentMarkdownRaw = text
             syntaxView.isHidden = true
+            if isTableFile {
+                tableView.isHidden = false
+                tableView.load(text: text, fileExtension: ext, resetScroll: false)
+                tableView.focus()
+                return
+            }
             markdownPreviewView.isHidden = false
             markdownPreviewView.update(markdown: text)
             view.window?.makeFirstResponder(markdownPreviewView)
@@ -272,6 +304,7 @@ final class FileViewerViewController: NSViewController {
         messageLabel.isHidden = true
         hideQuickLook()
         markdownPreviewView.isHidden = true
+        tableView.isHidden = true
         syntaxView.isHidden = false
         syntaxView.load(text: text, fileExtension: ext, resetScroll: resetScroll)
         if ["diff", "patch"].contains(ext) {
@@ -305,6 +338,7 @@ final class FileViewerViewController: NSViewController {
         }
         modeButton.isHidden = true
         markdownPreviewView.isHidden = true
+        tableView.isHidden = true
         messageLabel.isHidden = true
         syntaxView.isHidden = true
         if quickLookView.previewItem?.previewItemURL == url {
@@ -341,6 +375,7 @@ final class FileViewerViewController: NSViewController {
         lspSession.close()
         modeButton.isHidden = true
         markdownPreviewView.isHidden = true
+        tableView.isHidden = true
         syntaxView.isHidden = true
         hideQuickLook()
         messageLabel.isHidden = false
@@ -378,7 +413,9 @@ final class FileViewerViewController: NSViewController {
     }
 
     @objc func copy(_ sender: Any?) {
-        if isMarkdownFile && !isMarkdownEditMode {
+        if isShowingTable {
+            tableView.copy(sender)
+        } else if isMarkdownFile && !isMarkdownEditMode {
             markdownPreviewView.copy(sender)
         } else {
             syntaxView.copy(sender)
@@ -408,6 +445,7 @@ final class FileViewerViewController: NSViewController {
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         let ext = url.pathExtension.lowercased()
         if ["mermaid", "mmd"].contains(ext) { return "Mermaid" }
+        if DelimitedTextParser.isDelimited(fileExtension: ext) { return "Table" }
         if let lang = MarkdownPreviewView.language(forFile: url) { return lang.capitalized }
         return "Markdown"
     }

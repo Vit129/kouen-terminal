@@ -469,6 +469,10 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
             syntaxView.showFindBar()
             return
         }
+        if let table = Self.enclosing(DelimitedTableView.self, of: responder) {
+            table.onFind?()
+            return
+        }
         NSLog("[DBG-cmdf] no enclosing SyntaxTextView found, falling back to terminal toggleFindBar()")
         SessionCoordinator.shared.toggleFindBar()
     }
@@ -476,10 +480,13 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
     /// The first responder may be `SyntaxTextView` itself (it accepts first responder and
     /// handles `keyDown` directly) or its inner `NSTextView` — walk up either way.
     private static func enclosingSyntaxTextView(of responder: NSResponder?) -> SyntaxTextView? {
+        enclosing(SyntaxTextView.self, of: responder)
+    }
+
+    private static func enclosing<T: NSView>(_: T.Type, of responder: NSResponder?) -> T? {
         var view = responder as? NSView
         while let current = view {
-            NSLog("[DBG-cmdf] walk ancestor: \(type(of: current))")
-            if let syntaxView = current as? SyntaxTextView { return syntaxView }
+            if let match = current as? T { return match }
             view = current.superview
         }
         return nil

@@ -13,6 +13,7 @@ typealias FileTabID = UUID
 final class FileEditorView: NSView {
     private let syntaxView = SyntaxTextView()
     private let markdownPreviewView = MarkdownPreviewView(frame: .zero)
+    private let tableView = DelimitedTableView(frame: .zero)
     private let modeToggleButton = KouenDesign.softIconButton(symbol: "pencil", tooltip: "Edit Markdown (⌘E)", size: 26)
     private let messageLabel = NSTextField(labelWithString: "")
     private let quickLookContainer = NSView()
@@ -20,7 +21,9 @@ final class FileEditorView: NSView {
 
     private static let maxPreviewBytes = 5_000_000
     private(set) var filePath: String = ""
+    /// The file has a rendered preview (markdown, code or table) that ⌘E toggles with text.
     private var isMarkdownFile = false
+    private var isTableFile = false
     private var isMarkdownEditMode = false
     private var currentMarkdownRaw: String = ""
     private var diffHostingView: NSHostingView<DiffPaneView>?
@@ -31,6 +34,7 @@ final class FileEditorView: NSView {
     /// read-only renderer that doesn't wire into this app's Edit menu).
     var isShowingSyntaxView: Bool { !syntaxView.isHidden }
     var isShowingMarkdownPreview: Bool { !markdownPreviewView.isHidden }
+    var isShowingTable: Bool { !tableView.isHidden }
     var isShowingQuickLook: Bool { !quickLookContainer.isHidden }
     /// Only the syntax editor is ever actually editable (markdown/rich preview is a
     /// read-only WKWebView render) — nothing to be dirty about otherwise.
@@ -167,6 +171,7 @@ final class FileEditorView: NSView {
             isMarkdownEditMode = false
             modeToggleButton.isHidden = true
             markdownPreviewView.isHidden = true
+            tableView.isHidden = true
             syntaxView.isHidden = true
             quickLookContainer.isHidden = true
             messageLabel.isHidden = true
@@ -195,7 +200,8 @@ final class FileEditorView: NSView {
 
         let isRich = MarkdownPreviewView.isRichPreviewExtension(ext)
         let isCode = MarkdownPreviewView.isSupportedCodeFile(url)
-        if isRich || isCode {
+        isTableFile = DelimitedTextParser.isDelimited(fileExtension: ext)
+        if isRich || isCode || isTableFile {
             isMarkdownFile = true
             currentMarkdownRaw = contents
             modeToggleButton.isHidden = false
@@ -258,6 +264,11 @@ final class FileEditorView: NSView {
         }
         addSubview(markdownPreviewView)
 
+        tableView.translatesAutoresizingMaskIntoConstraints = false
+        tableView.isHidden = true
+        tableView.onFind = { [weak self] in self?.showFindBar() }
+        addSubview(tableView)
+
         modeToggleButton.translatesAutoresizingMaskIntoConstraints = false
         modeToggleButton.isHidden = true
         modeToggleButton.target = self
@@ -285,6 +296,11 @@ final class FileEditorView: NSView {
             markdownPreviewView.leadingAnchor.constraint(equalTo: leadingAnchor),
             markdownPreviewView.trailingAnchor.constraint(equalTo: trailingAnchor),
             markdownPreviewView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            tableView.topAnchor.constraint(equalTo: topAnchor),
+            tableView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            tableView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             modeToggleButton.topAnchor.constraint(equalTo: topAnchor, constant: KouenDesign.Spacing.xs),
             modeToggleButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -KouenDesign.Spacing.md),
@@ -318,17 +334,21 @@ final class FileEditorView: NSView {
             syntaxView.focus()
         } else if isShowingMarkdownPreview {
             window?.makeFirstResponder(markdownPreviewView)
+        } else if isShowingTable {
+            tableView.focus()
         } else {
             window?.makeFirstResponder(self)
         }
     }
 
     func showFindBar() {
+        // The table has no find bar; its text mode does.
+        if isShowingTable { toggleMarkdownMode() }
         syntaxView.showFindBar()
     }
 
     func showFindAndReplace() {
-        syntaxView.showFindBar()
+        showFindBar()
     }
 
     override func keyDown(with event: NSEvent) {
@@ -368,7 +388,9 @@ final class FileEditorView: NSView {
     // above. NSView has no copy(_:), so Edit > Copy needs an explicit forward to the
     // inner view, which does the actual selection/clipboard work.
     @objc func copy(_ sender: Any?) {
-        if isMarkdownFile && !isMarkdownEditMode {
+        if isShowingTable {
+            tableView.copy(sender)
+        } else if isMarkdownFile && !isMarkdownEditMode {
             markdownPreviewView.copy(sender)
         } else {
             syntaxView.copy(sender)
@@ -381,11 +403,14 @@ final class FileEditorView: NSView {
         messageLabel.isHidden = true
         syntaxView.isHidden = true
         quickLookContainer.isHidden = true
-        markdownPreviewView.isHidden = false
+        markdownPreviewView.isHidden = isTableFile
+        tableView.isHidden = !isTableFile
         modeToggleButton.isHidden = false
         updateModeButtonUI()
 
-        if resetScroll {
+        if isTableFile {
+            tableView.load(text: text, fileExtension: url.pathExtension, resetScroll: resetScroll)
+        } else if resetScroll {
             markdownPreviewView.load(markdown: text, fileURL: url)
         } else {
             markdownPreviewView.update(markdown: text)
@@ -406,6 +431,12 @@ final class FileEditorView: NSView {
             let text = syntaxView.string
             currentMarkdownRaw = text
             syntaxView.isHidden = true
+            if isTableFile {
+                tableView.isHidden = false
+                tableView.load(text: text, fileExtension: ext, resetScroll: false)
+                tableView.focus()
+                return
+            }
             markdownPreviewView.isHidden = false
             markdownPreviewView.update(markdown: text)
             window?.makeFirstResponder(markdownPreviewView)
@@ -429,6 +460,7 @@ final class FileEditorView: NSView {
         if !quickLookContainer.isHidden { closeQuickLook() }
         quickLookContainer.isHidden = true
         markdownPreviewView.isHidden = true
+        tableView.isHidden = true
 
         syntaxView.load(text: text, fileExtension: ext, resetScroll: resetScroll)
         if ["diff", "patch"].contains(ext) {
@@ -485,6 +517,7 @@ final class FileEditorView: NSView {
     private func showMessage(_ message: String) {
         lspSession.close()
         syntaxView.isHidden = true
+        tableView.isHidden = true
         markdownPreviewView.isHidden = true
         markdownPreviewView.releaseWebView()
         closeQuickLook()
@@ -497,6 +530,7 @@ final class FileEditorView: NSView {
     private func showQuickLook(url: URL) {
         lspSession.close()
         syntaxView.isHidden = true
+        tableView.isHidden = true
         markdownPreviewView.isHidden = true
         markdownPreviewView.releaseWebView()
         modeToggleButton.isHidden = true
