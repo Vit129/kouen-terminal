@@ -164,6 +164,12 @@ final class SyntaxTextView: NSView {
         savedContent = text
     }
 
+    /// Sets what counts as saved after loading a buffer that already holds unsaved edits.
+    func markSaved(_ text: String) {
+        savedContent = text
+        onDirtyChange?()
+    }
+
     /// Writes the current text out via `onSave` and re-snapshots `savedContent` so
     /// `isDirty` immediately reports clean again — shared by ⌘S, `:w`/`:wq`/`ZZ`, and any
     /// host-triggered "Save" action (e.g. a close-tab confirmation's Save button).

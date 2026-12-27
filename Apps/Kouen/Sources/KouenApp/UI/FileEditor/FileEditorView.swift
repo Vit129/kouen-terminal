@@ -32,6 +32,8 @@ final class FileEditorView: NSView {
     private var isTableFile = false
     private var isMarkdownEditMode = false
     private var currentMarkdownRaw: String = ""
+    /// The text on disk, as last loaded or saved.
+    private var savedRaw = ""
     private var diffHostingView: NSHostingView<DiffPaneView>?
 
     var activeDiagnostics: [LSPDiagnostic] { syntaxView.activeDiagnostics }
@@ -47,7 +49,11 @@ final class FileEditorView: NSView {
     func debugSetText(_ text: String) { syntaxView.debugSetText(text) }
     /// Only the syntax editor is ever actually editable (markdown/rich preview is a
     /// read-only WKWebView render) — nothing to be dirty about otherwise.
-    var isDirty: Bool { isShowingSyntaxView && syntaxView.isDirty }
+    /// Edits made in text mode stay unsaved while the preview or table shows.
+    var isDirty: Bool {
+        if isShowingMarkdownPreview || isShowingTable { return currentMarkdownRaw != savedRaw }
+        return isShowingSyntaxView && syntaxView.isDirty
+    }
     /// Fired on every keystroke while the syntax editor is visible, so a host (the file
     /// tab bar's `*` marker) can re-read `isDirty` live instead of only on tab switch.
     var onDirtyChange: (() -> Void)?
@@ -56,7 +62,16 @@ final class FileEditorView: NSView {
     func save() { syntaxView.saveNow() }
     /// Reverts the buffer back to the last-saved content without touching disk — a close-tab
     /// confirmation's "Discard" action.
-    func discardChanges() { syntaxView.discardChanges() }
+    func discardChanges() {
+        guard isShowingMarkdownPreview || isShowingTable else { return syntaxView.discardChanges() }
+        currentMarkdownRaw = savedRaw
+        if isShowingTable {
+            tableView.load(text: savedRaw, fileExtension: (filePath as NSString).pathExtension, resetScroll: false)
+        } else {
+            markdownPreviewView.update(markdown: savedRaw)
+        }
+        onDirtyChange?()
+    }
     private let fileWatcher = FileChangeWatcher()
     private let symbolIndex = WorkspaceSymbolIndex()
     /// A file reload (watcher, save) must not re-crawl the whole workspace when the root is unchanged.
@@ -112,6 +127,7 @@ final class FileEditorView: NSView {
 
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: expanded),
               let size = attributes[.size] as? Int else {
+            setPart(nil)
             showMessage("Unable to read file.")
             return
         }
@@ -165,14 +181,26 @@ final class FileEditorView: NSView {
                 return
             }
 
-            self.applyLoadedContent(
-                contents: contents,
-                ext: ext,
-                url: url,
-                cleanPath: cleanPath,
-                isReloadingSamePath: isReloadingSamePath
-            )
+            self.keepingFocus {
+                self.applyLoadedContent(
+                    contents: contents,
+                    ext: ext,
+                    url: url,
+                    cleanPath: cleanPath,
+                    isReloadingSamePath: isReloadingSamePath
+                )
+            }
         }
+    }
+
+    /// Content that arrives later than `focusActiveView()` replaces the view that had the keyboard.
+    /// Hands it to the new one, but leaves it alone when it is elsewhere (terminal, find field).
+    private func keepingFocus(_ apply: () -> Void) {
+        let hadFocus = (window?.firstResponder as? NSView)?.isDescendant(of: self) == true
+        apply()
+        guard hadFocus, let window else { return }
+        let now = window.firstResponder as? NSView
+        if now == nil || now === self || now?.isHiddenOrHasHiddenAncestor == true { focusActiveView() }
     }
 
     private func applyLoadedContent(
@@ -201,11 +229,14 @@ final class FileEditorView: NSView {
                 let hosting = NSHostingView(rootView: pane)
                 hosting.translatesAutoresizingMaskIntoConstraints = false
                 addSubview(hosting)
+                let bottom = hosting.bottomAnchor.constraint(
+                    equalTo: bottomAnchor, constant: isPartial ? -PartialFileBanner.height : 0)
+                contentBottoms.append(bottom)
                 NSLayoutConstraint.activate([
                     hosting.topAnchor.constraint(equalTo: topAnchor),
                     hosting.leadingAnchor.constraint(equalTo: leadingAnchor),
                     hosting.trailingAnchor.constraint(equalTo: trailingAnchor),
-                    hosting.bottomAnchor.constraint(equalTo: bottomAnchor),
+                    bottom,
                 ])
                 diffHostingView = hosting
             }
@@ -221,6 +252,7 @@ final class FileEditorView: NSView {
         if isRich || isCode || isTableFile {
             isMarkdownFile = true
             currentMarkdownRaw = contents
+            savedRaw = contents
             modeToggleButton.isHidden = false
             // Code files default to the syntax editor (keeps LSP/save/diff gutter as the primary
             // view); markdown/mermaid default to the rendered preview. Reset on every new path so
@@ -271,15 +303,20 @@ final class FileEditorView: NSView {
                     self.syntaxView.loadKeepingEnd(text: part.text, fileExtension: ext)
                     return
                 }
-                self.applyLoadedContent(
-                    contents: part.text, ext: ext, url: url, cleanPath: cleanPath, isReloadingSamePath: isReloadingSamePath)
+                self.keepingFocus {
+                    self.applyLoadedContent(
+                        contents: part.text, ext: ext, url: url, cleanPath: cleanPath, isReloadingSamePath: isReloadingSamePath)
+                }
                 if edge == .end, !isReloadingSamePath, self.isShowingSyntaxView { self.syntaxView.scrollToEnd() }
             }
         }
     }
 
     private func setPart(_ part: PartialFileText?) {
+        let wasPartialText = isPartial && isShowingSyntaxView
         banner.update(part, window: partialWindow)
+        // Load more that completes a file keeps showing text, not its rendered preview.
+        if wasPartialText, !isPartial { isMarkdownEditMode = true }
         syntaxView.isReadOnly = isPartial
         for constraint in contentBottoms { constraint.constant = isPartial ? -PartialFileBanner.height : 0 }
     }
@@ -306,6 +343,7 @@ final class FileEditorView: NSView {
             guard let self, !self.filePath.isEmpty else { return }
             FileEditorPersistence.save(text, to: self.filePath)
             self.currentMarkdownRaw = text
+            self.savedRaw = text
             self.markdownPreviewView.update(markdown: text)
             DisplayMessage.show("Saved \((self.filePath as NSString).lastPathComponent)")
         }
@@ -414,6 +452,7 @@ final class FileEditorView: NSView {
     func showFindBar() {
         // The table and the rendered preview have no find bar; their text mode does.
         if isShowingTable || isShowingMarkdownPreview { toggleMarkdownMode() }
+        guard isShowingSyntaxView else { return }
         syntaxView.showFindBar()
     }
 
@@ -496,6 +535,7 @@ final class FileEditorView: NSView {
         if isMarkdownEditMode {
             markdownPreviewView.isHidden = true
             showText(currentMarkdownRaw, fileExtension: ext, resetScroll: false)
+            syntaxView.markSaved(savedRaw)
             syntaxView.focus()
         } else {
             let text = syntaxView.string

@@ -96,4 +96,31 @@ final class DelimitedTablePreviewTests: XCTestCase {
         for _ in 0..<100 where table.table.rows.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertEqual(table.table.rows.count, 20_000)
     }
+
+    /// Edits made in text mode must still count as unsaved while the table shows.
+    func testUnsavedEditsSurviveTheToggle() throws {
+        let path = try write("data.csv", "a,b\n1,2")
+        let view = FileEditorView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        view.load(path: path)
+        XCTAssertFalse(view.isDirty)
+        view.toggleMarkdownMode()
+        XCTAssertFalse(view.isDirty)
+        view.debugSetText("a,b\n1,3")
+        view.toggleMarkdownMode()
+        XCTAssertTrue(view.isShowingTable && view.isDirty)
+        view.toggleMarkdownMode()
+        XCTAssertTrue(view.isShowingSyntaxView && view.isDirty)
+        view.toggleMarkdownMode()
+        view.save()
+        XCTAssertFalse(view.isDirty)
+        XCTAssertEqual(try String(contentsOfFile: path, encoding: .utf8), "a,b\n1,3")
+
+        view.toggleMarkdownMode()
+        view.debugSetText("gone")
+        view.toggleMarkdownMode()
+        view.discardChanges()
+        XCTAssertFalse(view.isDirty)
+        view.toggleMarkdownMode()
+        XCTAssertEqual(view.loadedText, "a,b\n1,3")
+    }
 }

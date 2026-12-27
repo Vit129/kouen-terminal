@@ -477,6 +477,8 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
         } else if let onFind = enclosing(DelimitedTableView.self, of: responder)?.onFind
             ?? enclosing(MarkdownPreviewView.self, of: responder)?.onFind {
             onFind()
+        } else if let editor = enclosing(FileEditorView.self, of: responder) {
+            editor.showFindBar()
         } else {
             return false
         }

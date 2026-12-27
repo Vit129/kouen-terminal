@@ -111,4 +111,85 @@ final class PartialFilePreviewTests: XCTestCase {
         viewer.loadMore()
         try await wait("whole file") { !viewer.isPartial }
     }
+
+    private func show(_ view: NSView) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        return window
+    }
+
+    /// Regression: files over 128 KB arrive after the tab took focus, and ⌘F went to the terminal.
+    func testFindWorksInATabWhoseContentArrivesLate() async throws {
+        for (name, lines) in [("medium.txt", 3_000), ("medium.csv", 3_000), ("history.jsonl", 60_000), ("big.csv", 60_000)] {
+            let view = FileEditorView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+            let window = show(view)
+            view.load(path: try write(name, lines: lines).path)
+            view.focusActiveView()
+            XCTAssertTrue(MenuTarget.findInFile(from: window.firstResponder), "\(name): still loading, not the terminal's find")
+            try await wait(name) { view.isShowingSyntaxView || view.isShowingTable }
+            XCTAssertFalse(window.firstResponder === view || window.firstResponder === window, name)
+            XCTAssertTrue(MenuTarget.findInFile(from: window.firstResponder), name)
+            XCTAssertTrue(view.isShowingSyntaxView, name)
+            window.close()
+        }
+    }
+
+    func testFocusOutsideTheFileIsLeftAloneWhenContentArrives() async throws {
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        let view = FileEditorView(frame: host.bounds)
+        let terminal = NSTextView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+        host.addSubview(view)
+        host.addSubview(terminal)
+        let window = show(host)
+        window.makeFirstResponder(terminal)
+        view.load(path: try write("medium.txt", lines: 3_000).path)
+        try await wait("text") { view.isShowingSyntaxView }
+        XCTAssertTrue(window.firstResponder === terminal)
+        window.close()
+    }
+
+    func testCompletedCodeFileStaysText() async throws {
+        let viewer = FileViewerViewController()
+        viewer.loadViewIfNeeded()
+        viewer.load(path: try write("data.json", lines: 12_000).path)
+        try await wait("part") { viewer.isPartial && viewer.isShowingSyntaxView }
+        viewer.loadMore()
+        try await wait("whole file") { !viewer.isPartial }
+        XCTAssertTrue(viewer.isShowingSyntaxView)
+    }
+
+    /// A log that keeps growing must not take the keyboard from the terminal.
+    func testReloadAfterAChangeOnDiskDoesNotTakeFocus() async throws {
+        let url = try write("live.log", lines: 12_000)
+        let viewer = FileViewerViewController()
+        let window = show(NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 400)))
+        viewer.view.frame = window.contentView!.bounds
+        let terminal = NSTextView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+        window.contentView?.addSubview(viewer.view)
+        window.contentView?.addSubview(terminal)
+        viewer.load(path: url.path)
+        try await wait("part") { viewer.isPartial && viewer.isShowingSyntaxView }
+        XCTAssertFalse(window.firstResponder === window, "opening the file focuses it")
+
+        window.makeFirstResponder(terminal)
+        let before = viewer.partialBannerText
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(String(repeating: "new line\n", count: 120_000).utf8))
+        try handle.close()
+        try await wait("reload") { viewer.partialBannerText != before }
+        XCTAssertTrue(window.firstResponder === terminal)
+        window.close()
+    }
+
+    func testBannerLeavesWithADeletedFile() async throws {
+        let url = try write("history.jsonl", lines: 60_000)
+        let view = FileEditorView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        view.load(path: url.path)
+        try await wait("part") { view.isPartial }
+        try FileManager.default.removeItem(at: url)
+        view.load(path: url.path)
+        XCTAssertFalse(view.isPartial)
+    }
 }

@@ -36,6 +36,11 @@ final class FileViewerViewController: NSViewController {
     private var isTableFile = false
     private var isMarkdownEditMode = false
     private var currentMarkdownRaw = ""
+    /// The text on disk, as last loaded or saved.
+    private var savedRaw = ""
+    /// The user opened the file and its content has not arrived yet. A reload after the file
+    /// changed on disk must not take the keyboard from the terminal.
+    private var needsFocus = false
 
     var isShowingTable: Bool { !tableView.isHidden }
     var isShowingSyntaxView: Bool { !syntaxView.isHidden }
@@ -57,6 +62,17 @@ final class FileViewerViewController: NSViewController {
     /// Reads `path` from disk and displays it. Shows a placeholder message for
     /// binary/oversized files or read failures.
     func load(path: String) {
+        needsFocus = true
+        reload(path: path)
+    }
+
+    private func focusIfOpened(_ focus: () -> Void) {
+        guard needsFocus else { return }
+        needsFocus = false
+        focus()
+    }
+
+    private func reload(path: String) {
         var cleanPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
         if (cleanPath.hasPrefix("'") && cleanPath.hasSuffix("'")) ||
            (cleanPath.hasPrefix("\"") && cleanPath.hasSuffix("\"")) {
@@ -76,7 +92,7 @@ final class FileViewerViewController: NSViewController {
 
         fileWatcher.start(path: expanded) { [weak self] in
             guard let self, self.pathLabel.toolTip == cleanPath else { return }
-            self.load(path: cleanPath)
+            self.reload(path: cleanPath)
         }
 
         if FileViewRouting.usesQuickLook(ext: ext) || Self.quickLookExtensions.contains(ext) {
@@ -86,6 +102,7 @@ final class FileViewerViewController: NSViewController {
 
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: expanded),
               let size = attributes[.size] as? Int else {
+            setPart(nil)
             showMessage("Unable to read file.")
             return
         }
@@ -112,6 +129,7 @@ final class FileViewerViewController: NSViewController {
         if isRich || isCode || isTableFile {
             isMarkdownFile = true
             currentMarkdownRaw = contents
+            savedRaw = contents
             modeButton.isHidden = false
             // Code files default to the syntax editor (keeps LSP/save/diff gutter as the primary
             // view); markdown/mermaid default to the rendered preview. Reset on every new path so
@@ -168,7 +186,10 @@ final class FileViewerViewController: NSViewController {
     }
 
     private func setPart(_ part: PartialFileText?) {
+        let wasPartialText = isPartial && isShowingSyntaxView
         banner.update(part, window: partialWindow)
+        // Load more that completes a file keeps showing text, not its rendered preview.
+        if wasPartialText, !isPartial { isMarkdownEditMode = true }
         syntaxView.isReadOnly = isPartial
         for constraint in contentBottoms { constraint.constant = isPartial ? -PartialFileBanner.height : 0 }
     }
@@ -229,6 +250,7 @@ final class FileViewerViewController: NSViewController {
             let expanded = (path as NSString).expandingTildeInPath
             FileEditorPersistence.save(text, to: expanded)
             self?.currentMarkdownRaw = text
+            self?.savedRaw = text
             self?.markdownPreviewView.update(markdown: text)
             DisplayMessage.show("Saved \((path as NSString).lastPathComponent)")
         }
@@ -316,7 +338,7 @@ final class FileViewerViewController: NSViewController {
 
         if isTableFile {
             tableView.load(text: text, fileExtension: url.pathExtension, resetScroll: resetScroll)
-            tableView.focus()
+            focusIfOpened { tableView.focus() }
             return
         }
         if resetScroll {
@@ -324,7 +346,7 @@ final class FileViewerViewController: NSViewController {
         } else {
             markdownPreviewView.update(markdown: text)
         }
-        view.window?.makeFirstResponder(markdownPreviewView)
+        focusIfOpened { view.window?.makeFirstResponder(markdownPreviewView) }
     }
 
     @objc func toggleMarkdownMode() {
@@ -340,6 +362,7 @@ final class FileViewerViewController: NSViewController {
         if isMarkdownEditMode {
             markdownPreviewView.isHidden = true
             showText(currentMarkdownRaw, url: url, fileExtension: ext, resetScroll: false)
+            syntaxView.markSaved(savedRaw)
             syntaxView.focus()
         } else {
             let text = syntaxView.string
@@ -379,7 +402,7 @@ final class FileViewerViewController: NSViewController {
         // Line numbers of a part do not match the file, so no diff marks and no language server.
         guard !isPartial else {
             lspSession.close()
-            syntaxView.focus()
+            focusIfOpened { syntaxView.focus() }
             return
         }
         if ["diff", "patch"].contains(ext) {
@@ -402,7 +425,7 @@ final class FileViewerViewController: NSViewController {
             }
         }
         lspSession.open(url: url, text: text, fileExtension: ext)
-        syntaxView.focus()
+        focusIfOpened { syntaxView.focus() }
     }
 
     private func showQuickLook(_ url: URL) {
@@ -459,7 +482,11 @@ final class FileViewerViewController: NSViewController {
 
     /// Only the syntax editor is ever actually editable (markdown/rich preview is a
     /// read-only WKWebView render), and only while it's the visible mode.
-    var isDirty: Bool { !syntaxView.isHidden && syntaxView.isDirty }
+    /// Edits made in text mode stay unsaved while the preview or table shows.
+    var isDirty: Bool {
+        if !markdownPreviewView.isHidden || isShowingTable { return currentMarkdownRaw != savedRaw }
+        return isShowingSyntaxView && syntaxView.isDirty
+    }
 
     @objc private func backTapped() {
         guard isDirty, let path = pathLabel.toolTip, !path.isEmpty else {
@@ -481,7 +508,11 @@ final class FileViewerViewController: NSViewController {
         case .alertFirstButtonReturn:
             syntaxView.saveNow()
         case .alertSecondButtonReturn:
-            syntaxView.discardChanges()
+            if isShowingSyntaxView {
+                syntaxView.discardChanges()
+            } else {
+                reload(path: path)
+            }
         default:
             break
         }
