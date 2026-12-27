@@ -18,6 +18,12 @@ final class FileViewerViewController: NSViewController {
     private let syntaxView = SyntaxTextView()
     private let markdownPreviewView = MarkdownPreviewView(frame: .zero)
     private let tableView = DelimitedTableView(frame: .zero)
+    private let banner = PartialFileBanner(frame: .zero)
+    private var partialWindow = PartialFileReader.initialWindow
+    private var contentBottoms: [NSLayoutConstraint] = []
+    /// Only part of a large file is loaded, so the text is read-only.
+    var isPartial: Bool { !banner.isHidden }
+    var partialBannerText: String { banner.text }
     /// Created on first QuickLook file, closed and dropped when another kind of file shows.
     private var quickLookView: QLPreviewView?
     private let messageLabel = NSTextField(labelWithString: "")
@@ -59,6 +65,10 @@ final class FileViewerViewController: NSViewController {
         let isReloadingSamePath = pathLabel.toolTip == cleanPath
         pathLabel.stringValue = (cleanPath as NSString).lastPathComponent
         pathLabel.toolTip = cleanPath
+        if !isReloadingSamePath {
+            partialWindow = PartialFileReader.initialWindow
+            setPart(nil)
+        }
 
         let expanded = (cleanPath as NSString).expandingTildeInPath
         let url = URL(fileURLWithPath: expanded).resolvingSymlinksInPath()
@@ -80,16 +90,24 @@ final class FileViewerViewController: NSViewController {
             return
         }
         guard size <= Self.maxPreviewBytes else {
-            showMessage("File too large to preview (\(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))).")
+            // Until the part arrives the view may still hold the previous file's text.
+            syntaxView.isReadOnly = true
+            loadPart(url: url, ext: ext, cleanPath: cleanPath, isReloadingSamePath: isReloadingSamePath)
             return
         }
+        setPart(nil)
         guard let data = FileEditorPersistence.load(from: url), let contents = String(data: data, encoding: .utf8) else {
             showMessage("Unable to preview this file (binary or unsupported encoding).")
             return
         }
 
-        let isRich = MarkdownPreviewView.isRichPreviewExtension(ext)
-        let isCode = MarkdownPreviewView.isSupportedCodeFile(url)
+        display(contents, url: url, ext: ext, isReloadingSamePath: isReloadingSamePath)
+    }
+
+    private func display(_ contents: String, url: URL, ext: String, isReloadingSamePath: Bool) {
+        // Part of a file is plain text or a table; a rendered page of it would be broken.
+        let isRich = !isPartial && MarkdownPreviewView.isRichPreviewExtension(ext)
+        let isCode = !isPartial && MarkdownPreviewView.isSupportedCodeFile(url)
         isTableFile = DelimitedTextParser.isDelimited(fileExtension: ext)
         if isRich || isCode || isTableFile {
             isMarkdownFile = true
@@ -117,6 +135,50 @@ final class FileViewerViewController: NSViewController {
         modeButton.isHidden = true
         markdownPreviewView.isHidden = true
         showText(contents, url: url, fileExtension: ext, resetScroll: !isReloadingSamePath)
+    }
+
+    // MARK: - Part of a large file
+
+    /// Loads one end of a file over the preview limit; `Load more` doubles the window.
+    private func loadPart(url: URL, ext: String, cleanPath: String, isReloadingSamePath: Bool, keepEnd: Bool = false) {
+        let window = partialWindow
+        let edge = PartialFileReader.edge(forExtension: ext)
+        Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try PartialFileReader.read(url, edge: edge, maxBytes: window) }
+            }.value
+            guard let self, self.pathLabel.toolTip == cleanPath, self.partialWindow == window else { return }
+            switch result {
+            case .failure:
+                self.setPart(nil)
+                self.showMessage("Unable to read file.")
+            case .success(nil):
+                self.setPart(nil)
+                self.showMessage("Binary file — cannot preview.")
+            case .success(let part?):
+                self.setPart(part)
+                if keepEnd, edge == .end, self.isShowingSyntaxView {
+                    self.syntaxView.loadKeepingEnd(text: part.text, fileExtension: ext)
+                    return
+                }
+                self.display(part.text, url: url, ext: ext, isReloadingSamePath: isReloadingSamePath)
+                if edge == .end, !isReloadingSamePath, self.isShowingSyntaxView { self.syntaxView.scrollToEnd() }
+            }
+        }
+    }
+
+    private func setPart(_ part: PartialFileText?) {
+        banner.update(part, window: partialWindow)
+        syntaxView.isReadOnly = isPartial
+        for constraint in contentBottoms { constraint.constant = isPartial ? -PartialFileBanner.height : 0 }
+    }
+
+    func loadMore() {
+        guard isPartial else { return }
+        partialWindow = PartialFileReader.nextWindow(after: partialWindow)
+        guard let path = pathLabel.toolTip else { return }
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath()
+        loadPart(url: url, ext: url.pathExtension.lowercased(), cleanPath: path, isReloadingSamePath: true, keepEnd: true)
     }
 
     // MARK: - Setup
@@ -193,6 +255,9 @@ final class FileViewerViewController: NSViewController {
         }
         view.addSubview(tableView)
 
+        banner.onLoadMore = { [weak self] in self?.loadMore() }
+        view.addSubview(banner)
+
         // LSP diagnostics
         lspSession.onDiagnostics = { [weak self] diagnostics in
             self?.syntaxView.setDiagnostics(diagnostics)
@@ -202,7 +267,6 @@ final class FileViewerViewController: NSViewController {
             syntaxView.topAnchor.constraint(equalTo: header.bottomAnchor),
             syntaxView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             syntaxView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            syntaxView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
             markdownPreviewView.topAnchor.constraint(equalTo: header.bottomAnchor),
             markdownPreviewView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -212,9 +276,13 @@ final class FileViewerViewController: NSViewController {
             tableView.topAnchor.constraint(equalTo: header.bottomAnchor),
             tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            banner.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            banner.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            banner.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ]
-        NSLayoutConstraint.activate(constraints)
+        contentBottoms = [syntaxView, tableView].map { $0.bottomAnchor.constraint(equalTo: view.bottomAnchor) }
+        NSLayoutConstraint.activate(constraints + contentBottoms)
     }
 
     private func setupMessageLabel() {
@@ -307,6 +375,12 @@ final class FileViewerViewController: NSViewController {
         tableView.isHidden = true
         syntaxView.isHidden = false
         syntaxView.load(text: text, fileExtension: ext, resetScroll: resetScroll)
+        // Line numbers of a part do not match the file, so no diff marks and no language server.
+        guard !isPartial else {
+            lspSession.close()
+            syntaxView.focus()
+            return
+        }
         if ["diff", "patch"].contains(ext) {
             let diffLines = GitDiffGutter.contentLines(text)
             syntaxView.setDiffLines(diffLines)

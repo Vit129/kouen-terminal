@@ -14,6 +14,12 @@ final class FileEditorView: NSView {
     private let syntaxView = SyntaxTextView()
     private let markdownPreviewView = MarkdownPreviewView(frame: .zero)
     private let tableView = DelimitedTableView(frame: .zero)
+    private let banner = PartialFileBanner(frame: .zero)
+    private var partialWindow = PartialFileReader.initialWindow
+    private var contentBottoms: [NSLayoutConstraint] = []
+    /// Only part of a large file is loaded, so the text is read-only.
+    var isPartial: Bool { !banner.isHidden }
+    var partialBannerText: String { banner.text }
     private let modeToggleButton = KouenDesign.softIconButton(symbol: "pencil", tooltip: "Edit Markdown (⌘E)", size: 26)
     private let messageLabel = NSTextField(labelWithString: "")
     private let quickLookContainer = NSView()
@@ -36,6 +42,9 @@ final class FileEditorView: NSView {
     var isShowingMarkdownPreview: Bool { !markdownPreviewView.isHidden }
     var isShowingTable: Bool { !tableView.isHidden }
     var isShowingQuickLook: Bool { !quickLookContainer.isHidden }
+    /// Test-only: the text the editor holds, and a direct edit (see `SyntaxTextView.debugSetText`).
+    var loadedText: String { syntaxView.string }
+    func debugSetText(_ text: String) { syntaxView.debugSetText(text) }
     /// Only the syntax editor is ever actually editable (markdown/rich preview is a
     /// read-only WKWebView render) — nothing to be dirty about otherwise.
     var isDirty: Bool { isShowingSyntaxView && syntaxView.isDirty }
@@ -69,6 +78,10 @@ final class FileEditorView: NSView {
         }
         let isReloadingSamePath = filePath == cleanPath
         filePath = cleanPath
+        if !isReloadingSamePath {
+            partialWindow = PartialFileReader.initialWindow
+            setPart(nil)
+        }
         // Track in MRU for :recent command
         WorkbenchMRU.shared.add(cleanPath)
         // Wire :copy-path callbacks
@@ -103,9 +116,12 @@ final class FileEditorView: NSView {
             return
         }
         guard size <= Self.maxPreviewBytes else {
-            showMessage("File too large to preview (\(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))).")
+            // Until the part arrives the view may still hold the previous file's text.
+            syntaxView.isReadOnly = true
+            loadPart(url: url, ext: ext, cleanPath: cleanPath, isReloadingSamePath: isReloadingSamePath)
             return
         }
+        setPart(nil)
         if size <= 128_000 {
             // Fast synchronous path for files <= 128 KB (instantaneous decode, preserves immediate UI sync)
             guard let data = FileEditorPersistence.load(from: url) else {
@@ -198,8 +214,9 @@ final class FileEditorView: NSView {
 
         diffHostingView?.isHidden = true
 
-        let isRich = MarkdownPreviewView.isRichPreviewExtension(ext)
-        let isCode = MarkdownPreviewView.isSupportedCodeFile(url)
+        // Part of a file is plain text or a table; a rendered page of it would be broken.
+        let isRich = !isPartial && MarkdownPreviewView.isRichPreviewExtension(ext)
+        let isCode = !isPartial && MarkdownPreviewView.isSupportedCodeFile(url)
         isTableFile = DelimitedTextParser.isDelimited(fileExtension: ext)
         if isRich || isCode || isTableFile {
             isMarkdownFile = true
@@ -228,6 +245,50 @@ final class FileEditorView: NSView {
         markdownPreviewView.isHidden = true
         markdownPreviewView.releaseWebView()
         showText(contents, fileExtension: ext, resetScroll: !isReloadingSamePath)
+    }
+
+    // MARK: - Part of a large file
+
+    /// Loads one end of a file over the preview limit; `Load more` doubles the window.
+    private func loadPart(url: URL, ext: String, cleanPath: String, isReloadingSamePath: Bool, keepEnd: Bool = false) {
+        let window = partialWindow
+        let edge = PartialFileReader.edge(forExtension: ext)
+        Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try PartialFileReader.read(url, edge: edge, maxBytes: window) }
+            }.value
+            guard let self, self.filePath == cleanPath, self.partialWindow == window else { return }
+            switch result {
+            case .failure:
+                self.setPart(nil)
+                self.showMessage("Unable to read file.")
+            case .success(nil):
+                self.setPart(nil)
+                self.showMessage("Binary file — cannot preview.")
+            case .success(let part?):
+                self.setPart(part)
+                if keepEnd, edge == .end, self.isShowingSyntaxView {
+                    self.syntaxView.loadKeepingEnd(text: part.text, fileExtension: ext)
+                    return
+                }
+                self.applyLoadedContent(
+                    contents: part.text, ext: ext, url: url, cleanPath: cleanPath, isReloadingSamePath: isReloadingSamePath)
+                if edge == .end, !isReloadingSamePath, self.isShowingSyntaxView { self.syntaxView.scrollToEnd() }
+            }
+        }
+    }
+
+    private func setPart(_ part: PartialFileText?) {
+        banner.update(part, window: partialWindow)
+        syntaxView.isReadOnly = isPartial
+        for constraint in contentBottoms { constraint.constant = isPartial ? -PartialFileBanner.height : 0 }
+    }
+
+    func loadMore() {
+        guard isPartial else { return }
+        partialWindow = PartialFileReader.nextWindow(after: partialWindow)
+        let url = URL(fileURLWithPath: (filePath as NSString).expandingTildeInPath).resolvingSymlinksInPath()
+        loadPart(url: url, ext: url.pathExtension.lowercased(), cleanPath: filePath, isReloadingSamePath: true, keepEnd: true)
     }
 
     func navigateTo(line: Int, column: Int) {
@@ -269,6 +330,9 @@ final class FileEditorView: NSView {
         tableView.onFind = { [weak self] in self?.showFindBar() }
         addSubview(tableView)
 
+        banner.onLoadMore = { [weak self] in self?.loadMore() }
+        addSubview(banner)
+
         modeToggleButton.translatesAutoresizingMaskIntoConstraints = false
         modeToggleButton.isHidden = true
         modeToggleButton.target = self
@@ -290,7 +354,6 @@ final class FileEditorView: NSView {
             syntaxView.topAnchor.constraint(equalTo: topAnchor),
             syntaxView.leadingAnchor.constraint(equalTo: leadingAnchor),
             syntaxView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            syntaxView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             markdownPreviewView.topAnchor.constraint(equalTo: topAnchor),
             markdownPreviewView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -300,7 +363,10 @@ final class FileEditorView: NSView {
             tableView.topAnchor.constraint(equalTo: topAnchor),
             tableView.leadingAnchor.constraint(equalTo: leadingAnchor),
             tableView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            tableView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            banner.leadingAnchor.constraint(equalTo: leadingAnchor),
+            banner.trailingAnchor.constraint(equalTo: trailingAnchor),
+            banner.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             modeToggleButton.topAnchor.constraint(equalTo: topAnchor, constant: KouenDesign.Spacing.xs),
             modeToggleButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -KouenDesign.Spacing.md),
@@ -313,6 +379,9 @@ final class FileEditorView: NSView {
             quickLookContainer.trailingAnchor.constraint(equalTo: trailingAnchor),
             quickLookContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+
+        contentBottoms = [syntaxView, tableView].map { $0.bottomAnchor.constraint(equalTo: bottomAnchor) }
+        NSLayoutConstraint.activate(contentBottoms)
 
         lspSession.onDiagnostics = { [weak self] diagnostics in
             self?.syntaxView.setDiagnostics(diagnostics)
@@ -463,6 +532,11 @@ final class FileEditorView: NSView {
         tableView.isHidden = true
 
         syntaxView.load(text: text, fileExtension: ext, resetScroll: resetScroll)
+        // Line numbers of a part do not match the file, so no diff marks and no language server.
+        guard !isPartial else {
+            lspSession.close()
+            return
+        }
         if ["diff", "patch"].contains(ext) {
             let diffLines = GitDiffGutter.contentLines(text)
             syntaxView.setDiffLines(diffLines)
