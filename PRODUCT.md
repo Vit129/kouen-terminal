@@ -35,6 +35,9 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - **Workspace navigation** — import and refresh primary Git checkouts, review moved repositories in one batch, clear deleted worktree checkouts from the sidebar, and open a project branch from the CLI. Creating a branch and worktree requires an explicit flag.
 - **Worktree-first sessions** — worktree lineage/drift tracking, auto-isolate that no longer strands the primary checkout (P45, P47)
 - **History across agents** — Claude Code, Codex, Antigravity, Copilot and VS Code Copilot Chat sessions in one list, resume in place, or hand off between agents (v4.20.0); ◀ ▶ previous/next-session buttons beside the sidebar toggle (P48)
+- **Sessions from mobile and Claude Desktop** — Session History lists the ones not opened in Kouen yet and opens each with a click; a session that may still be open elsewhere continues in a copy
+- **Session artifacts** — a pane button lists the Claude artifacts its session published and opens them, the full gallery, Changes, Files or a terminal beside the pane
+- **File preview** — CSV and TSV as a table, part of a large file with Load more, ⌘F in every text, table and Markdown preview
 - **Per-agent launch modes** — local, remote-control or cloud per agent via a data-driven launch table (P50); default is remote-control so sessions appear in the vendor's mobile/desktop app while staying on the Mac
 - **Agent browser panes clean up after themselves** — a browser pane an agent opened closes when that agent goes idle (v4.20.9)
 - **`kouen-mcp` remote transport** — HTTP/SSE in addition to stdio, with secure defaults
@@ -55,6 +58,7 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - **Checkpoint:** Automatic per-agent-turn snapshot of the working tree stored as a `refs/kouen/checkpoints/<session>/<turn>` git ref (never the real index or `git stash`); `kouen undo` reverts to it.
 - **Write-origin Guard:** Safety boundary tagging every PTY write as `human` or `automation`, refusing automation writes within 1.5 s of human typing or on a protected branch / dirty unisolated checkout.
 - **History / Handoff:** Unified session history across Claude Code, Codex, Antigravity, Copilot, and VS Code Copilot Chat; Resume reopens a session in a new tab, while Handoff asks the source agent to write a summary note and continues work in another agent.
+- **Origin:** Where a Claude session was started (Kouen, Mobile/Web or Desktop). Continuing it in another place does not change it, and a copy keeps the origin of its original.
 - **Fleet:** Sidebar tab flattening every live session across every workspace, ordered needs-attention-first.
 - **Review Changes:** Side-by-side worktree diff and draft comments panel; feedback is sent to a selected agent pane in the same checkout.
 - **Automation:** A scheduled agent launch (`repoPath` + `agent` + `prompt` + `intervalMinutes`) managed via `kouen-mcp` (`kouenAutomation*`) and surfaced in the Jobs view.

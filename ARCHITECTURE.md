@@ -148,6 +148,7 @@ Workflow plans and agent-specific state are external to Kouen.
 - **Checkpoint:** An automatic per-agent-turn snapshot of the working tree stored as a `refs/kouen/checkpoints/<session>/<turn>` git ref (never the real index or `git stash`); `kouen undo` reverts to it. (_Avoid_: Stash, Backup)
 - **Write-origin Guard:** Every PTY write is tagged `human` or `automation`; an automation write is refused when a human typed there within 1.5 s, or the tab sits on a protected branch or a dirty checkout without worktree isolation. (_Avoid_: Permission prompt, Lock)
 - **History / Handoff:** History lists past Claude Code, Codex, Antigravity, Copilot and VS Code Copilot Chat sessions in one view. Resume reopens one in a new tab; Handoff has the source agent write a note, then continues the work in another agent. (_Avoid_: Session restore, Fork Conversation (that splits a live pane))
+- **Origin:** Where a Claude session was started: Kouen, Mobile/Web or Desktop. It never changes, and a copy keeps its original's. (_Avoid_: Placement (where a session runs now))
 - **Fleet:** Sidebar tab flattening every live session across every workspace, needs-attention first. (_Avoid_: Task Dashboard, Notification inbox (⌘⌃I))
 - **Review Changes:** The worktree diff and its draft comments, shown beside the terminal. Review feedback is sent to a selected agent pane in the same checkout.
 - **Shader Preset:** A pre-built, Kouen-authored GPU visual effect (e.g. CRT/scanline/bloom) toggled on/off in Settings. (_Avoid_: Custom shader, User shader script)
@@ -414,6 +415,21 @@ One-line records; reasoning lives in each plan under `agent-memory/plans/`.
 - **Resume/handoff** open and select a real new tab (v4.20.4); handoff progress shows in the tab title (v4.20.3).
 - **Install:** the app bundle is never replaced under a running GUI (v4.20.4). **Settings:** custom endpoints get a Model ID field and Test Connection (v4.20.2).
 - **Happy mode** (v4.20.10–v4.20.11): see the 2026-10-06 and 2026-10-07 entries above.
+
+## Claude sessions from mobile and Desktop
+
+- **Origin** (`ClaudeSessionOrigin`, `ClaudeSessionOriginStore`): the first `entrypoint` in a transcript proves Mobile/Web (`remote-control`) or Desktop (`claude-desktop`). `cli` proves nothing, so Kouen records the sessions its own panes start, and the id and origin of each copy, in `claude-session-origins.json`. A fork rewrites the entrypoint and keeps no link to its original, which is why the origin is saved before the launch. The tag is added after the History scan and is never written to the history cache.
+- **Liveness** (`ClaudeLiveSessionRegistry`): `~/.claude/sessions/<pid>.json`, an undocumented Claude Code file. Anything unreadable means "unknown", never "not running".
+- **Opening** (`ExternalSessionOpenPlan`): resume when the session has ended; fork when it is live elsewhere, unknown, or was written in the last two minutes, because two processes on one session overwrite each other's messages. The plan is decided again at the click, and Resume in the History list uses it too.
+- **UI** (`ExternalSessionsModel`): watches the sessions folder while the sidebar exists, so the badge updates with History hidden.
+
+## Claude artifacts
+
+`ClaudeArtifactIndex` reads the artifacts a session published from its transcript, incrementally by byte offset, and accepts only `https://claude.ai` artifact links. `SessionPanelMenu` maps a pane to its Claude process and lists them. The gallery page is claude.ai's own.
+
+## Partial file preview
+
+`PartialFileReader` loads one end of a file over 1 MB, up to 16 MB. The text is read-only while partial: saving it would drop the rest of the file.
 
 ## Commit preparation
 

@@ -61,11 +61,24 @@ Source: `KouenDesign.swift`
 - Visible History refreshes from provider file changes, with a periodic refresh for external status. The selected session stays open as records move.
 - Workspace groups sessions by repository and shows the active tab's project first. All groups every project by most recent activity. Linked worktrees share their Git project, and each project's sessions appear newest first. Project groups sessions by date. Search results retain relevance order.
 
+- "From mobile & Desktop" comes first: Claude sessions started outside Kouen in the last 24 hours and not opened here yet, newest first, at most five. The History tab badge shows the same count. With nothing to show, both are hidden. No tab opens by itself.
+- The row button says Open when the session has ended and Open copy when it may still be open elsewhere. A missing folder disables it and says why.
+- Tag a session Mobile/Web, Desktop or Kouen only when its origin is proven; otherwise show no tag.
+
 - Keep history rows compact: one session title, a single metadata line, and search evidence only while searching. Show token usage and transcript content in selected-session details.
 - Keep repository scope and agent filters visible at narrow sidebar widths; agent shortcuts scroll horizontally while the trailing More menu remains fixed. The More menu holds other providers and shortcut management.
 - Shortcut management numbers the selected agents and lets users drag the handle to reorder them; selection changes append and removal closes the gaps.
 - Search counts distinguish matching sessions from searchable sessions under the active scope and agent filters. Empty results offer clear/reset actions.
 - Selected details label the first prompt and latest turns in conversation order, identify speakers and provider-reported project switches, and show worktree availability before resume actions.
+
+### File preview
+
+- CSV and TSV open as a table; Markdown opens rendered. ⌘E switches to text, and ⌘F switches to text with the find bar open.
+- A file over 1 MB opens in part, read-only, with a banner that says how much is shown and a Load more button. Logs and JSONL start from the end, other files from the beginning.
+
+### Pane panel menu
+
+- The pane toolbar's panel button shows how many artifacts the pane's Claude session published. Its menu lists them first, then All Artifacts, Changes, Browser, Files and Terminal.
 
 ### Review Changes
 
