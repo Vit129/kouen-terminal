@@ -65,19 +65,33 @@ public actor ClaudeSessionOriginStore {
 
     func openedIDs() -> Set<String> { Set(saved.sessions.filter(\.value.opened).keys) }
 
-    /// Returns false when the session was already opened, so a double click opens one tab.
-    /// For a copy, stores its origin first: its own transcript will say `cli`.
-    public func markOpened(_ session: ExternalClaudeSession, copyID: String?) -> Bool {
-        guard saved.sessions[session.id]?.opened != true else { return false }
-        update(session.id) { $0.opened = true }
+    /// For a copy, also stores its origin: its own transcript will say `cli`.
+    public func markOpened(id: String, origin: ClaudeSessionOrigin?, copyID: String?) {
+        update(id) { $0.opened = true }
         if let copyID {
             update(copyID) {
-                $0.origin = session.origin
+                $0.origin = origin
                 $0.opened = true
             }
         }
         save()
-        return true
+    }
+
+    // MARK: - Plan
+
+    /// What to do with a session right now. Reads its transcript again: a list row may be old.
+    public func openPlan(
+        id: String, projectPath: String, registry: ClaudeLiveSessionRegistry, kouenPIDs: Set<Int32>, now: Date = Date()
+    ) -> (plan: ExternalSessionOpenPlan, origin: ClaudeSessionOrigin?) {
+        let transcript = transcriptURL(id: id)
+        let origin = transcript.flatMap { self.origin(id: id, transcript: $0) }
+        let updated = transcript.flatMap {
+            (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.modificationDate] as? Date
+        }
+        let live = ExternalSessionOpenPlan.liveState(
+            id: id, updatedAt: updated ?? .distantPast, isExternal: origin?.isExternal == true,
+            registry: registry, kouenPIDs: kouenPIDs, now: now)
+        return (.make(live: live, folderExists: ExternalSessionOpenPlan.folderExists(projectPath)), origin)
     }
 
     // MARK: - Rows

@@ -44,9 +44,7 @@ struct ExternalSessionsSection: View {
                 .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button(row.plan == .copy ? "Open copy" : "Open") {
-                Task { await model.open(row.session) }
-            }
+            openButton(row)
             .controlSize(.small)
             .disabled(row.plan == .unavailable)
             .fixedSize()
@@ -59,6 +57,16 @@ struct ExternalSessionsSection: View {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .stroke(Color(nsColor: c.accent).opacity(0.4), lineWidth: 1)
         )
+    }
+
+    @ViewBuilder
+    private func openButton(_ row: ExternalSessionRow) -> some View {
+        let open = { () -> Void in Task { await model.open(row.session) } }
+        if row.plan == .resume {
+            Button("Open", action: open).buttonStyle(.borderedProminent).tint(Color(nsColor: KouenDesign.chrome.accent))
+        } else {
+            Button(row.plan == .copy ? "Open copy" : "Open", action: open).buttonStyle(.bordered)
+        }
     }
 
     @ViewBuilder

@@ -65,11 +65,13 @@ final class ClaudeSessionOriginTests: XCTestCase {
     func testCopyInheritsTheOriginalsOrigin() async throws {
         let copy = UUID().uuidString
         let url = try transcript(copy, [line("cli")])
-        let original = ExternalClaudeSession(id: UUID().uuidString, origin: .mobileWeb, title: "", projectPath: "/", updatedAt: now)
-        let first = await store().markOpened(original, copyID: copy)
-        XCTAssertTrue(first)
-        let origin = await store().origin(id: copy, transcript: url)
-        XCTAssertEqual(origin, .mobileWeb)
+        let original = UUID().uuidString, secondCopy = UUID().uuidString
+        await store().markOpened(id: original, origin: .mobileWeb, copyID: copy)
+        await store().markOpened(id: original, origin: .mobileWeb, copyID: secondCopy)
+        for id in [copy, secondCopy] {
+            let origin = await store().origin(id: id, transcript: url)
+            XCTAssertEqual(origin, .mobileWeb)
+        }
     }
 
     // TC-0905
@@ -108,9 +110,9 @@ final class ClaudeSessionOriginTests: XCTestCase {
     }
 
     func testLiveState() {
-        func state(_ registry: ClaudeLiveSessionRegistry, age: TimeInterval = 600, kouen: Set<Int32> = []) -> ExternalSessionOpenPlan.LiveState {
-            let session = ExternalClaudeSession(id: "A", origin: .desktop, title: "", projectPath: "/", updatedAt: now.addingTimeInterval(-age))
-            return ExternalSessionOpenPlan.liveState(of: session, registry: registry, kouenPIDs: kouen, now: now)
+        func state(_ registry: ClaudeLiveSessionRegistry, age: TimeInterval = 600, kouen: Set<Int32> = [], external: Bool = true) -> ExternalSessionOpenPlan.LiveState {
+            ExternalSessionOpenPlan.liveState(
+                id: "A", updatedAt: now.addingTimeInterval(-age), isExternal: external, registry: registry, kouenPIDs: kouen, now: now)
         }
         XCTAssertEqual(state(nothingLive), .ended)
         XCTAssertEqual(state(live("A", pid: 5)), .elsewhere)
@@ -119,6 +121,8 @@ final class ClaudeSessionOriginTests: XCTestCase {
         XCTAssertEqual(state(live("B", pid: 5)), .ended)
         XCTAssertEqual(state(ClaudeLiveSessionRegistry(entries: [], isReliable: false)), .unknown)
         XCTAssertEqual(state(nothingLive, age: 30), .unknown, "written seconds ago, so it may still be open")
+        XCTAssertEqual(state(nothingLive, age: 30, external: false), .ended, "closed in Kouen a moment ago")
+        XCTAssertEqual(state(live("A", pid: 5), external: false), .elsewhere, "started in Kouen, open in another app")
     }
 
     // TC-0910
@@ -157,16 +161,14 @@ final class ClaudeSessionOriginTests: XCTestCase {
         XCTAssertEqual(rows.first?.plan, .resume)
     }
 
-    // TC-0912, TC-0914
-    func testOpenedSessionStaysOutAfterRestartAndOpensOnce() async throws {
+    // TC-0912
+    func testOpenedSessionStaysOutAfterRestart() async throws {
         let id = UUID().uuidString
         try transcript(id, [line("claude-desktop")])
         let store = store()
         let rows = await store.externalRows(registry: nothingLive, kouenPIDs: [], now: now)
         let session = try XCTUnwrap(rows.first?.session)
-        let first = await store.markOpened(session, copyID: nil)
-        let second = await store.markOpened(session, copyID: nil)
-        XCTAssertEqual([first, second], [true, false])
+        await store.markOpened(id: session.id, origin: session.origin, copyID: nil)
         let afterRestart = await self.store().externalRows(registry: nothingLive, kouenPIDs: [], now: now)
         XCTAssertEqual(afterRestart, [])
     }

@@ -14,6 +14,9 @@ final class ExternalSessionsModel {
     @ObservationIgnored private let sessionsDirectory: URL
     @ObservationIgnored private let kouenPIDs: @MainActor () -> Set<Int32>
     @ObservationIgnored private let launch: @MainActor (DefaultTerminalLaunchRequest) -> Void
+    @ObservationIgnored private let focusPane: @MainActor (Int32) -> Void
+    @ObservationIgnored private let repeatWindow: Duration
+    @ObservationIgnored private var launchedAt: [String: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var updates: Task<Void, Never>?
 
     init(
@@ -22,12 +25,16 @@ final class ExternalSessionsModel {
         kouenPIDs: @escaping @MainActor () -> Set<Int32> = { ExternalSessionsModel.claudePIDs(in: SessionCoordinator.shared.snapshot) },
         launch: @escaping @MainActor (DefaultTerminalLaunchRequest) -> Void = {
             SessionCoordinator.shared.sessionLifecycleService.openDefaultTerminalLaunch($0, inNewSession: true)
-        }
+        },
+        focusPane: @escaping @MainActor (Int32) -> Void = { ExternalSessionsModel.focusPane(claudePID: $0) },
+        repeatWindow: Duration = .seconds(20)
     ) {
         self.store = store
         self.sessionsDirectory = sessionsDirectory
         self.kouenPIDs = kouenPIDs
         self.launch = launch
+        self.focusPane = focusPane
+        self.repeatWindow = repeatWindow
     }
 
     /// Claude processes in Kouen panes.
@@ -35,6 +42,28 @@ final class ExternalSessionsModel {
         let tabs = snapshot.workspaces.flatMap(\.sessions).flatMap(\.tabs)
         let agents = tabs.flatMap { Array(($0.paneAgents ?? [:]).values) + [$0.agent].compactMap { $0 } }
         return Set(agents.filter { $0.kind == .claudeCode }.compactMap(\.pid))
+    }
+
+    nonisolated static func location(claudePID pid: Int32, in snapshot: SessionSnapshot) -> (workspace: WorkspaceID, tab: TabID, surface: SurfaceID?)? {
+        for workspace in snapshot.workspaces {
+            for tab in workspace.sessions.flatMap(\.tabs) {
+                for (surface, agent) in tab.paneAgents ?? [:] where agent.pid == pid {
+                    return (workspace.id, tab.id, UUID(uuidString: surface))
+                }
+                if tab.agent?.pid == pid { return (workspace.id, tab.id, nil) }
+            }
+        }
+        return nil
+    }
+
+    private static func focusPane(claudePID pid: Int32) {
+        let coordinator = SessionCoordinator.shared
+        guard let target = location(claudePID: pid, in: coordinator.snapshot) else { return }
+        coordinator.selectWorkspace(target.workspace)
+        coordinator.selectTab(workspaceID: target.workspace, tabID: target.tab)
+        guard let surface = target.surface ?? coordinator.splitPaneCoordinator.preferredSurfaceID(forTab: target.tab) else { return }
+        coordinator.setActiveSurface(surface)
+        coordinator.terminalHosts.host(for: surface)?.focusTerminal()
     }
 
     // MARK: - Updates
@@ -83,33 +112,40 @@ final class ExternalSessionsModel {
 
     // MARK: - Open
 
-    /// Opens a row. A second click before the row disappears does nothing.
+    /// Opens a row of the section.
     func open(_ session: ExternalClaudeSession) async {
-        await open(session, onlyOnce: true)
+        await open(id: session.id, projectPath: session.projectPath)
     }
 
-    /// Resume from the History list, for a session tagged Mobile/Web or Desktop: the same
-    /// "never two processes on one session" rule applies. Returns false for any other session.
-    func resumeFromHistory(_ record: AgentSessionRecord) async -> Bool {
-        guard record.agentKind == .claudeCode, record.resumeCommandOverride == nil, UUID(uuidString: record.id) != nil,
-              let origin = record.surfaceTag.flatMap(ClaudeSessionOrigin.init(rawValue:)), origin.isExternal else { return false }
-        await open(ExternalClaudeSession(id: record.id, origin: origin, title: record.title,
-                                         projectPath: record.projectPath, updatedAt: record.updatedAt), onlyOnce: false)
-        return true
+    /// Resume from the History list. Every local Claude session goes through the same rule, whatever
+    /// its tag: one started in Kouen may be open in Claude Desktop now. nil when the session has its
+    /// own resume command (cloud, background) or belongs to another agent.
+    func resumeFromHistory(_ record: AgentSessionRecord) async -> ExternalSessionOpenPlan? {
+        guard record.agentKind == .claudeCode, record.resumeCommandOverride == nil, UUID(uuidString: record.id) != nil else { return nil }
+        return await open(id: record.id, projectPath: record.projectPath)
     }
 
-    private func open(_ session: ExternalClaudeSession, onlyOnce: Bool) async {
-        // Decided again at the click: the session may have started or ended since the last refresh.
+    @discardableResult
+    private func open(id: String, projectPath: String) async -> ExternalSessionOpenPlan {
+        // Claude needs a few seconds to list a session it just opened. Until then a second click
+        // would still see "ended" and start a second process on it.
+        if let last = launchedAt[id], last.duration(to: .now) < repeatWindow { return .alreadyInKouen }
+        launchedAt[id] = .now
+
         let directory = sessionsDirectory, pids = kouenPIDs()
-        let plan = await Task.detached(priority: .userInitiated) {
-            ExternalSessionOpenPlan.current(for: session, registry: .read(directory: directory), kouenPIDs: pids)
-        }.value
+        let registry = await Task.detached(priority: .userInitiated) { ClaudeLiveSessionRegistry.read(directory: directory) }.value
+        let (plan, origin) = await store.openPlan(id: id, projectPath: projectPath, registry: registry, kouenPIDs: pids)
         let copyID = UUID().uuidString.lowercased()
         let mode = KouenSettings.load().sessionMode(for: .claudeCode)
-        guard let command = plan.command(sessionID: session.id, copyID: copyID, mode: mode) else { return await refresh() }
-        let isFirst = await store.markOpened(session, copyID: plan == .copy ? copyID : nil)
-        guard isFirst || !onlyOnce else { return }
-        launch(DefaultTerminalLaunchRequest(command: command, cwd: session.projectPath, title: "Claude Code: \(session.projectName)"))
+        if let command = plan.command(sessionID: id, copyID: copyID, mode: mode) {
+            await store.markOpened(id: id, origin: origin, copyID: plan == .copy ? copyID : nil)
+            launch(DefaultTerminalLaunchRequest(
+                command: command, cwd: projectPath, title: "Claude Code: \((projectPath as NSString).lastPathComponent)"))
+        } else {
+            launchedAt[id] = nil
+            if let pid = registry.kouenPID(sessionID: id, in: pids) { focusPane(pid) }
+        }
         await refresh()
+        return plan
     }
 }

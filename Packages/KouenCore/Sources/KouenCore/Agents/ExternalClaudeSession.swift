@@ -33,21 +33,15 @@ public enum ExternalSessionOpenPlan: Equatable, Sendable {
     /// A transcript written this recently is treated as still open even with no live process listed.
     static let recentWrite: TimeInterval = 120
 
+    /// `isExternal` false: a session closed in Kouen a moment ago has ended once no process lists it.
     static func liveState(
-        of session: ExternalClaudeSession, registry: ClaudeLiveSessionRegistry, kouenPIDs: Set<Int32>, now: Date
+        id: String, updatedAt: Date, isExternal: Bool, registry: ClaudeLiveSessionRegistry, kouenPIDs: Set<Int32>, now: Date
     ) -> LiveState {
-        let owners = registry.entries.filter { $0.sessionID == session.id }
+        let owners = registry.entries.filter { $0.sessionID == id }
         if owners.contains(where: { $0.isTerminal(in: kouenPIDs) }) { return .inKouen }
         if !owners.isEmpty { return .elsewhere }
-        if !registry.isReliable || now.timeIntervalSince(session.updatedAt) < recentWrite { return .unknown }
+        if isExternal, !registry.isReliable || now.timeIntervalSince(updatedAt) < recentWrite { return .unknown }
         return .ended
-    }
-
-    public static func current(
-        for session: ExternalClaudeSession, registry: ClaudeLiveSessionRegistry, kouenPIDs: Set<Int32>, now: Date = Date()
-    ) -> ExternalSessionOpenPlan {
-        make(live: liveState(of: session, registry: registry, kouenPIDs: kouenPIDs, now: now),
-             folderExists: folderExists(session.projectPath))
     }
 
     static func folderExists(_ path: String) -> Bool {
@@ -101,7 +95,8 @@ public enum ExternalSessionList {
             .filter { $0.origin.isExternal && !opened.contains($0.id) && now.timeIntervalSince($0.updatedAt) <= window }
             .sorted { $0.updatedAt > $1.updatedAt }
             .map { session -> ExternalSessionRow in
-                let live = ExternalSessionOpenPlan.liveState(of: session, registry: registry, kouenPIDs: kouenPIDs, now: now)
+                let live = ExternalSessionOpenPlan.liveState(
+                    id: session.id, updatedAt: session.updatedAt, isExternal: true, registry: registry, kouenPIDs: kouenPIDs, now: now)
                 return ExternalSessionRow(
                     session: session, plan: .make(live: live, folderExists: folderExists(session.projectPath)), live: live)
             }

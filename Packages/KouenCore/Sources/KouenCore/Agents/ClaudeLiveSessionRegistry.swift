@@ -15,6 +15,11 @@ public struct ClaudeLiveSessionRegistry: Equatable, Sendable {
         func isTerminal(in kouenPIDs: Set<Int32>) -> Bool { entrypoint == "cli" && kouenPIDs.contains(pid) }
     }
 
+    /// The Claude process in a Kouen pane that has this session open.
+    public func kouenPID(sessionID: String, in kouenPIDs: Set<Int32>) -> Int32? {
+        entries.first { $0.sessionID == sessionID && $0.isTerminal(in: kouenPIDs) }?.pid
+    }
+
     public let entries: [Entry]
     /// False when the folder or a running process's file could not be read.
     public let isReliable: Bool

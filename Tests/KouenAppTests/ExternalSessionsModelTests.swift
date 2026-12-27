@@ -20,11 +20,12 @@ final class ExternalSessionsModelTests: XCTestCase {
 
     override func tearDown() async throws { try? FileManager.default.removeItem(at: dir) }
 
-    private func makeModel() -> ExternalSessionsModel {
+    private func makeModel(kouenPIDs: Set<Int32> = [], focus: @escaping @MainActor (Int32) -> Void = { _ in }) -> ExternalSessionsModel {
         ExternalSessionsModel(
             store: ClaudeSessionOriginStore(fileURL: dir.appendingPathComponent("origins.json"),
                                             projectsDirectory: dir.appendingPathComponent("projects")),
-            sessionsDirectory: sessions, kouenPIDs: { [] }, launch: { [unowned self] in launched.append($0) })
+            sessionsDirectory: sessions, kouenPIDs: { kouenPIDs }, launch: { [unowned self] in launched.append($0) },
+            focusPane: focus)
     }
 
     @discardableResult
@@ -38,9 +39,9 @@ final class ExternalSessionsModelTests: XCTestCase {
     }
 
     /// The test process stands in for a Claude process that is still running.
-    private func markLive(_ id: String) throws {
+    private func markLive(_ id: String, entrypoint: String = "claude-desktop") throws {
         let pid = ProcessInfo.processInfo.processIdentifier
-        try #"{"pid":\#(pid),"sessionId":"\#(id)","entrypoint":"claude-desktop"}"#
+        try #"{"pid":\#(pid),"sessionId":"\#(id)","entrypoint":"\#(entrypoint)"}"#
             .write(to: sessions.appendingPathComponent("\(pid).json"), atomically: true, encoding: .utf8)
     }
 
@@ -91,19 +92,57 @@ final class ExternalSessionsModelTests: XCTestCase {
         XCTAssertEqual(launched.first?.command?.contains("--fork-session --session-id"), true)
     }
 
-    func testHistoryResumeFollowsTheSameRuleAndCanRepeat() async throws {
-        let id = try transcript("claude-desktop")
-        try markLive(id)
+    // Resume in the History list: the rule depends on what is running, not on the row's tag.
+    func testHistoryResumeCopiesASessionThatIsLiveElsewhereWhateverItsTag() async throws {
+        for (entrypoint, tag) in [("claude-desktop", "Desktop"), ("claude-desktop", nil), ("cli", "Kouen"), ("cli", nil)] {
+            let id = try transcript(entrypoint)
+            try markLive(id)
+            launched = []
+            let plan = await makeModel().resumeFromHistory(record(id, tag: tag))
+            XCTAssertEqual(plan, .copy)
+            XCTAssertEqual(launched.first?.command?.contains("--fork-session"), true, "\(entrypoint) \(tag ?? "no tag")")
+        }
+    }
+
+    func testDoubleClickOnHistoryResumeStartsOneProcess() async throws {
+        let id = try transcript("cli")
         let model = makeModel()
-        for _ in 0..<2 {
-            let handled = await model.resumeFromHistory(record(id, tag: "Desktop"))
-            XCTAssertTrue(handled)
+        for _ in 0..<2 { _ = await model.resumeFromHistory(record(id, tag: nil)) }
+        XCTAssertEqual(launched.count, 1)
+        XCTAssertEqual(launched.first?.command?.contains("--fork-session"), false)
+    }
+
+    func testClickUsesTheTranscriptAsItIsNow() async throws {
+        let id = try transcript("claude-desktop")
+        let model = makeModel()
+        await model.refresh()
+        let session = try XCTUnwrap(model.rows.first?.session)
+        let file = dir.appendingPathComponent("projects/-tmp/\(id).jsonl")
+        try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
+        await model.open(session)
+        XCTAssertEqual(launched.first?.command?.contains("--fork-session"), true)
+    }
+
+    func testSessionAlreadyOpenInKouenJumpsToItsPane() async throws {
+        let id = try transcript("claude-desktop")
+        try markLive(id, entrypoint: "cli")
+        let pid = ProcessInfo.processInfo.processIdentifier
+        var focused: [Int32] = []
+        let model = makeModel(kouenPIDs: [pid]) { focused.append($0) }
+        let plan = await model.resumeFromHistory(record(id, tag: "Desktop"))
+        XCTAssertEqual(plan, .alreadyInKouen)
+        XCTAssertEqual(focused, [pid])
+        XCTAssertEqual(launched, [])
+    }
+
+    func testOtherSessionsKeepTheirOwnResume() async throws {
+        let codex = AgentSessionRecord(id: UUID().uuidString, agentKind: .codex, title: "t", projectPath: dir.path, projectName: "p",
+                                       messageCount: 1, updatedAt: Date(), firstPrompt: "", transcriptPath: "/x", worktreeAvailable: true)
+        let cloud = record(UUID().uuidString, tag: nil).withLivePlacement(.cloud, status: nil)
+        for other in [codex, cloud] {
+            let plan = await makeModel().resumeFromHistory(other)
+            XCTAssertNil(plan)
         }
-        XCTAssertEqual(launched.map { $0.command?.contains("--fork-session") }, [true, true])
-        for tag in [nil, "Kouen", "2.0"] {
-            let handled = await model.resumeFromHistory(record(id, tag: tag))
-            XCTAssertFalse(handled)
-        }
-        XCTAssertEqual(launched.count, 2)
+        XCTAssertEqual(launched, [])
     }
 }

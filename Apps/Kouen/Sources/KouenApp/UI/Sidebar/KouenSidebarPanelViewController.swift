@@ -694,8 +694,8 @@ final class KouenSidebarPanelViewController: NSViewController {
               isDirectory.boolValue else { return }
 
         Task {
-            if await externalSessionsModel.resumeFromHistory(record) { return }
-            openResumedSession(record)
+            guard let plan = await externalSessionsModel.resumeFromHistory(record) else { return openResumedSession(record) }
+            if plan == .copy { DisplayMessage.show("This session may still be open elsewhere, so it continues in a copy") }
         }
     }
 
