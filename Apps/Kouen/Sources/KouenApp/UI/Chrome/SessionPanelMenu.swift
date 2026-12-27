@@ -1,0 +1,86 @@
+import AppKit
+import KouenCore
+import KouenIPC
+
+/// The pane toolbar's "open a panel" menu, modelled on Claude Desktop's side panel: the artifacts
+/// this pane's Claude session published, then the panels Kouen already has. Everything here opens
+/// with a click, without asking the agent.
+@MainActor
+final class SessionPanelMenu: NSObject {
+    static let shared = SessionPanelMenu()
+    /// Lists every artifact of the account and offers new ones (docs, slides, design, …).
+    static let galleryURL = URL(string: "https://claude.ai/code/artifacts")!
+    private static let maxListed = 15
+
+    /// The pid of the Claude process in `paneID`. A split tab only trusts the per-pane entry:
+    /// `tab.agent` may belong to the other pane.
+    nonisolated static func claudePID(paneID: PaneID, in tab: Tab) -> Int32? {
+        let leaves = tab.rootPane.allLeaves()
+        guard let leaf = leaves.first(where: { $0.id == paneID }) else { return nil }
+        let surfaceID = leaf.activeSurfaceID ?? leaf.surfaceID
+        if let agent = tab.paneAgents?[surfaceID.uuidString] {
+            return agent.kind == .claudeCode ? agent.pid : nil
+        }
+        guard leaves.count == 1, leaf.surfaceIDs.count == 1, let agent = tab.agent, agent.kind == .claudeCode else { return nil }
+        return agent.pid
+    }
+
+    static func artifacts(paneID: PaneID) async -> [ClaudeArtifact] {
+        guard let tab = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab,
+              let pid = claudePID(paneID: paneID, in: tab) else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            guard let transcript = ClaudeSessionLocator.transcriptURL(pid: pid) else { return [] }
+            return await ClaudeArtifactIndex.shared.artifacts(inTranscript: transcript)
+        }.value
+    }
+
+    func makeMenu(artifacts: [ClaudeArtifact]) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(.sectionHeader(title: artifacts.isEmpty ? "Artifacts" : "Artifacts in this session (\(artifacts.count))"))
+        if artifacts.isEmpty {
+            let none = NSMenuItem(title: "None in this session yet", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+        }
+        for artifact in artifacts.prefix(Self.maxListed) {
+            let item = add("\(artifact.title.prefix(60))", "doc.richtext", #selector(openArtifact), target: self, to: menu)
+            item.representedObject = artifact.url
+            item.toolTip = artifact.title
+        }
+        let gallery = add("All Artifacts…", "square.grid.2x2", #selector(openArtifact), target: self, to: menu)
+        gallery.representedObject = Self.galleryURL
+
+        menu.addItem(.separator())
+        add("Changes", "plus.forwardslash.minus", #selector(MenuTarget.toggleReviewChanges), binding: BannerShortcutRegistry.reviewChanges, to: menu)
+        add("Browser", "safari", #selector(MenuTarget.openBrowserPane), binding: BannerShortcutRegistry.browserPane, to: menu)
+        add("Files", "folder", #selector(MenuTarget.showFiles), to: menu)
+        add("Terminal", "terminal", #selector(MenuTarget.splitH), binding: BannerShortcutRegistry.splitRight, to: menu)
+        return menu
+    }
+
+    @discardableResult
+    private func add(_ title: String, _ symbol: String, _ action: Selector, target: AnyObject = MenuTarget.shared,
+                     binding: Keybinding? = nil, to menu: NSMenu) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: binding?.keyChar ?? "")
+        item.keyEquivalentModifierMask = binding?.modifiers.modifierFlags ?? []
+        item.target = target
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        menu.addItem(item)
+        return item
+    }
+
+    @objc private func openArtifact(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        Self.open(url)
+    }
+
+    /// Shows `url` in this tab's browser pane, going back to its browser tab when it is already open.
+    static func open(_ url: URL) {
+        let coordinator = SessionCoordinator.shared
+        if let tab = coordinator.snapshot.activeWorkspace?.activeTab,
+           let paneID = DaemonSyncService.existingBrowserPaneID(inTab: tab),
+           BrowserPaneRegistry.shared.get(paneID)?.selectTab(showing: url) == true { return }
+        _ = coordinator.splitPaneCoordinator.openBrowserPane(url: url, direction: .horizontal)
+    }
+}

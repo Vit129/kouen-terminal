@@ -735,10 +735,19 @@ final class MainSplitViewController: NSViewController {
     }
 
     func showSessionHistory() {
+        revealSidebar()
+        sidebar.selectHistoryTab()
+    }
+
+    func showFiles() {
+        revealSidebar()
+        sidebar.selectFilesTab()
+    }
+
+    private func revealSidebar() {
         if sidebarContainerView?.isHidden == true || !SessionCoordinator.shared.settings.sidebarVisible {
             setSidebarVisible(true, animated: true)
         }
-        sidebar.selectHistoryTab()
     }
 
     func toggleSidebar() {

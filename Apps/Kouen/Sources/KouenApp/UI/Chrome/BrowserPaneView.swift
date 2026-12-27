@@ -644,6 +644,15 @@ public final class BrowserPaneView: NSView {
 
     private var mainStack: NSStackView!
 
+    /// Selects the browser tab that already shows `url`, ignoring query and fragment.
+    func selectTab(showing url: URL) -> Bool {
+        guard let index = tabs.firstIndex(where: { $0.webView.url?.host == url.host && $0.webView.url?.path == url.path }) else {
+            return false
+        }
+        selectTab(at: index)
+        return true
+    }
+
     func selectTab(at index: Int) {
         guard tabs.indices.contains(index) else { return }
         let oldWeb = webView

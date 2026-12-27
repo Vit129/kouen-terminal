@@ -187,6 +187,9 @@ enum MainMenuBuilder {
         view.submenu?.addItem(injectorItem)
         let diffReviewerItem = menuItem("Review Changes", action: #selector(MenuTarget.toggleReviewChanges), binding: BannerShortcutRegistry.reviewChanges)
         view.submenu?.addItem(diffReviewerItem)
+        let artifactsItem = NSMenuItem(title: "Claude Artifacts", action: #selector(MenuTarget.openArtifactsGallery), keyEquivalent: "")
+        artifactsItem.target = MenuTarget.shared
+        view.submenu?.addItem(artifactsItem)
         let checkpointItem = NSMenuItem(title: "Review Last Checkpoint", action: #selector(MenuTarget.reviewLastCheckpoint), keyEquivalent: "")
         checkpointItem.target = MenuTarget.shared
         view.submenu?.addItem(checkpointItem)
@@ -819,12 +822,17 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
         }
     }
 
-    @objc func showSessionHistory() {
+    private var mainSplit: MainSplitViewController? {
         let activeWindow = NSApp.keyWindow ?? NSApp.mainWindow
-        let split = activeWindow?.contentViewController as? MainSplitViewController
+        return activeWindow?.contentViewController as? MainSplitViewController
             ?? NSApp.windows.compactMap { $0.contentViewController as? MainSplitViewController }.first
-        split?.showSessionHistory()
     }
+
+    @objc func showSessionHistory() { mainSplit?.showSessionHistory() }
+
+    @objc func showFiles() { mainSplit?.showFiles() }
+
+    @objc func openArtifactsGallery() { SessionPanelMenu.open(SessionPanelMenu.galleryURL) }
 
     @objc func toggleSidebarPosition() {
         for window in NSApp.windows {
