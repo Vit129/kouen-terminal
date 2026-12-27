@@ -8,6 +8,11 @@ public struct ClaudeLiveSessionRegistry: Equatable, Sendable {
         public let pid: Int32
         public let sessionID: String
         public let startedAt: Date?
+        /// `cli` for a terminal session. A mobile session under `claude rc` has its own process with
+        /// another value, even when the server itself runs in a Kouen pane.
+        public let entrypoint: String?
+
+        func isTerminal(in kouenPIDs: Set<Int32>) -> Bool { entrypoint == "cli" && kouenPIDs.contains(pid) }
     }
 
     public let entries: [Entry]
@@ -41,7 +46,7 @@ public struct ClaudeLiveSessionRegistry: Equatable, Sendable {
                 continue
             }
             let started = (json["startedAt"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
-            entries.append(Entry(pid: pid, sessionID: sessionID, startedAt: started))
+            entries.append(Entry(pid: pid, sessionID: sessionID, startedAt: started, entrypoint: json["entrypoint"] as? String))
         }
         return ClaudeLiveSessionRegistry(entries: entries, isReliable: isReliable)
     }

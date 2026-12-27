@@ -51,7 +51,7 @@ public actor ClaudeSessionOriginStore {
     /// Records sessions that a process in a Kouen pane started. A session older than its process was
     /// resumed there, not started, and mobile/Desktop ones keep the origin their transcript proves.
     func recordKouenStarts(_ registry: ClaudeLiveSessionRegistry, kouenPIDs: Set<Int32>) {
-        for entry in registry.entries where kouenPIDs.contains(entry.pid) && saved.sessions[entry.sessionID]?.origin == nil {
+        for entry in registry.entries where entry.isTerminal(in: kouenPIDs) && saved.sessions[entry.sessionID]?.origin == nil {
             guard let processStart = entry.startedAt, let transcript = transcriptURL(id: entry.sessionID),
                   let head = head(id: entry.sessionID, transcript: transcript), let entrypoint = head.entrypoint,
                   ClaudeSessionOrigin.external(entrypoint: entrypoint) == nil,
@@ -89,11 +89,7 @@ public actor ClaudeSessionOriginStore {
         recordKouenStarts(registry, kouenPIDs: kouenPIDs)
         return ExternalSessionList.rows(
             sessions: recentExternalSessions(now: now), opened: openedIDs(), registry: registry,
-            kouenPIDs: kouenPIDs, now: now,
-            folderExists: { path in
-                var isDirectory: ObjCBool = false
-                return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
-            })
+            kouenPIDs: kouenPIDs, now: now, folderExists: ExternalSessionOpenPlan.folderExists)
     }
 
     func recentExternalSessions(now: Date) -> [ExternalClaudeSession] {

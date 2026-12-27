@@ -32,8 +32,8 @@ final class ClaudeSessionOriginTests: XCTestCase {
         return url
     }
 
-    private func live(_ id: String, pid: Int32, started: Date? = nil) -> ClaudeLiveSessionRegistry {
-        ClaudeLiveSessionRegistry(entries: [.init(pid: pid, sessionID: id, startedAt: started ?? now.addingTimeInterval(-1))], isReliable: true)
+    private func live(_ id: String, pid: Int32, entrypoint: String = "cli") -> ClaudeLiveSessionRegistry {
+        ClaudeLiveSessionRegistry(entries: [.init(pid: pid, sessionID: id, startedAt: now.addingTimeInterval(-1), entrypoint: entrypoint)], isReliable: true)
     }
     private let nothingLive = ClaudeLiveSessionRegistry(entries: [], isReliable: true)
 
@@ -115,6 +115,7 @@ final class ClaudeSessionOriginTests: XCTestCase {
         XCTAssertEqual(state(nothingLive), .ended)
         XCTAssertEqual(state(live("A", pid: 5)), .elsewhere)
         XCTAssertEqual(state(live("A", pid: 5), kouen: [5]), .inKouen)
+        XCTAssertEqual(state(live("A", pid: 5, entrypoint: "sdk-cli"), kouen: [5]), .elsewhere, "a mobile session under a Kouen pane")
         XCTAssertEqual(state(live("B", pid: 5)), .ended)
         XCTAssertEqual(state(ClaudeLiveSessionRegistry(entries: [], isReliable: false)), .unknown)
         XCTAssertEqual(state(nothingLive, age: 30), .unknown, "written seconds ago, so it may still be open")
@@ -132,7 +133,7 @@ final class ClaudeSessionOriginTests: XCTestCase {
         try write("11.key", "ignored")
         let good = ClaudeLiveSessionRegistry.read(directory: sessions) { $0 != 11 }
         XCTAssertEqual(good, ClaudeLiveSessionRegistry(
-            entries: [.init(pid: 10, sessionID: "A", startedAt: Date(timeIntervalSince1970: 1))], isReliable: true))
+            entries: [.init(pid: 10, sessionID: "A", startedAt: Date(timeIntervalSince1970: 1), entrypoint: nil)], isReliable: true))
 
         try write("12.json", "{broken")
         try write("13.json", #"{"pid":13}"#)

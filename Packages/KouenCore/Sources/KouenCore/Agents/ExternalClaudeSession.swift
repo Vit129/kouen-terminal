@@ -37,10 +37,22 @@ public enum ExternalSessionOpenPlan: Equatable, Sendable {
         of session: ExternalClaudeSession, registry: ClaudeLiveSessionRegistry, kouenPIDs: Set<Int32>, now: Date
     ) -> LiveState {
         let owners = registry.entries.filter { $0.sessionID == session.id }
-        if owners.contains(where: { kouenPIDs.contains($0.pid) }) { return .inKouen }
+        if owners.contains(where: { $0.isTerminal(in: kouenPIDs) }) { return .inKouen }
         if !owners.isEmpty { return .elsewhere }
         if !registry.isReliable || now.timeIntervalSince(session.updatedAt) < recentWrite { return .unknown }
         return .ended
+    }
+
+    public static func current(
+        for session: ExternalClaudeSession, registry: ClaudeLiveSessionRegistry, kouenPIDs: Set<Int32>, now: Date = Date()
+    ) -> ExternalSessionOpenPlan {
+        make(live: liveState(of: session, registry: registry, kouenPIDs: kouenPIDs, now: now),
+             folderExists: folderExists(session.projectPath))
+    }
+
+    static func folderExists(_ path: String) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
 
     static func make(live: LiveState, folderExists: Bool) -> ExternalSessionOpenPlan {

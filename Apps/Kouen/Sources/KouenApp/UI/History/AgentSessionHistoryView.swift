@@ -11,6 +11,8 @@ public struct AgentSessionHistoryView: View {
     var onGoToTab: ((AgentSessionRecord) -> Void)?
     var onTeleportCloudSession: (() -> Void)?
     var isVisible: () -> Bool
+    /// Set by the sidebar; nil shows no "From mobile & Desktop" section.
+    var external: ExternalSessionsModel?
 
     @FocusState private var isSearchFocused: Bool
     @State private var isManagingAgentShortcuts = false
@@ -118,6 +120,8 @@ public struct AgentSessionHistoryView: View {
                 }
             } else if model.filteredRecords.isEmpty {
                 VStack(spacing: 8) {
+                    externalSection
+                        .padding(KouenDesign.Spacing.sm)
                     Spacer()
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.system(size: 24))
@@ -154,6 +158,7 @@ public struct AgentSessionHistoryView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 6) {
+                            externalSection
                             ForEach(model.groupedRecords) { group in
                                 historySection(group: group)
                             }
@@ -412,6 +417,14 @@ public struct AgentSessionHistoryView: View {
             Text("↑↓ · ⏎ resume · ⌥⏎ menu")
                 .font(.system(size: 9.5))
                 .foregroundStyle(Color(nsColor: c.textTertiary))
+        }
+    }
+
+    /// Hidden while searching: search covers these sessions in the list itself.
+    @ViewBuilder
+    private var externalSection: some View {
+        if let external, model.searchQuery.isEmpty {
+            ExternalSessionsSection(model: external)
         }
     }
 
