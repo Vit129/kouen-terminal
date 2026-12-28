@@ -5,6 +5,22 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.31.2] - 2026-12-28
+
+### Added
+- Add element provenance, CSS diff, and scoped agent routing to Design Mode ([`1379b2b`](https://github.com/Vit129/kouen-terminal/commit/1379b2b64f68429d23802b66e04e23cb75901f74))
+- Integrate cross-frame DOM element picker into Page Comments ([`b3a7d32`](https://github.com/Vit129/kouen-terminal/commit/b3a7d32409766269170d56811d71be7b5d61817a))
+
+### Changed
+- Fix zero-bounds 1-col resize and review/preview/comment hot paths ([`9056a44`](https://github.com/Vit129/kouen-terminal/commit/9056a448fd162a0d76044d1c18919180ba6b41b5))
+
+### Fixed
+- Scope document and browser review targets to owning tab, session, or project ([`3efacfc`](https://github.com/Vit129/kouen-terminal/commit/3efacfce1e8f971dd4b2b975b30a2dc345f17850))
+- Resolve data-loss, LSP offset, git timeout, watcher, and sync bugs ([`b553c93`](https://github.com/Vit129/kouen-terminal/commit/b553c939176a185d46d8b098b164f71d3327e480))
+- Harden automation overlap/readiness, FTS batch, subfolder watch, and minCols ([`be7a1e9`](https://github.com/Vit129/kouen-terminal/commit/be7a1e94e85d5f3f11962cc40316efdbe5485a93))
+- Stop layout magnification bounce causing web-DOM jitter ([`5373c13`](https://github.com/Vit129/kouen-terminal/commit/5373c138615d5ad6ad7f5ce131086b31cd2b3809))
+
+
 ## [4.31.1] - 2026-12-28
 
 ### Added
