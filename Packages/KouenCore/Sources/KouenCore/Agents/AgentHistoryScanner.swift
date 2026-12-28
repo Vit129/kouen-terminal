@@ -2051,10 +2051,14 @@ public actor AgentHistoryScanner {
         return readVSCodeStorageSessions(storageDirs: storageDirs, ftsIndex: ftsIndex, fileCache: &dummy)
     }
 
+    /// Caps whole-file VS Code chat session loads to prevent memory spikes on oversized files.
+    static let maxVSCodeSessionBytes = 32 * 1024 * 1024
+
     static func readVSCodeStorageSessions(
         storageDirs: [URL],
         ftsIndex: AgentHistoryFTSIndex? = nil,
-        fileCache: inout [String: FileCacheEntry]
+        fileCache: inout [String: FileCacheEntry],
+        maxSessionBytes: Int = maxVSCodeSessionBytes
     ) -> [AgentSessionRecord] {
         let fm = FileManager.default
         var records: [AgentSessionRecord] = []
@@ -2072,7 +2076,8 @@ public actor AgentHistoryScanner {
                 for file in files where file.hasSuffix(".json") || file.hasSuffix(".jsonl") {
                     let url = dir.appendingPathComponent("chatSessions").appendingPathComponent(file)
                     guard let rv = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
-                          let mtime = rv.contentModificationDate, let size = rv.fileSize else { continue }
+                          let mtime = rv.contentModificationDate, let size = rv.fileSize,
+                          size <= maxSessionBytes else { continue }
                     let path = url.path
 
                     if let cached = fileCache[path],

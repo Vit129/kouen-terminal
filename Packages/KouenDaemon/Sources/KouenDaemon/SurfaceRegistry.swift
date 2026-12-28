@@ -2487,6 +2487,18 @@ public final class SurfaceRegistry: @unchecked Sendable {
             .paneAgents?[surfaceKey]?.activity
     }
 
+    func setSurfaceCommandForTesting(_ command: String, surfaceID: String) {
+        lock.lock()
+        surfaceCommands[surfaceID] = command
+        lock.unlock()
+    }
+
+    func hasSurfaceCommandForTesting(_ surfaceID: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return surfaceCommands[surfaceID] != nil
+    }
+
     func isAutomationPromptDelivered(_ id: UUID) -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -3694,6 +3706,8 @@ public final class SurfaceRegistry: @unchecked Sendable {
             // The RealPty (and its ScrollbackFile) is gone in that case, so this can't be resurrected.
             try? FileManager.default.removeItem(at: KouenPaths.scrollbackFileURL(forSurfaceID: surfaceID))
             stopPipe(surfaceID: surfaceID)
+            surfaceCommands.removeValue(forKey: surfaceID)
+            AgentDetector.unregisterRootPID(forSurfaceKey: surfaceID)
             activeAutomationRuns = activeAutomationRuns.filter { $0.value.surfaceID != surfaceID }
             // Drop per-surface state (monitors, verification output, human writes), else it leaks across tab/session/pane churn.
             monitorLock.lock()

@@ -18,6 +18,10 @@ struct AgentBrowserPaneTracker {
         panes.removeValue(forKey: origin) ?? []
     }
 
+    func count(for origin: SurfaceID) -> Int {
+        panes[origin]?.count ?? 0
+    }
+
     /// Returns and forgets all tracked panes across every origin.
     mutating func drainAll() -> Set<PaneID> {
         let all = panes.values.reduce(into: Set<PaneID>()) { $0.formUnion($1) }
@@ -56,6 +60,15 @@ final class SplitPaneCoordinator {
         for paneID in agentBrowserPanes.drain(origin: origin) {
             closeBrowserPane(paneID: paneID)
         }
+    }
+
+    /// Drops tracked browser-pane ownership when `origin` retires so the dictionary cannot retain dead IDs.
+    func forgetOrigin(_ origin: SurfaceID) {
+        _ = agentBrowserPanes.drain(origin: origin)
+    }
+
+    func trackedAgentBrowserPaneCount(for origin: SurfaceID) -> Int {
+        agentBrowserPanes.count(for: origin)
     }
 
     init(coordinator: SessionCoordinator) {

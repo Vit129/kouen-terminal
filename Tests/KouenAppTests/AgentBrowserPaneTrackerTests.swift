@@ -72,4 +72,22 @@ final class AgentBrowserPaneTrackerTests: XCTestCase {
         XCTAssertTrue(tracker.drain(origin: b).isEmpty)
         XCTAssertTrue(tracker.drainAll().isEmpty)
     }
+
+    @MainActor
+    func testSplitPaneCoordinatorForgetOriginClearsTrackedEntries() {
+        let coord = SessionCoordinator.shared.splitPaneCoordinator
+        let (a, b) = (SurfaceID(), SurfaceID())
+        let (paneA, paneB) = (PaneID(), PaneID())
+        defer {
+            coord.forgetOrigin(a)
+            coord.forgetOrigin(b)
+        }
+        coord.trackAgentBrowserPane(paneA, origin: a)
+        coord.trackAgentBrowserPane(paneB, origin: b)
+
+        coord.forgetOrigin(a)
+
+        XCTAssertEqual(coord.trackedAgentBrowserPaneCount(for: a), 0)
+        XCTAssertEqual(coord.trackedAgentBrowserPaneCount(for: b), 1)
+    }
 }
