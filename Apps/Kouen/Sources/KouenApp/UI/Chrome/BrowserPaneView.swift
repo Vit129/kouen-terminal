@@ -45,6 +45,7 @@ public final class BrowserPaneView: NSView {
     internal let designModeButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     internal let commentButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     private var isDesignModeActive = false
+    private var isCommentModeEnabled = true
     private var designModePopover: NSPopover?
     private var reviewDraftsByTab: [UUID: BrowserReviewDraft] = [:]
     private let fallbackReviewDraft = BrowserReviewDraft()
@@ -348,7 +349,8 @@ public final class BrowserPaneView: NSView {
 
         configureNavigationButton(commentButton, symbolName: "text.bubble", action: #selector(commentButtonClicked))
         commentButton.setAccessibilityIdentifier("browser-comment-button")
-        commentButton.toolTip = "Comment on Page / Artifact — sends selected text (or general note) to an agent"
+        commentButton.contentTintColor = KouenDesign.chrome.accent
+        commentButton.toolTip = "Comment Mode ON — select text to comment, click to toggle, or press ⌥⌘M"
 
         configureNavigationButton(designModeButton, symbolName: "cursorarrow.rays", action: #selector(designModeClicked))
         designModeButton.setAccessibilityIdentifier("browser-design-mode-button")
@@ -704,6 +706,7 @@ public final class BrowserPaneView: NSView {
         updateViewSourceButtonVisibility(for: newWeb.url)
         refreshTabBar()
         refreshReviewDrawer()
+        syncCommentModeToActiveWebView()
     }
 
     func closeTab(at index: Int) {
@@ -897,6 +900,49 @@ public final class BrowserPaneView: NSView {
           if (window.__kouenBrowserCommentInstalled) return;
           window.__kouenBrowserCommentInstalled = true;
 
+          var enabled = true;
+          var pill = null;
+
+          function ensurePill() {
+            if (pill) return pill;
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'kouen-browser-comment-pill';
+            btn.textContent = 'Comment';
+            btn.setAttribute('aria-label', 'Add comment on selected text');
+            btn.style.position = 'fixed';
+            btn.style.zIndex = '2147483647';
+            btn.style.display = 'none';
+            btn.style.padding = '4px 10px';
+            btn.style.fontSize = '11px';
+            btn.style.fontWeight = '600';
+            btn.style.fontFamily = '-apple-system, BlinkMacSystemFont, sans-serif';
+            btn.style.borderRadius = '6px';
+            btn.style.border = '1px solid rgba(128,128,128,0.45)';
+            btn.style.background = '#232328';
+            btn.style.color = '#f2f2f5';
+            btn.style.boxShadow = '0 4px 12px rgba(0,0,0,0.35)';
+            btn.style.cursor = 'pointer';
+            btn.addEventListener('mousedown', function(e) {
+              // Keep text selection alive until click reads it.
+              e.preventDefault();
+              e.stopPropagation();
+            });
+            btn.addEventListener('click', function(e) {
+              e.preventDefault();
+              e.stopPropagation();
+              postSelectionIfAny(true);
+              hidePill();
+            });
+            (document.body || document.documentElement).appendChild(btn);
+            pill = btn;
+            return btn;
+          }
+
+          function hidePill() {
+            if (pill) pill.style.display = 'none';
+          }
+
           function nearestHeading(node) {
             var el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
             while (el && el !== document.body && el !== document.documentElement) {
@@ -943,37 +989,80 @@ public final class BrowserPaneView: NSView {
               url: String(window.location.href || '').slice(0, 2000),
               quote: quote,
               heading: nearestHeading(range.startContainer) || null,
-              selector: cssSelector(range.startContainer) || null
+              selector: cssSelector(range.startContainer) || null,
+              rect: range.getBoundingClientRect()
             };
           }
 
-          function broadcastToChildFrames() {
+          function updatePill() {
+            if (!enabled) { hidePill(); return; }
+            var payload = selectionPayload();
+            if (!payload || !payload.rect || (payload.rect.width === 0 && payload.rect.height === 0)) {
+              hidePill();
+              return;
+            }
+            var btn = ensurePill();
+            var top = Math.max(8, payload.rect.top - 32);
+            var left = Math.min(Math.max(8, payload.rect.right - 74), Math.max(8, window.innerWidth - 96));
+            btn.style.top = top + 'px';
+            btn.style.left = left + 'px';
+            btn.style.display = 'inline-block';
+          }
+
+          function broadcastToChildFrames(msg) {
             var frames = window.frames || [];
             for (var i = 0; i < frames.length; i++) {
               try {
-                frames[i].postMessage({ __kouen: 'requestComment' }, '*');
+                frames[i].postMessage(msg, '*');
               } catch (e) {}
             }
           }
 
-          function postSelectionIfAny() {
+          function postSelectionIfAny(isDirect) {
             var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.kouenBrowserComment;
             var payload = selectionPayload();
             if (payload && handler) {
-              handler.postMessage(payload);
+              handler.postMessage({
+                url: payload.url,
+                quote: payload.quote,
+                heading: payload.heading,
+                selector: payload.selector,
+                source: isDirect ? 'pill' : 'shortcut'
+              });
               return true;
             }
-            broadcastToChildFrames();
+            if (!isDirect) broadcastToChildFrames({ __kouen: 'requestComment' });
             return false;
           }
 
-          window.__kouenTriggerBrowserComment = function() {
-            return postSelectionIfAny();
+          window.__kouenSetBrowserCommentEnabled = function(value) {
+            enabled = Boolean(value);
+            if (!enabled) hidePill();
+            broadcastToChildFrames({ __kouen: 'setCommentEnabled', enabled: enabled });
+            return enabled;
           };
 
+          window.__kouenTriggerBrowserComment = function() {
+            return postSelectionIfAny(false);
+          };
+
+          document.addEventListener('mouseup', function() { setTimeout(updatePill, 0); }, true);
+          document.addEventListener('keyup', function() { setTimeout(updatePill, 0); }, true);
+          document.addEventListener('selectionchange', function() {
+            var sel = window.getSelection();
+            if (!sel || sel.isCollapsed) hidePill();
+          });
+          window.addEventListener('scroll', hidePill, true);
+
           window.addEventListener('message', function(event) {
-            if (!event || !event.data || event.data.__kouen !== 'requestComment') return;
-            postSelectionIfAny();
+            if (!event || !event.data) return;
+            if (event.data.__kouen === 'requestComment') {
+              postSelectionIfAny(false);
+            } else if (event.data.__kouen === 'setCommentEnabled') {
+              enabled = Boolean(event.data.enabled);
+              if (!enabled) hidePill();
+              broadcastToChildFrames({ __kouen: 'setCommentEnabled', enabled: enabled });
+            }
           }, false);
         })();
         """#
@@ -1276,6 +1365,27 @@ public final class BrowserPaneView: NSView {
     }
 
     @objc internal func commentButtonClicked() {
+        setCommentModeEnabled(!isCommentModeEnabled)
+    }
+
+    func setCommentModeEnabled(_ enabled: Bool) {
+        isCommentModeEnabled = enabled
+        commentButton.contentTintColor = enabled ? KouenDesign.chrome.accent : KouenDesign.chrome.textSecondary
+        commentButton.toolTip = enabled
+            ? "Comment Mode ON — select text to comment, click to pause, or press ⌥⌘M"
+            : "Comment Mode OFF — click to enable floating pill, or press ⌥⌘M"
+        syncCommentModeToActiveWebView()
+        Toast.show(enabled ? "Comment Mode ON (select text or ⌥⌘M)" : "Comment Mode OFF (⌥⌘M still works)", in: self)
+    }
+
+    private func syncCommentModeToActiveWebView() {
+        let value = isCommentModeEnabled ? "true" : "false"
+        Task { @MainActor [weak self] in
+            _ = try? await self?.evaluateJS("window.__kouenSetBrowserCommentEnabled && window.__kouenSetBrowserCommentEnabled(\(value))")
+        }
+    }
+
+    func triggerCommentShortcut() {
         pendingCommentFallbackTask?.cancel()
         awaitingCommentReply = true
         let fallbackURL = webView.url?.absoluteString ?? urlTextField.stringValue
@@ -1297,9 +1407,10 @@ public final class BrowserPaneView: NSView {
         let url = (dict["url"] as? String) ?? (webView.url?.absoluteString ?? "")
         let heading = dict["heading"] as? String
         let selector = dict["selector"] as? String
+        let source = dict["source"] as? String
         let selection = BrowserReviewSelection(url: url, quote: quote, heading: heading, selector: selector)
-        // First non-empty reply wins so nested frames don't overwrite the user's quote.
-        guard awaitingCommentReply || onRequestCommentForTest != nil else { return }
+        // Accept direct floating-pill clicks anytime; for ⌥⌘M broadcasts, first reply wins.
+        guard source == "pill" || awaitingCommentReply || onRequestCommentForTest != nil else { return }
         pendingCommentFallbackTask?.cancel()
         pendingCommentFallbackTask = nil
         awaitingCommentReply = false
@@ -1820,6 +1931,10 @@ public final class BrowserPaneView: NSView {
             return super.performKeyEquivalent(with: event)
         }
         let cmd = event.modifierFlags.contains(.command)
+        if cmd && event.modifierFlags.contains(.option) && characters.lowercased() == "m" {
+            triggerCommentShortcut()
+            return true
+        }
         if cmd && characters == "w" {
             // Intercept before WKWebView consumes it — close this browser pane
             closePaneClicked()

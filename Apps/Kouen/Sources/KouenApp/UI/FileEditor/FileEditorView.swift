@@ -21,7 +21,7 @@ final class FileEditorView: NSView {
     var isPartial: Bool { !banner.isHidden }
     var partialBannerText: String { banner.text }
     private let modeToggleButton = KouenDesign.softIconButton(symbol: "pencil", tooltip: "Edit Markdown (⌘E)", size: 26)
-    private let commentButton = KouenDesign.softIconButton(symbol: "text.bubble", tooltip: "Comment on Document", size: 26)
+    private let commentButton = KouenDesign.softIconButton(symbol: "text.bubble", tooltip: "Add Comment on Document (⌥⌘M)", size: 26)
     private let messageLabel = NSTextField(labelWithString: "")
     private let quickLookContainer = NSView()
     private let lspSession = LSPFileSession()
@@ -641,6 +641,17 @@ final class FileEditorView: NSView {
 
     func showFindAndReplace() {
         showFindBar()
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let cmd = event.modifierFlags.contains(.command)
+        let opt = event.modifierFlags.contains(.option)
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if cmd && opt && key == "m" && isShowingMarkdownPreview {
+            requestDocumentComment()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     override func keyDown(with event: NSEvent) {

@@ -183,4 +183,55 @@ final class BrowserReviewTests: XCTestCase {
         XCTAssertEqual(captured?.selector, "#target")
         XCTAssertEqual(captured?.quote, "Nested artifact quote.")
     }
+
+    func testCommentModeToggleSuppressesPillButShortcutStillWorks() {
+        let pane = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID())
+        defer { pane.prepareForDisposal() }
+
+        let received = expectation(description: "shortcut comment received while pill mode off")
+        var captured: BrowserReviewSelection?
+        pane.onRequestCommentForTest = { selection in
+            captured = selection
+            received.fulfill()
+        }
+
+        let html = "<html><body><h1>Docs</h1><p id='p1'>Toggle check text.</p></body></html>"
+        pane.webView.loadHTMLString(html, baseURL: URL(string: "https://example.com/docs"))
+
+        let deadline = Date().addingTimeInterval(6)
+        func runCheck() {
+            pane.webView.evaluateJavaScript(
+                """
+                (() => {
+                  const p = document.getElementById('p1');
+                  if (!p || typeof window.__kouenSetBrowserCommentEnabled !== 'function') return false;
+                  const range = document.createRange();
+                  range.selectNodeContents(p);
+                  const sel = window.getSelection();
+                  sel.removeAllRanges();
+                  sel.addRange(range);
+                  const disabled = window.__kouenSetBrowserCommentEnabled(false) === false;
+                  const pill = document.querySelector('.kouen-browser-comment-pill');
+                  const pillHidden = !pill || pill.style.display === 'none';
+                  window.__kouenTriggerBrowserComment();
+                  return disabled && pillHidden;
+                })()
+                """
+            ) { result, _ in
+                if result as? Bool == true {
+                    return
+                }
+                if Date() < deadline {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { runCheck() }
+                } else {
+                    XCTFail("Timed out waiting for comment mode toggle check")
+                }
+            }
+        }
+        runCheck()
+
+        wait(for: [received], timeout: 8)
+        XCTAssertEqual(captured?.heading, "Docs")
+        XCTAssertEqual(captured?.quote, "Toggle check text.")
+    }
 }
