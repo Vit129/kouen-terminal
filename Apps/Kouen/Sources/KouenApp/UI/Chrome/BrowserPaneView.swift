@@ -339,7 +339,7 @@ public final class BrowserPaneView: NSView {
         closePaneButton.setAccessibilityIdentifier("browser-close-button")
         closePaneButton.toolTip = "Close Browser Pane"
 
-        for btn in [backButton, forwardButton, reloadStopButton, closePaneButton, viewSourceButton, darkModeButton, commentButton, designModeButton] {
+        for btn in [backButton, forwardButton, reloadStopButton, closePaneButton, viewSourceButton, darkModeButton, designModeButton] {
             btn.setContentHuggingPriority(.required, for: .horizontal)
             btn.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
@@ -353,14 +353,9 @@ public final class BrowserPaneView: NSView {
         darkModeButton.setAccessibilityIdentifier("browser-copy-url-button")
         darkModeButton.toolTip = "Copy URL"
 
-        configureNavigationButton(commentButton, symbolName: "text.bubble", action: #selector(commentButtonClicked))
-        commentButton.setAccessibilityIdentifier("browser-comment-button")
-        commentButton.contentTintColor = KouenDesign.chrome.accent
-        commentButton.toolTip = "Comment Mode ON — select text to comment, click to toggle, or press ⌥⌘M"
-
-        configureNavigationButton(designModeButton, symbolName: "cursorarrow.rays", action: #selector(designModeClicked))
+        configureNavigationButton(designModeButton, symbolName: "cursorarrow.square", action: #selector(designModeClicked))
         designModeButton.setAccessibilityIdentifier("browser-design-mode-button")
-        designModeButton.toolTip = "Pick Element (DOM) — pin any element (including iframes) into Page Comments"
+        designModeButton.toolTip = "Pick Element (DOM) — click any element (including iframes) to comment (select text or ⌥⌘M)"
 
         // URL Text Field container & configuration
         let urlContainer = NSView()
@@ -410,7 +405,7 @@ public final class BrowserPaneView: NSView {
         trailingSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
         trailingSpacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
 
-        let toolbarStack = NSStackView(views: [backButton, forwardButton, reloadStopButton, leadingSpacer, urlContainer, trailingSpacer, viewSourceButton, darkModeButton, commentButton, designModeButton, closePaneButton])
+        let toolbarStack = NSStackView(views: [backButton, forwardButton, reloadStopButton, leadingSpacer, urlContainer, trailingSpacer, viewSourceButton, darkModeButton, designModeButton, closePaneButton])
         toolbarStack.orientation = .horizontal
         toolbarStack.spacing = 6
         toolbarStack.edgeInsets = NSEdgeInsets(top: 2, left: 2, bottom: 2, right: 8)
@@ -427,7 +422,6 @@ public final class BrowserPaneView: NSView {
             forwardButton.widthAnchor.constraint(equalToConstant: 24),
             reloadStopButton.widthAnchor.constraint(equalToConstant: 24),
             darkModeButton.widthAnchor.constraint(equalToConstant: 24),
-            commentButton.widthAnchor.constraint(equalToConstant: 24),
             designModeButton.widthAnchor.constraint(equalToConstant: 24),
             closePaneButton.widthAnchor.constraint(equalToConstant: 24),
             urlContainer.widthAnchor.constraint(greaterThanOrEqualToConstant: 240),

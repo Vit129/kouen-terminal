@@ -78,7 +78,7 @@ struct BrowserReviewDrawerView: View {
             Button {
                 onToggleElementPicker()
             } label: {
-                Label(isElementPickerActive ? "Picking…" : "Pick Element", systemImage: "cursorarrow.rays")
+                Label(isElementPickerActive ? "Picking…" : "Pick Element", systemImage: "cursorarrow.square")
             }
             .buttonStyle(.borderless)
             .font(KouenDesign.Typography.SUI.caption)
