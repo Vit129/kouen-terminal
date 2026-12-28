@@ -106,7 +106,7 @@ kouen-terminal/
 - **Root Sleep Helper:** `Tools/kouen-sleep-helper/Sources/KouenSleepHelper/` (`KouenSleepHelper`).
 - **CLI & MCP:** `Tools/kouen/Sources/KouenCLI/` (`kouen-cli`) and `Tools/kouen-mcp/Sources/KouenMCP/` (`kouen-mcp`).
 - **Unit & package tests (`Tests/*Tests/`):** `swift test`
-- **Regression guards (before build):** `swift test --filter BrowserPaneGuardTests --filter MemoryLeakGuardTests --filter EmbeddedAISDLCRemovalTests`
+- **Regression guards (before build):** `swift test --filter BrowserPaneGuardTests --filter MemoryLeakGuardTests --filter EmbeddedAISDLCRemovalTests --filter ArchitectureGuardTests`
 - **Benchmarks (`Tests/KouenBenchmarks/`):** `KOUEN_BENCHMARKS=1 swift test -c release --filter KouenBenchmarks` (or `make bench`)
 - **UI tests (`Tests/KouenUITests/`):** `xcodegen generate && xcodebuild test -project Kouen.xcodeproj -scheme Kouen -destination platform=macOS -only-testing:KouenUITests`
 - **Script tests (`Scripts/tests/`):** `./Scripts/tests/scripts-smoke-test.sh`, `./Scripts/tests/worktree-clean-test.sh`, `./Scripts/tests/full-cycle-test.sh`, `./Scripts/tests/install-graceful-detach-test.sh`, `./Scripts/tests/sleep-helper-signing-test.sh` (non-destructive suite runs in CI `script-tests`)

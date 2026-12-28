@@ -1,0 +1,7 @@
+import AppKit
+import SwiftUI
+
+let a = NSFont.systemFont(ofSize: 13)
+let b = Text("hi").font(.system(size: 12.5))
+let c = NSColor(srgbRed: 0.1, green: 0.2, blue: 0.3, alpha: 1)
+let d = Color(hex: "#ff0000")

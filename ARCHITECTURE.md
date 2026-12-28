@@ -130,6 +130,8 @@ rg -n 'systemFont\(ofSize|\.font\(\.system\(size:|NSColor\(|Color\(' Apps/Kouen/
 
 Review each match in context: state writes go through Core services, and shared design literals use their named owner above.
 
+`ArchitectureGuardTests` (`Tests/KouenCoreTests/ArchitectureGuardTests.swift`) enforces the layer import table, keeps headless targets free of AppKit/SwiftUI/UIKit/Metal/MetalKit, blocks `KouenDaemonCore` imports from `KouenCLI`/`KouenMCP`, and ratchets literal UI font sizes and colors outside `KouenDesign.swift` via `Tests/KouenCoreTests/ArchitectureGuardFixtures/baseline.json`. Run it with `swift test --filter ArchitectureGuardTests`.
+
 ## Domain Language
 
 Workflow plans and agent-specific state are external to Kouen.

@@ -326,7 +326,8 @@ let package = Package(
         .testTarget(
             name: "KouenCoreTests",
             dependencies: ["KouenCore", "KouenIPC", "KouenSettings", "KouenCommands"],
-            path: "Tests/KouenCoreTests"
+            path: "Tests/KouenCoreTests",
+            exclude: ["ArchitectureGuardFixtures"]
         ),
         .testTarget(
             name: "KouenTerminalEngineTests",
