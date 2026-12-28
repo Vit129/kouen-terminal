@@ -1,0 +1,12 @@
+import Foundation
+import KouenIPC
+// import KouenGit
+/*
+   @testable import KouenDaemonCore
+   /* nested comment */
+   import KouenCommands
+*/
+let url = "https://example.com // import KouenGit"
+let multi = """
+import KouenSettings
+"""

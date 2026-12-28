@@ -1,0 +1,12 @@
+import AppKit
+import SwiftUI
+
+let a = NSFont.systemFont(ofSize: KouenDesign.FontSize.body)
+let b = Text("hi").font(KouenDesign.Typography.SUI.body)
+let c = Color(nsColor: KouenChrome.current.textPrimary)
+// NSFont.systemFont(ofSize: 11)
+/* NSColor(white: 0.5, alpha: 1) */
+let url = "https://example.com // .font(.system(size: 14))"
+let multi = """
+NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+"""
