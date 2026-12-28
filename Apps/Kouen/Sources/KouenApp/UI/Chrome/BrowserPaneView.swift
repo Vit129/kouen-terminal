@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import WebKit
 import KouenCore
 
@@ -42,8 +43,18 @@ public final class BrowserPaneView: NSView {
     internal let darkModeButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     private var isWebDarkModeForced = false
     internal let designModeButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+    internal let commentButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     private var isDesignModeActive = false
     private var designModePopover: NSPopover?
+    private var reviewDraftsByTab: [UUID: BrowserReviewDraft] = [:]
+    private let fallbackReviewDraft = BrowserReviewDraft()
+    private var reviewDrawerHost: NSHostingView<BrowserReviewDrawerView>?
+    private var isSendingReviewComment = false
+    private var reviewStatusMessage = ""
+    private var pendingCommentFallbackTask: Task<Void, Never>?
+    private var awaitingCommentReply = false
+    /// Test seam invoked when a browser comment payload arrives from JS.
+    var onRequestCommentForTest: ((BrowserReviewSelection) -> Void)?
     /// Style fields currently shown in the popover, keyed by CSS property — read back on
     /// "Copy CSS", kept in sync as the user edits each field.
     private var designModeCurrentStyles: [String: String] = [:]
@@ -179,6 +190,10 @@ public final class BrowserPaneView: NSView {
         BrowserPaneRegistry.shared.unregister(paneID)
 
         cancelRetry()
+        pendingCommentFallbackTask?.cancel()
+        pendingCommentFallbackTask = nil
+        awaitingCommentReply = false
+        reviewDraftsByTab.removeAll()
         progressObservation?.invalidate()
         progressObservation = nil
         isLoadingObservation?.invalidate()
@@ -209,6 +224,7 @@ public final class BrowserPaneView: NSView {
             controller.removeScriptMessageHandler(forName: "kouenConsoleLog")
             controller.removeScriptMessageHandler(forName: "kouenCompositorKick")
             controller.removeScriptMessageHandler(forName: "kouenDesignModeSelect")
+            controller.removeScriptMessageHandler(forName: "kouenBrowserComment")
             controller.removeAllUserScripts()
         }
         webView.removeFromSuperview()
@@ -316,7 +332,7 @@ public final class BrowserPaneView: NSView {
         closePaneButton.setAccessibilityIdentifier("browser-close-button")
         closePaneButton.toolTip = "Close Browser Pane"
 
-        for btn in [backButton, forwardButton, reloadStopButton, closePaneButton, viewSourceButton, darkModeButton, designModeButton] {
+        for btn in [backButton, forwardButton, reloadStopButton, closePaneButton, viewSourceButton, darkModeButton, commentButton, designModeButton] {
             btn.setContentHuggingPriority(.required, for: .horizontal)
             btn.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
@@ -329,6 +345,10 @@ public final class BrowserPaneView: NSView {
         configureNavigationButton(darkModeButton, symbolName: "doc.on.doc", action: #selector(copyURLClicked))
         darkModeButton.setAccessibilityIdentifier("browser-copy-url-button")
         darkModeButton.toolTip = "Copy URL"
+
+        configureNavigationButton(commentButton, symbolName: "text.bubble", action: #selector(commentButtonClicked))
+        commentButton.setAccessibilityIdentifier("browser-comment-button")
+        commentButton.toolTip = "Comment on Page / Artifact — sends selected text (or general note) to an agent"
 
         configureNavigationButton(designModeButton, symbolName: "cursorarrow.rays", action: #selector(designModeClicked))
         designModeButton.setAccessibilityIdentifier("browser-design-mode-button")
@@ -382,7 +402,7 @@ public final class BrowserPaneView: NSView {
         trailingSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
         trailingSpacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
 
-        let toolbarStack = NSStackView(views: [backButton, forwardButton, reloadStopButton, leadingSpacer, urlContainer, trailingSpacer, viewSourceButton, darkModeButton, designModeButton, closePaneButton])
+        let toolbarStack = NSStackView(views: [backButton, forwardButton, reloadStopButton, leadingSpacer, urlContainer, trailingSpacer, viewSourceButton, darkModeButton, commentButton, designModeButton, closePaneButton])
         toolbarStack.orientation = .horizontal
         toolbarStack.spacing = 6
         toolbarStack.edgeInsets = NSEdgeInsets(top: 2, left: 2, bottom: 2, right: 8)
@@ -399,6 +419,7 @@ public final class BrowserPaneView: NSView {
             forwardButton.widthAnchor.constraint(equalToConstant: 24),
             reloadStopButton.widthAnchor.constraint(equalToConstant: 24),
             darkModeButton.widthAnchor.constraint(equalToConstant: 24),
+            commentButton.widthAnchor.constraint(equalToConstant: 24),
             designModeButton.widthAnchor.constraint(equalToConstant: 24),
             closePaneButton.widthAnchor.constraint(equalToConstant: 24),
             urlContainer.widthAnchor.constraint(greaterThanOrEqualToConstant: 240),
@@ -682,6 +703,7 @@ public final class BrowserPaneView: NSView {
         urlTextField.stringValue = newWeb.url?.absoluteString ?? ""
         updateViewSourceButtonVisibility(for: newWeb.url)
         refreshTabBar()
+        refreshReviewDrawer()
     }
 
     func closeTab(at index: Int) {
@@ -690,7 +712,9 @@ public final class BrowserPaneView: NSView {
             closePaneClicked()
             return
         }
-        let closedWebView = tabs.remove(at: index).webView
+        let closedTab = tabs.remove(at: index)
+        reviewDraftsByTab.removeValue(forKey: closedTab.id)
+        let closedWebView = closedTab.webView
         let newIndex = tabs.firstIndex { $0.webView === webView } ?? min(index, tabs.count - 1)
         // Keep the outgoing view in the stack until selectTab has used its insertion slot.
         selectTab(at: newIndex)
@@ -864,6 +888,97 @@ public final class BrowserPaneView: NSView {
         // not at every document load like console/network capture. Only the message handler
         // (native callback for a click-selection) is registered up front here.
         controller0.add(WeakScriptMessageHandler(self), name: "kouenDesignModeSelect")
+
+        // Page / Artifact comments: zero DOM mutation and no silent selection tracking.
+        // The script stays dormant in every frame (including nested cross-origin iframes
+        // such as claude.ai artifacts) until the user clicks the toolbar Comment button,
+        // which broadcasts `{ __kouen: 'requestComment' }` across frames.
+        let commentJS = "(function() {\n\(Self.oauthGuardJS)\n" + #"""
+          if (window.__kouenBrowserCommentInstalled) return;
+          window.__kouenBrowserCommentInstalled = true;
+
+          function nearestHeading(node) {
+            var el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
+            while (el && el !== document.body && el !== document.documentElement) {
+              var prev = el.previousElementSibling;
+              while (prev) {
+                if (/^H[1-6]$/.test(prev.tagName)) {
+                  return (prev.textContent || '').trim().slice(0, 200);
+                }
+                var nested = prev.querySelectorAll ? prev.querySelectorAll('h1,h2,h3,h4,h5,h6') : [];
+                if (nested.length > 0) {
+                  return (nested[nested.length - 1].textContent || '').trim().slice(0, 200);
+                }
+                prev = prev.previousElementSibling;
+              }
+              if (/^H[1-6]$/.test(el.tagName)) {
+                return (el.textContent || '').trim().slice(0, 200);
+              }
+              el = el.parentElement;
+            }
+            return '';
+          }
+
+          function cssSelector(node) {
+            var el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
+            if (!el) return '';
+            if (el.id) return ('#' + el.id).slice(0, 200);
+            var tag = (el.tagName || '').toLowerCase();
+            var cls = (typeof el.className === 'string' ? el.className : '')
+              .trim()
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(0, 3)
+              .join('.');
+            return (cls ? (tag + '.' + cls) : tag).slice(0, 200);
+          }
+
+          function selectionPayload() {
+            var sel = window.getSelection();
+            if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+            var quote = (sel.toString() || '').trim().slice(0, 1000);
+            if (!quote) return null;
+            var range = sel.getRangeAt(0);
+            return {
+              url: String(window.location.href || '').slice(0, 2000),
+              quote: quote,
+              heading: nearestHeading(range.startContainer) || null,
+              selector: cssSelector(range.startContainer) || null
+            };
+          }
+
+          function broadcastToChildFrames() {
+            var frames = window.frames || [];
+            for (var i = 0; i < frames.length; i++) {
+              try {
+                frames[i].postMessage({ __kouen: 'requestComment' }, '*');
+              } catch (e) {}
+            }
+          }
+
+          function postSelectionIfAny() {
+            var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.kouenBrowserComment;
+            var payload = selectionPayload();
+            if (payload && handler) {
+              handler.postMessage(payload);
+              return true;
+            }
+            broadcastToChildFrames();
+            return false;
+          }
+
+          window.__kouenTriggerBrowserComment = function() {
+            return postSelectionIfAny();
+          };
+
+          window.addEventListener('message', function(event) {
+            if (!event || !event.data || event.data.__kouen !== 'requestComment') return;
+            postSelectionIfAny();
+          }, false);
+        })();
+        """#
+        controller0.addUserScript(WKUserScript(source: commentJS, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        controller0.add(WeakScriptMessageHandler(self), name: "kouenBrowserComment")
     }
 
     // WebKit's async scrolling thread doesn't build a scrolling-tree node for a nested
@@ -1148,6 +1263,137 @@ public final class BrowserPaneView: NSView {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url.absoluteString, forType: .string)
         Toast.show("URL copied", in: self)
+    }
+
+    // MARK: - Page / Artifact Comments
+
+    private var activeReviewDraft: BrowserReviewDraft {
+        guard let tab = activeTab else { return fallbackReviewDraft }
+        if let existing = reviewDraftsByTab[tab.id] { return existing }
+        let created = BrowserReviewDraft()
+        reviewDraftsByTab[tab.id] = created
+        return created
+    }
+
+    @objc internal func commentButtonClicked() {
+        pendingCommentFallbackTask?.cancel()
+        awaitingCommentReply = true
+        let fallbackURL = webView.url?.absoluteString ?? urlTextField.stringValue
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            _ = try? await self.evaluateJS("window.__kouenTriggerBrowserComment && window.__kouenTriggerBrowserComment()")
+        }
+        pendingCommentFallbackTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard let self, !Task.isCancelled, self.awaitingCommentReply else { return }
+            self.awaitingCommentReply = false
+            self.handleBrowserCommentSelection(BrowserReviewSelection.general(url: fallbackURL))
+        }
+    }
+
+    private func handleBrowserCommentMessage(_ body: Any) {
+        guard let dict = body as? [String: Any],
+              let quote = dict["quote"] as? String else { return }
+        let url = (dict["url"] as? String) ?? (webView.url?.absoluteString ?? "")
+        let heading = dict["heading"] as? String
+        let selector = dict["selector"] as? String
+        let selection = BrowserReviewSelection(url: url, quote: quote, heading: heading, selector: selector)
+        // First non-empty reply wins so nested frames don't overwrite the user's quote.
+        guard awaitingCommentReply || onRequestCommentForTest != nil else { return }
+        pendingCommentFallbackTask?.cancel()
+        pendingCommentFallbackTask = nil
+        awaitingCommentReply = false
+        handleBrowserCommentSelection(selection)
+    }
+
+    private func handleBrowserCommentSelection(_ selection: BrowserReviewSelection) {
+        if let hook = onRequestCommentForTest {
+            hook(selection)
+            return
+        }
+        reviewStatusMessage = ""
+        activeReviewDraft.beginComment(selection: selection)
+        refreshReviewDrawer()
+    }
+
+    private func makeReviewDrawerView() -> BrowserReviewDrawerView {
+        let draft = activeReviewDraft
+        return BrowserReviewDrawerView(
+            draft: draft,
+            isSending: isSendingReviewComment,
+            statusMessage: reviewStatusMessage,
+            onAdd: { [weak self] body in
+                guard let self else { return }
+                if draft.addNote(body: body) {
+                    self.reviewStatusMessage = ""
+                }
+                self.refreshReviewDrawer()
+            },
+            onCancelComposing: { [weak self] in
+                draft.cancelComposing()
+                self?.refreshReviewDrawer()
+            },
+            onSend: { [weak self] target in
+                await self?.sendBrowserComments(to: target)
+            },
+            onVisibilityChange: { [weak self] in
+                self?.refreshReviewDrawer()
+            }
+        )
+    }
+
+    private func refreshReviewDrawer() {
+        let draft = activeReviewDraft
+        let shouldShow = draft.isComposing || !draft.notes.isEmpty
+        guard shouldShow else {
+            reviewDrawerHost?.isHidden = true
+            return
+        }
+        let view = makeReviewDrawerView()
+        let host: NSHostingView<BrowserReviewDrawerView>
+        if let existing = reviewDrawerHost {
+            existing.rootView = view
+            host = existing
+        } else {
+            let created = NSHostingView(rootView: view)
+            created.translatesAutoresizingMaskIntoConstraints = false
+            created.sizingOptions = [.intrinsicContentSize]
+            mainStack.addArrangedSubview(created)
+            NSLayoutConstraint.activate([
+                created.leadingAnchor.constraint(equalTo: mainStack.leadingAnchor),
+                created.trailingAnchor.constraint(equalTo: mainStack.trailingAnchor),
+                created.heightAnchor.constraint(lessThanOrEqualToConstant: 260),
+            ])
+            reviewDrawerHost = created
+            host = created
+        }
+        host.isHidden = false
+        host.invalidateIntrinsicContentSize()
+    }
+
+    private func sendBrowserComments(to target: ReviewAgentTarget) async {
+        guard !isSendingReviewComment else { return }
+        isSendingReviewComment = true
+        refreshReviewDrawer()
+        defer {
+            isSendingReviewComment = false
+            refreshReviewDrawer()
+        }
+
+        let workspace = SessionCoordinator.shared.snapshot.activeWorkspace
+        let liveTargets = DocumentReviewTargetResolver.targets(in: workspace, activeTabID: workspace?.activeTabID)
+        let allowed = Set(liveTargets.filter { $0.id == target.id && $0.agentPID == target.agentPID }.map(\.id))
+        let result = await activeReviewDraft.send(to: target.id, allowed: allowed) { surfaceID, text in
+            await ReviewAgentDelivery.send(text, to: surfaceID)
+        }
+        switch result {
+        case .sent:
+            reviewStatusMessage = "Sent to \(target.title)"
+        case .unavailable:
+            reviewStatusMessage = "Could not send. Check that the agent is still idle."
+        case .deliveryFailed:
+            reviewStatusMessage = "Could not send. Comments are still available."
+        }
     }
 
     // MARK: - Design Mode (M3)
@@ -1916,6 +2162,10 @@ extension BrowserPaneView: WKScriptMessageHandler {
         }
         if message.name == "kouenDesignModeSelect" {
             handleDesignModeSelection(message.body)
+            return
+        }
+        if message.name == "kouenBrowserComment" {
+            handleBrowserCommentMessage(message.body)
             return
         }
         guard let body = message.body as? [String: Any],
