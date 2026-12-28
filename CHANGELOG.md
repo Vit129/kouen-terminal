@@ -12,7 +12,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Add toolbar-triggered comments and send-to-agent for browser pages ([`c322c93`](https://github.com/Vit129/kouen-terminal/commit/c322c932fb8f257019073ea328d2cb18d4f35cb4))
 - Add comment mode toggle, floating pill, and ⌥⌘M shortcut ([`09b0245`](https://github.com/Vit129/kouen-terminal/commit/09b0245058c281c558f2cb00105532d517c30ef1))
 
-
 ## [4.31.0] - 2026-12-27
 
 ### Added
