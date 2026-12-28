@@ -23,12 +23,7 @@ struct ReviewChangesView: View {
     /// A change arrived while a comment was being written; applied once that is done.
     @State private var hasPendingChanges = false
 
-    struct Target: Identifiable, Equatable {
-        let id: UUID
-        let title: String
-        let cwd: String
-        let agentPID: Int32
-    }
+    typealias Target = ReviewAgentTarget
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

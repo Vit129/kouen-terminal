@@ -6,7 +6,8 @@ import KouenSyntaxResources
 /// Full-featured Markdown and Mermaid preview view backed by WKWebView.
 /// Uses bundled offline Marked.js, Highlight.js, and Mermaid.js.
 @MainActor
-final class MarkdownPreviewView: NSView, WKNavigationDelegate {
+final class MarkdownPreviewView: NSView, WKNavigationDelegate, WKScriptMessageHandler {
+    private static let commentHandlerName = "kouenMarkdownComment"
     private let imageHandler = MarkdownImageSchemeHandler()
     private var webView: WKWebView?
     private var isWebViewReady = false
@@ -19,6 +20,8 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate {
     var onOpenFile: ((String) -> Void)?
     /// ⌘F while the preview has focus: the host switches to text mode, which has a find bar.
     var onFind: (() -> Void)?
+    /// Fired when the user triggers a comment from the rendered preview (selection pill or toolbar).
+    var onRequestComment: ((DocumentReviewSelection) -> Void)?
 
     /// Test-only seam: evaluates arbitrary JS in the live webview so tests can assert the
     /// actual rendered state (e.g. that `window.renderMarkdown` is really defined) instead of
@@ -44,6 +47,134 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate {
         forMainFrameOnly: true
     )
 
+    /// Separate raw-literal WKUserScript keeps JS escaping completely isolated from
+    /// `generateHTML()`'s non-raw template (CASE-070).
+    private static let commentSelectionScript = WKUserScript(
+        source: #"""
+        (function() {
+          if (window.__kouenCommentInstalled) return;
+          window.__kouenCommentInstalled = true;
+
+          var pill = null;
+
+          function ensurePill() {
+            if (pill) return pill;
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'kouen-comment-pill';
+            btn.textContent = 'Comment';
+            btn.setAttribute('aria-label', 'Add comment on selected text');
+            btn.style.position = 'fixed';
+            btn.style.zIndex = '9999';
+            btn.style.display = 'none';
+            btn.style.padding = '3px 9px';
+            btn.style.fontSize = '11px';
+            btn.style.fontWeight = '600';
+            btn.style.fontFamily = '-apple-system, BlinkMacSystemFont, sans-serif';
+            btn.style.borderRadius = '6px';
+            btn.style.border = '1px solid var(--border-color, rgba(128,128,128,0.4))';
+            btn.style.background = 'var(--bg-elevated, #252526)';
+            btn.style.color = 'var(--text-primary, #f0f0f0)';
+            btn.style.boxShadow = '0 2px 8px rgba(0,0,0,0.3)';
+            btn.style.cursor = 'pointer';
+            btn.addEventListener('mousedown', function(e) {
+              // Keep the text selection alive until click reads it.
+              e.preventDefault();
+              e.stopPropagation();
+            });
+            btn.addEventListener('click', function(e) {
+              e.preventDefault();
+              e.stopPropagation();
+              window.__kouenTriggerMarkdownComment(false);
+              hidePill();
+            });
+            document.body.appendChild(btn);
+            pill = btn;
+            return btn;
+          }
+
+          function hidePill() {
+            if (pill) pill.style.display = 'none';
+          }
+
+          function nearestHeading(node) {
+            var el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
+            var content = document.getElementById('content');
+            while (el && el !== content && el !== document.body) {
+              var prev = el.previousElementSibling;
+              while (prev) {
+                if (/^H[1-6]$/.test(prev.tagName)) {
+                  return (prev.textContent || '').trim().slice(0, 200);
+                }
+                var nested = prev.querySelectorAll ? prev.querySelectorAll('h1,h2,h3,h4,h5,h6') : [];
+                if (nested.length > 0) {
+                  return (nested[nested.length - 1].textContent || '').trim().slice(0, 200);
+                }
+                prev = prev.previousElementSibling;
+              }
+              if (/^H[1-6]$/.test(el.tagName)) {
+                return (el.textContent || '').trim().slice(0, 200);
+              }
+              el = el.parentElement;
+            }
+            return '';
+          }
+
+          function currentSelectionPayload() {
+            var sel = window.getSelection();
+            if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+            var content = document.getElementById('content');
+            if (!content) return null;
+            var range = sel.getRangeAt(0);
+            if (!content.contains(range.commonAncestorContainer)) return null;
+            var quote = (sel.toString() || '').trim().slice(0, 1000);
+            if (!quote) return null;
+            var heading = nearestHeading(range.startContainer);
+            return { quote: quote, heading: heading || null, rect: range.getBoundingClientRect() };
+          }
+
+          function updatePill() {
+            var payload = currentSelectionPayload();
+            if (!payload || !payload.rect || (payload.rect.width === 0 && payload.rect.height === 0)) {
+              hidePill();
+              return;
+            }
+            var btn = ensurePill();
+            var top = Math.max(8, payload.rect.top - 30);
+            var left = Math.min(Math.max(8, payload.rect.right - 68), Math.max(8, window.innerWidth - 90));
+            btn.style.top = top + 'px';
+            btn.style.left = left + 'px';
+            btn.style.display = 'inline-block';
+          }
+
+          window.__kouenTriggerMarkdownComment = function(allowEmpty) {
+            var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.kouenMarkdownComment;
+            if (!handler) return false;
+            var payload = currentSelectionPayload();
+            if (payload) {
+              handler.postMessage({ quote: payload.quote, heading: payload.heading });
+              return true;
+            }
+            if (allowEmpty) {
+              handler.postMessage({ quote: '', heading: null });
+              return true;
+            }
+            return false;
+          };
+
+          document.addEventListener('mouseup', function() { setTimeout(updatePill, 0); });
+          document.addEventListener('keyup', function() { setTimeout(updatePill, 0); });
+          document.addEventListener('selectionchange', function() {
+            var sel = window.getSelection();
+            if (!sel || sel.isCollapsed) hidePill();
+          });
+          window.addEventListener('scroll', hidePill, true);
+        })();
+        """#,
+        injectionTime: .atDocumentEnd,
+        forMainFrameOnly: true
+    )
+
     private static let cachedUserScripts: [WKUserScript] = {
         var scripts: [WKUserScript] = [bootstrapErrorScript]
         for name in ["purify.min.js", "marked.min.js", "highlight.min.js", "mermaid.min.js"] {
@@ -51,6 +182,7 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate {
                 scripts.append(WKUserScript(source: code, injectionTime: .atDocumentStart, forMainFrameOnly: true))
             }
         }
+        scripts.append(commentSelectionScript)
         return scripts
     }()
 
@@ -73,6 +205,7 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate {
         for script in Self.cachedUserScripts {
             userController.addUserScript(script)
         }
+        userController.add(MarkdownWeakScriptMessageHandler(self), name: Self.commentHandlerName)
         config.userContentController = userController
 
         let wv = KouenWebView(frame: bounds, configuration: config)
@@ -207,11 +340,36 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate {
         guard let wv = webView else { return }
         wv.stopLoading()
         wv.navigationDelegate = nil
+        wv.configuration.userContentController.removeScriptMessageHandler(forName: Self.commentHandlerName)
         wv.removeFromSuperview()
         webView = nil
         isWebViewReady = false
         pendingMarkdown = nil
         webViewWasReleased = true
+    }
+
+    /// Triggers commenting on the current rendered selection, or falls back to a general
+    /// file comment when nothing is selected or the preview is not ready yet.
+    func requestSelectionComment() {
+        guard isWebViewReady, let webView else {
+            onRequestComment?(.general)
+            return
+        }
+        webView.evaluateJavaScript("window.__kouenTriggerMarkdownComment && window.__kouenTriggerMarkdownComment(true)") { [weak self] result, _ in
+            if result as? Bool != true {
+                self?.onRequestComment?(.general)
+            }
+        }
+    }
+
+    // MARK: - WKScriptMessageHandler
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == Self.commentHandlerName,
+              let body = message.body as? [String: Any],
+              let quote = body["quote"] as? String else { return }
+        let heading = body["heading"] as? String
+        onRequestComment?(DocumentReviewSelection(quote: quote, heading: heading))
     }
 
     func update(markdown: String) {
@@ -796,5 +954,18 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate {
         </body>
         </html>
         """
+    }
+}
+
+@MainActor
+private final class MarkdownWeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    private weak var handler: WKScriptMessageHandler?
+
+    init(_ handler: WKScriptMessageHandler) {
+        self.handler = handler
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        handler?.userContentController(userContentController, didReceive: message)
     }
 }

@@ -21,9 +21,20 @@ final class FileEditorView: NSView {
     var isPartial: Bool { !banner.isHidden }
     var partialBannerText: String { banner.text }
     private let modeToggleButton = KouenDesign.softIconButton(symbol: "pencil", tooltip: "Edit Markdown (⌘E)", size: 26)
+    private let commentButton = KouenDesign.softIconButton(symbol: "text.bubble", tooltip: "Comment on Document", size: 26)
     private let messageLabel = NSTextField(labelWithString: "")
     private let quickLookContainer = NSView()
     private let lspSession = LSPFileSession()
+    private var reviewDrawerHost: NSHostingView<DocumentReviewDrawerView>?
+    private var previewBottomToView: NSLayoutConstraint?
+    private var previewBottomToDrawer: NSLayoutConstraint?
+    private var fallbackReviewDraft = DocumentReviewDraft()
+    private var isSendingReviewComment = false
+    private var hasPendingWatcherReload = false
+    private var reviewStatusMessage = ""
+
+    /// Provided by `FilePreviewCoordinator` so comments stay scoped per terminal tab and file path.
+    var reviewDraftProvider: ((String) -> DocumentReviewDraft)?
 
     private static let maxPreviewBytes = 5_000_000
     private(set) var filePath: String = ""
@@ -115,6 +126,10 @@ final class FileEditorView: NSView {
 
         fileWatcher.start(path: expanded) { [weak self] in
             guard let self, self.filePath == cleanPath else { return }
+            if self.isHoldingReloadForReview {
+                self.hasPendingWatcherReload = true
+                return
+            }
             self.load(path: cleanPath)
         }
 
@@ -214,11 +229,13 @@ final class FileEditorView: NSView {
             isMarkdownFile = false
             isMarkdownEditMode = false
             modeToggleButton.isHidden = true
+            commentButton.isHidden = true
             markdownPreviewView.isHidden = true
             tableView.isHidden = true
             syntaxView.isHidden = true
             quickLookContainer.isHidden = true
             messageLabel.isHidden = true
+            refreshReviewDrawer()
 
             let titleName = (cleanPath as NSString).lastPathComponent
             let pane = DiffPaneView(diffText: contents, title: "Diff: \(titleName)")
@@ -345,6 +362,7 @@ final class FileEditorView: NSView {
             self.currentMarkdownRaw = text
             self.savedRaw = text
             self.markdownPreviewView.update(markdown: text)
+            self.refreshReviewDrawer()
             DisplayMessage.show("Saved \((self.filePath as NSString).lastPathComponent)")
         }
         // LSP hooks
@@ -360,6 +378,9 @@ final class FileEditorView: NSView {
         markdownPreviewView.isHidden = true
         markdownPreviewView.onOpenFile = { [weak self] targetPath in
             self?.load(path: targetPath)
+        }
+        markdownPreviewView.onRequestComment = { [weak self] selection in
+            self?.handleDocumentCommentRequest(selection)
         }
         addSubview(markdownPreviewView)
 
@@ -378,6 +399,12 @@ final class FileEditorView: NSView {
         modeToggleButton.action = #selector(toggleMarkdownMode)
         addSubview(modeToggleButton)
 
+        commentButton.translatesAutoresizingMaskIntoConstraints = false
+        commentButton.isHidden = true
+        commentButton.target = self
+        commentButton.action = #selector(requestDocumentComment)
+        addSubview(commentButton)
+
         messageLabel.translatesAutoresizingMaskIntoConstraints = false
         messageLabel.font = KouenDesign.Typography.sidebarLabel
         messageLabel.textColor = KouenDesign.chrome.textTertiary
@@ -389,6 +416,9 @@ final class FileEditorView: NSView {
         quickLookContainer.isHidden = true
         addSubview(quickLookContainer)
 
+        let previewBottom = markdownPreviewView.bottomAnchor.constraint(equalTo: bottomAnchor)
+        previewBottomToView = previewBottom
+
         NSLayoutConstraint.activate([
             syntaxView.topAnchor.constraint(equalTo: topAnchor),
             syntaxView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -397,7 +427,7 @@ final class FileEditorView: NSView {
             markdownPreviewView.topAnchor.constraint(equalTo: topAnchor),
             markdownPreviewView.leadingAnchor.constraint(equalTo: leadingAnchor),
             markdownPreviewView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            markdownPreviewView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            previewBottom,
 
             tableView.topAnchor.constraint(equalTo: topAnchor),
             tableView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -409,6 +439,9 @@ final class FileEditorView: NSView {
 
             modeToggleButton.topAnchor.constraint(equalTo: topAnchor, constant: KouenDesign.Spacing.xs),
             modeToggleButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -KouenDesign.Spacing.md),
+
+            commentButton.topAnchor.constraint(equalTo: topAnchor, constant: KouenDesign.Spacing.xs),
+            commentButton.trailingAnchor.constraint(equalTo: modeToggleButton.leadingAnchor, constant: -KouenDesign.Spacing.xs),
 
             messageLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
             messageLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -425,7 +458,157 @@ final class FileEditorView: NSView {
         lspSession.onDiagnostics = { [weak self] diagnostics in
             self?.syntaxView.setDiagnostics(diagnostics)
         }
-        syntaxView.onDirtyChange = { [weak self] in self?.onDirtyChange?() }
+        syntaxView.onDirtyChange = { [weak self] in
+            self?.onDirtyChange?()
+            self?.refreshReviewDrawer()
+        }
+    }
+
+    // MARK: - Document Review Comments
+
+    private var activeReviewDraft: DocumentReviewDraft {
+        guard !filePath.isEmpty else { return fallbackReviewDraft }
+        return reviewDraftProvider?(filePath) ?? fallbackReviewDraft
+    }
+
+    private var isHoldingReloadForReview: Bool {
+        activeReviewDraft.isComposing || isSendingReviewComment
+    }
+
+    private var currentReviewText: String {
+        if isShowingSyntaxView { return syntaxView.string }
+        return currentMarkdownRaw
+    }
+
+    @objc private func requestDocumentComment() {
+        guard isShowingMarkdownPreview else { return }
+        markdownPreviewView.requestSelectionComment()
+    }
+
+    private func handleDocumentCommentRequest(_ selection: DocumentReviewSelection) {
+        guard isMarkdownFile, !isTableFile else { return }
+        let draft = activeReviewDraft
+        reviewStatusMessage = ""
+        if draft.reattachingID != nil {
+            draft.applyReattach(selection: selection, currentText: currentReviewText)
+            refreshReviewDrawer()
+            flushPendingReloadIfNeeded()
+        } else {
+            draft.beginNewComment(selection: selection)
+            refreshReviewDrawer()
+        }
+    }
+
+    private func makeReviewDrawerView() -> DocumentReviewDrawerView {
+        let draft = activeReviewDraft
+        return DocumentReviewDrawerView(
+            filePath: filePath,
+            currentText: currentReviewText,
+            isDirty: isDirty,
+            draft: draft,
+            isSending: isSendingReviewComment,
+            statusMessage: reviewStatusMessage,
+            onAddOrReattach: { [weak self] body in
+                guard let self else { return }
+                if draft.addNote(filePath: self.filePath, body: body, currentText: self.currentReviewText) {
+                    self.reviewStatusMessage = ""
+                }
+                self.refreshReviewDrawer()
+                self.flushPendingReloadIfNeeded()
+            },
+            onCancelComposing: { [weak self] in
+                draft.cancelComposing()
+                self?.refreshReviewDrawer()
+                self?.flushPendingReloadIfNeeded()
+            },
+            onSend: { [weak self] target in
+                await self?.sendDocumentComments(to: target)
+            },
+            onVisibilityChange: { [weak self] in
+                self?.refreshReviewDrawer()
+            }
+        )
+    }
+
+    private func refreshReviewDrawer() {
+        commentButton.isHidden = !(isMarkdownFile && !isMarkdownEditMode && !isTableFile && !isPartial)
+        let draft = activeReviewDraft
+        let shouldShow = isMarkdownFile && !isTableFile && !isPartial && (draft.isComposing || !draft.notes.isEmpty)
+        guard shouldShow else {
+            reviewDrawerHost?.isHidden = true
+            previewBottomToDrawer?.isActive = false
+            previewBottomToView?.isActive = true
+            return
+        }
+
+        let view = makeReviewDrawerView()
+        let host: NSHostingView<DocumentReviewDrawerView>
+        if let existing = reviewDrawerHost {
+            existing.rootView = view
+            host = existing
+        } else {
+            let created = NSHostingView(rootView: view)
+            created.translatesAutoresizingMaskIntoConstraints = false
+            created.sizingOptions = [.intrinsicContentSize]
+            addSubview(created)
+            let bottomToDrawer = markdownPreviewView.bottomAnchor.constraint(equalTo: created.topAnchor)
+            previewBottomToDrawer = bottomToDrawer
+            NSLayoutConstraint.activate([
+                created.leadingAnchor.constraint(equalTo: leadingAnchor),
+                created.trailingAnchor.constraint(equalTo: trailingAnchor),
+                created.bottomAnchor.constraint(equalTo: bottomAnchor),
+                created.heightAnchor.constraint(lessThanOrEqualToConstant: 260),
+            ])
+            reviewDrawerHost = created
+            host = created
+        }
+        host.isHidden = false
+        previewBottomToView?.isActive = false
+        previewBottomToDrawer?.isActive = true
+        host.invalidateIntrinsicContentSize()
+    }
+
+    private func flushPendingReloadIfNeeded() {
+        guard hasPendingWatcherReload, !isHoldingReloadForReview, !filePath.isEmpty else { return }
+        hasPendingWatcherReload = false
+        load(path: filePath)
+    }
+
+    private func sendDocumentComments(to target: ReviewAgentTarget) async {
+        guard !isSendingReviewComment, !filePath.isEmpty else { return }
+        isSendingReviewComment = true
+        refreshReviewDrawer()
+        defer {
+            isSendingReviewComment = false
+            refreshReviewDrawer()
+            flushPendingReloadIfNeeded()
+        }
+
+        let workspace = SessionCoordinator.shared.snapshot.activeWorkspace
+        let liveTargets = DocumentReviewTargetResolver.targets(in: workspace, activeTabID: workspace?.activeTabID)
+        let allowed = Set(liveTargets.filter { $0.id == target.id && $0.agentPID == target.agentPID }.map(\.id))
+        let result = await activeReviewDraft.send(
+            filePath: filePath,
+            to: target.id,
+            allowed: allowed,
+            currentText: currentReviewText,
+            isDirty: isDirty
+        ) { surfaceID, text in
+            await ReviewAgentDelivery.send(text, to: surfaceID)
+        }
+
+        switch result {
+        case .sent:
+            reviewStatusMessage = "Sent to \(target.title)"
+        case .dirtyFile:
+            reviewStatusMessage = "Save file before sending comments."
+        case .needsReattachment(let unmatched):
+            reviewStatusMessage = "Reattach \(unmatched.count) comment\(unmatched.count == 1 ? "" : "s") before sending."
+        case .unavailable:
+            reviewStatusMessage = "Could not send. Check that the agent is still idle."
+        case .deliveryFailed:
+            reviewStatusMessage = "Could not send. Comments are still available."
+        }
     }
 
     // MARK: - Editing
@@ -524,6 +707,7 @@ final class FileEditorView: NSView {
         } else {
             markdownPreviewView.update(markdown: text)
         }
+        refreshReviewDrawer()
     }
 
     @objc func toggleMarkdownMode() {
@@ -545,12 +729,14 @@ final class FileEditorView: NSView {
                 tableView.isHidden = false
                 tableView.load(text: text, fileExtension: ext, resetScroll: false)
                 tableView.focus()
+                refreshReviewDrawer()
                 return
             }
             markdownPreviewView.isHidden = false
             markdownPreviewView.update(markdown: text)
             window?.makeFirstResponder(markdownPreviewView)
         }
+        refreshReviewDrawer()
     }
 
     private func updateModeButtonUI() {
@@ -611,6 +797,7 @@ final class FileEditorView: NSView {
         }
         syntaxView.symbolIndex = symbolIndex
         lspSession.open(url: URL(fileURLWithPath: filePath), text: text, fileExtension: ext)
+        refreshReviewDrawer()
     }
 
     /// Releases the LSP server and file watch when the editor panel is removed.
@@ -637,9 +824,11 @@ final class FileEditorView: NSView {
         markdownPreviewView.releaseWebView()
         closeQuickLook()
         modeToggleButton.isHidden = true
+        commentButton.isHidden = true
         quickLookContainer.isHidden = true
         messageLabel.isHidden = false
         messageLabel.stringValue = message
+        refreshReviewDrawer()
     }
 
     private func showQuickLook(url: URL) {
@@ -649,8 +838,10 @@ final class FileEditorView: NSView {
         markdownPreviewView.isHidden = true
         markdownPreviewView.releaseWebView()
         modeToggleButton.isHidden = true
+        commentButton.isHidden = true
         messageLabel.isHidden = true
         quickLookContainer.isHidden = false
+        refreshReviewDrawer()
 
         if let existing = quickLookContainer.subviews.first as? QLPreviewView {
             // Reuse existing preview view — avoids blink on file switch

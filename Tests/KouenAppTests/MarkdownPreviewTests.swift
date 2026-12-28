@@ -257,6 +257,39 @@ final class MarkdownPreviewTests: XCTestCase {
         assertJavaScript("(() => { window.copyCode = () => { window.__copyClicked=true; }; document.querySelector('.copy-btn').click(); return window.__copyClicked === true; })()", in: view)
     }
 
+    func testCommentSelectionScriptPostsQuoteAndHeadingWithoutBreakingRender() {
+        let view = MarkdownPreviewView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        let received = expectation(description: "comment callback received")
+        var captured: DocumentReviewSelection?
+        view.onRequestComment = { selection in
+            captured = selection
+            received.fulfill()
+        }
+
+        view.load(markdown: "# Architecture\n\nSelect this **important** sentence.", fileURL: nil)
+        assertJavaScript("typeof window.__kouenTriggerMarkdownComment === 'function' && document.querySelector('p') !== null", in: view)
+        view.debugEvaluateJS(
+            """
+            (() => {
+              const p = document.querySelector('#content p');
+              const range = document.createRange();
+              range.selectNodeContents(p);
+              const sel = window.getSelection();
+              sel.removeAllRanges();
+              sel.addRange(range);
+              return window.__kouenTriggerMarkdownComment(false);
+            })()
+            """
+        ) { result, error in
+            XCTAssertNil(error)
+            XCTAssertEqual(result as? Bool, true)
+        }
+
+        wait(for: [received], timeout: 5)
+        XCTAssertEqual(captured?.heading, "Architecture")
+        XCTAssertEqual(captured?.quote, "Select this important sentence.")
+    }
+
     func testDecidePolicyForCancelsUnknownSchemesAndAllowsAnchors() {
         let view = MarkdownPreviewView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         let webView = WKWebView(frame: .zero)

@@ -24,5 +24,8 @@ final class FilePreviewReleaseTests: XCTestCase {
         XCTAssertFalse(view.subviews.contains { $0 is WKWebView })
         view.update(markdown: "# again")          // must reload, not silently render nothing
         XCTAssertTrue(view.subviews.contains { $0 is WKWebView })
+        // Re-releasing after recreation must also cleanly remove the script message handler.
+        view.releaseWebView()
+        XCTAssertFalse(view.subviews.contains { $0 is WKWebView })
     }
 }
