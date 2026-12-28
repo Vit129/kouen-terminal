@@ -16,8 +16,10 @@ struct ReviewNote: Identifiable, Equatable {
         let matches = lines.indices.compactMap { index -> ReviewDiff.Line? in
             let end = index + anchor.count
             guard end <= lines.count,
-                  lines[index].hunk == lines[end - 1].hunk,
-                  lines[index..<end].map(\.text) == anchor else { return nil }
+                  lines[index].hunk == lines[end - 1].hunk else { return nil }
+            for offset in 0..<anchor.count where lines[index + offset].text != anchor[offset] {
+                return nil
+            }
             return lines[index]
         }
         if let exact = matches.first(where: { $0.line == line }) { return exact }

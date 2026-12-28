@@ -591,13 +591,14 @@ final class SyntaxTextView: NSView {
 
     private func lspPosition(characterOffset: Int) -> LSPPosition {
         let ns = textView.string as NSString
+        let limit = min(max(0, characterOffset), ns.length)
         var line = 0
         var lineStart = 0
-        ns.enumerateSubstrings(in: NSRange(location: 0, length: min(characterOffset, ns.length)), options: [.byLines, .substringNotRequired]) { _, range, _, _ in
+        for index in 0..<limit where ns.character(at: index) == 0x0A {
             line += 1
-            lineStart = NSMaxRange(range)
+            lineStart = index + 1
         }
-        return LSPPosition(line: max(0, line), character: max(0, characterOffset - lineStart))
+        return LSPPosition(line: line, character: limit - lineStart)
     }
 
     private func offset(line: Int, character: Int, in text: NSString) -> Int {
@@ -815,8 +816,10 @@ enum SyntaxHighlighter {
         return #""[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'|`[^`\\]*(?:\\.[^`\\]*)*`"#
     }
 
+    private static let cachedSyntaxKeywords: [String: [String]]? = loadSyntaxKeywords()
+
     private static func keywords(for ext: String) -> [String] {
-        if let custom = loadSyntaxKeywords(), let kw = custom[ext] { return kw }
+        if let custom = cachedSyntaxKeywords, let kw = custom[ext] { return kw }
         return defaultKeywords(for: ext)
     }
 

@@ -13,7 +13,6 @@ struct ReviewChangesView: View {
     @State private var selectedLine: ReviewDiff.Line?
     @State private var selectedRangeEnd: ReviewDiff.Line?
     @State private var liveTargets: [Target] = []
-    @State private var comment = ""
     @State private var reattaching: UUID?
     @State private var status = ""
     @State private var isLoading = false
@@ -59,13 +58,12 @@ struct ReviewChangesView: View {
                     if let file = changes.files.first(where: { $0.id == selectedFileID }) {
                         diffView(file).disabled(isSending)
                         if selectedLine != nil {
-                            HStack {
-                                TextField("Review comment", text: $comment)
-                                Button(reattaching == nil ? "Add" : "Reattach") { saveComment(in: file) }
-                                    .disabled(reattaching == nil && comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            ReviewCommentComposer(
+                                isReattaching: reattaching != nil,
+                                isSending: isSending
+                            ) { body in
+                                saveComment(in: file, body: body)
                             }
-                            .padding(8)
-                            .disabled(isSending)
                         }
                     }
                 }
@@ -89,7 +87,24 @@ struct ReviewChangesView: View {
             for await _ in WorktreeChanges.stream(root: root) { await refreshLive() }
         }
         // Commits and staging only touch `.git`, which the watcher ignores.
-        .onReceive(NotificationCenter.default.publisher(for: NotificationBus.shared.agentStateChanged)) { _ in
+        // Filter to this worktree so unrelated agents in other tabs don't trigger git reloads.
+        .onReceive(NotificationCenter.default.publisher(for: NotificationBus.shared.agentStateChanged)) { note in
+            if let changes,
+               let surfaceID = note.userInfo?["surfaceID"] as? String {
+                let isInWorktree = liveTargets.contains { $0.id.uuidString == surfaceID }
+                    || (SessionCoordinator.shared.snapshot.activeWorkspace?.sessions ?? []).contains { session in
+                        session.tabs.contains { tab in
+                            tab.rootPane.allLeaves().contains { leaf in
+                                leaf.surfaces.contains { surface in
+                                    guard surface.id.uuidString == surfaceID,
+                                          let cwd = surface.cwd else { return false }
+                                    return cwd == changes.root || cwd.hasPrefix(changes.root + "/")
+                                }
+                            }
+                        }
+                    }
+                guard isInWorktree else { return }
+            }
             Task { await refreshLive() }
         }
         .onChange(of: isComposing) { _, composing in
@@ -186,7 +201,7 @@ struct ReviewChangesView: View {
         }
     }
 
-    private func saveComment(in file: ReviewDiff.File) {
+    private func saveComment(in file: ReviewDiff.File, body: String) {
         let selected = file.lines.filter(isSelected)
         guard let first = selected.first else { return }
         let text = selected.map(\.text).joined(separator: "\n")
@@ -199,11 +214,10 @@ struct ReviewChangesView: View {
             status = ""
         } else {
             draft.notes.append(ReviewNote(path: file.path, kind: file.kind, line: first.line,
-                text: text, body: comment.trimmingCharacters(in: .whitespacesAndNewlines)))
+                text: text, body: body.trimmingCharacters(in: .whitespacesAndNewlines)))
         }
         self.selectedLine = nil
         selectedRangeEnd = nil
-        comment = ""
     }
 
     private func isSelected(_ line: ReviewDiff.Line) -> Bool {
@@ -319,5 +333,27 @@ struct ReviewChangesView: View {
         case .deliveryFailed:
             status = "Could not send. The review draft is still available."
         }
+    }
+}
+
+/// Isolated composer so typing never re-evaluates `commentsView` or `note.match(in:)`.
+private struct ReviewCommentComposer: View {
+    let isReattaching: Bool
+    let isSending: Bool
+    let onSubmit: (String) -> Void
+
+    @State private var comment = ""
+
+    var body: some View {
+        HStack {
+            TextField("Review comment", text: $comment)
+            Button(isReattaching ? "Reattach" : "Add") {
+                onSubmit(comment)
+                comment = ""
+            }
+            .disabled(isReattaching == false && comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(8)
+        .disabled(isSending)
     }
 }

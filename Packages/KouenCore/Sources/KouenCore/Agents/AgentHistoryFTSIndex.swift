@@ -843,6 +843,10 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
         guard let db else { return }
 
         inTransaction("indexSessionsBatch") {
+            // Skip individual items whose transcript/cursor changed mid-index rather than
+            // throwing and rolling back the entire batch.
+            var validItems: [SessionIndexItem] = []
+            validItems.reserveCapacity(itemsToIndex.count)
             for item in itemsToIndex {
                 let isExpired = isOlderThan(retentionMaxAge, mtime: item.mtime, referenceDate: now)
                 let isCapped = !isExpired && isOlderThan(fullTranscriptMaxAge, mtime: item.mtime, referenceDate: now)
@@ -850,13 +854,17 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
                 if !isExpired, !isCapped, let update = item.incremental {
                     guard current?.offset == update.previous?.offset, current?.digest == update.previous?.digest,
                           update.fileSize == item.fileSize, update.matches(path: item.transcriptPath),
-                          item.transcriptModifiedAt.map({ $0 == update.modified }) ?? true else { throw CocoaError(.fileWriteUnknown) }
+                          item.transcriptModifiedAt.map({ $0 == update.modified }) ?? true else {
+                        continue
+                    }
                 }
                 if isExpired || isCapped || item.incremental?.append != true {
                     try deleteRows([item.sessionID], from: ["session_fts", "session_fts_cursor"], context: "batch reindex delete")
                 }
                 try deleteRows([item.sessionID], from: ["session_index_meta"], context: "batch metadata delete")
+                validItems.append(item)
             }
+            guard !validItems.isEmpty else { return }
 
             let insertFtsSQL = """
             INSERT INTO session_fts(session_id, title, first_prompt, full_transcript, git_branch, repo_name, agent, files_edited, tools_called)
@@ -868,7 +876,7 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
                 throw CocoaError(.fileWriteUnknown)
             }
             defer { sqlite3_finalize(insertFtsStmt) }
-            for item in itemsToIndex {
+            for item in validItems {
                 if isOlderThan(retentionMaxAge, mtime: item.mtime, referenceDate: now) {
                     continue
                 }
@@ -916,7 +924,7 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
             var cursorStmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, cursorSQL, -1, &cursorStmt, nil) == SQLITE_OK, let cursorStmt else { throw CocoaError(.fileWriteUnknown) }
             defer { sqlite3_finalize(cursorStmt) }
-            for item in itemsToIndex {
+            for item in validItems {
                 let isExpired = isOlderThan(retentionMaxAge, mtime: item.mtime, referenceDate: now)
                 let isCapped = !isExpired && isOlderThan(fullTranscriptMaxAge, mtime: item.mtime, referenceDate: now)
                 guard !isExpired, !isCapped, let update = item.incremental else { continue }
@@ -935,7 +943,7 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
                 throw CocoaError(.fileWriteUnknown)
             }
             defer { sqlite3_finalize(insertMetaStmt) }
-            for item in itemsToIndex {
+            for item in validItems {
                 sqlite3_reset(insertMetaStmt)
                 sqlite3_bind_text(insertMetaStmt, 1, item.sessionID, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
                 sqlite3_bind_text(insertMetaStmt, 2, item.transcriptPath, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))

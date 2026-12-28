@@ -328,6 +328,77 @@ final class BrowserPaneViewTests: XCTestCase {
         XCTAssertEqual(BrowserPaneView.cssSelector(for: info), "div")
     }
 
+    func testCssSelectorPrefersUniqueSelectorPath() {
+        let info = BrowserPaneView.DesignModeElementInfo(
+            tag: "h2",
+            id: "",
+            className: "",
+            styles: [:],
+            selectorPath: "div.card:nth-of-type(2) > h2"
+        )
+        XCTAssertEqual(BrowserPaneView.cssSelector(for: info), "div.card:nth-of-type(2) > h2")
+    }
+
+    func testDesignModeElementInfoDecodesLegacyPayload() throws {
+        let json = #"{"tag":"h2","id":"","className":"","styles":{"color":"rgb(255, 0, 0)"}}"#
+        let info = try JSONDecoder().decode(BrowserPaneView.DesignModeElementInfo.self, from: Data(json.utf8))
+        XCTAssertEqual(info.tag, "h2")
+        XCTAssertNil(info.selectorPath)
+        XCTAssertNil(info.textPreview)
+        XCTAssertEqual(info.styles["color"], "rgb(255, 0, 0)")
+    }
+
+    func testDesignModeSubtitleAndPromptIncludeLocationAndChangedDiff() {
+        let original = ["color": "rgb(242, 242, 245)", "fontSize": "24px"]
+        let updated = ["color": "rgb(255, 0, 0)", "fontSize": "24px"]
+        let info = BrowserPaneView.DesignModeElementInfo(
+            tag: "h2",
+            id: "",
+            className: "",
+            styles: original,
+            selectorPath: "div.card:nth-of-type(2) > h2",
+            textPreview: "Simulated Claude Artifact Embed",
+            htmlSnippet: "<h2>Simulated Claude Artifact Embed</h2>",
+            heading: "Release Dashboard Mock",
+            url: "http://127.0.0.1:8765/artifact-preview.html"
+        )
+        let subtitle = BrowserPaneView.designModeSubtitle(info: info, pageURL: info.url ?? "")
+        XCTAssertTrue(subtitle.contains("\"Simulated Claude Artifact Embed\""))
+        XCTAssertTrue(subtitle.contains("section \"Release Dashboard Mock\""))
+        XCTAssertTrue(subtitle.contains("127.0.0.1/artifact-preview.html"))
+
+        let prompt = BrowserPaneView.formatDesignModePrompt(
+            info: info,
+            selector: BrowserPaneView.cssSelector(for: info),
+            pageURL: info.url ?? "",
+            originalStyles: original,
+            currentStyles: updated
+        )
+        XCTAssertTrue(prompt.contains("Page: http://127.0.0.1:8765/artifact-preview.html"))
+        XCTAssertTrue(prompt.contains("Section: \"Release Dashboard Mock\""))
+        XCTAssertTrue(prompt.contains("Target Element: `div.card:nth-of-type(2) > h2`"))
+        XCTAssertTrue(prompt.contains("Text: \"Simulated Claude Artifact Embed\""))
+        XCTAssertTrue(prompt.contains("<h2>Simulated Claude Artifact Embed</h2>"))
+        XCTAssertTrue(prompt.contains("Updated CSS (changed properties only):"))
+        XCTAssertTrue(prompt.contains("color: rgb(255, 0, 0); /* was: rgb(242, 242, 245) */"))
+        XCTAssertFalse(prompt.contains("font-size:"))
+    }
+
+    func testDesignModePromptFallsBackToAllStylesWhenUnchanged() {
+        let styles = ["color": "rgb(242, 242, 245)", "fontSize": "24px"]
+        let info = BrowserPaneView.DesignModeElementInfo(tag: "h2", id: "", className: "", styles: styles)
+        let prompt = BrowserPaneView.formatDesignModePrompt(
+            info: info,
+            selector: "div.card > h2",
+            pageURL: "",
+            originalStyles: styles,
+            currentStyles: styles
+        )
+        XCTAssertTrue(prompt.contains("Current CSS:"))
+        XCTAssertTrue(prompt.contains("color: rgb(242, 242, 245);"))
+        XCTAssertTrue(prompt.contains("font-size: 24px;"))
+    }
+
     func testViewSourceButtonVisibleOnlyForLocalHTML() {
         let mockWebView = MockWebView(frame: .zero, configuration: WKWebViewConfiguration())
         let testURL = URL(string: "https://example.com/test")!

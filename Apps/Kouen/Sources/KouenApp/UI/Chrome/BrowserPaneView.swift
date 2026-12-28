@@ -58,8 +58,11 @@ public final class BrowserPaneView: NSView {
     var onRequestCommentForTest: ((BrowserReviewSelection) -> Void)?
     /// Style fields currently shown in the popover, keyed by CSS property — read back on
     /// "Copy CSS", kept in sync as the user edits each field.
+    private var designModeOriginalStyles: [String: String] = [:]
     private var designModeCurrentStyles: [String: String] = [:]
     private var designModeCurrentSelector = ""
+    private var designModeCurrentInfo: DesignModeElementInfo?
+    private var designModeCurrentURL = ""
     public static var lastDesignModeInfo: [String: Any]?
     /// Called when user taps the close (×) button in the toolbar.
     public var onClosePaneRequested: (() -> Void)?
@@ -262,7 +265,10 @@ public final class BrowserPaneView: NSView {
         if size.width > 0, size.height > 0, size != lastLaidOutWebViewSize {
             lastLaidOutWebViewSize = size
             if window != nil {
-                forceRepaint()
+                // Resize-driven layouts (e.g. docked Web Inspector / DOM splitter or drawer
+                // toggles) only need a redraw — running `kickCompositorRelayout` here bounces
+                // `magnification` by +1%/-1% and causes visible web↔DOM jitter.
+                webView.setNeedsDisplay(webView.bounds)
             }
         }
     }
@@ -333,7 +339,7 @@ public final class BrowserPaneView: NSView {
         closePaneButton.setAccessibilityIdentifier("browser-close-button")
         closePaneButton.toolTip = "Close Browser Pane"
 
-        for btn in [backButton, forwardButton, reloadStopButton, closePaneButton, viewSourceButton, darkModeButton, commentButton, designModeButton] {
+        for btn in [backButton, forwardButton, reloadStopButton, closePaneButton, viewSourceButton, darkModeButton, designModeButton] {
             btn.setContentHuggingPriority(.required, for: .horizontal)
             btn.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
@@ -347,14 +353,9 @@ public final class BrowserPaneView: NSView {
         darkModeButton.setAccessibilityIdentifier("browser-copy-url-button")
         darkModeButton.toolTip = "Copy URL"
 
-        configureNavigationButton(commentButton, symbolName: "text.bubble", action: #selector(commentButtonClicked))
-        commentButton.setAccessibilityIdentifier("browser-comment-button")
-        commentButton.contentTintColor = KouenDesign.chrome.accent
-        commentButton.toolTip = "Comment Mode ON — select text to comment, click to toggle, or press ⌥⌘M"
-
-        configureNavigationButton(designModeButton, symbolName: "cursorarrow.rays", action: #selector(designModeClicked))
+        configureNavigationButton(designModeButton, symbolName: "cursorarrow.square", action: #selector(designModeClicked))
         designModeButton.setAccessibilityIdentifier("browser-design-mode-button")
-        designModeButton.toolTip = "Design Mode — click an element to preview/edit its style"
+        designModeButton.toolTip = "Pick Element (DOM) — click any element (including iframes) to comment (select text or ⌥⌘M)"
 
         // URL Text Field container & configuration
         let urlContainer = NSView()
@@ -404,7 +405,7 @@ public final class BrowserPaneView: NSView {
         trailingSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
         trailingSpacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
 
-        let toolbarStack = NSStackView(views: [backButton, forwardButton, reloadStopButton, leadingSpacer, urlContainer, trailingSpacer, viewSourceButton, darkModeButton, commentButton, designModeButton, closePaneButton])
+        let toolbarStack = NSStackView(views: [backButton, forwardButton, reloadStopButton, leadingSpacer, urlContainer, trailingSpacer, viewSourceButton, darkModeButton, designModeButton, closePaneButton])
         toolbarStack.orientation = .horizontal
         toolbarStack.spacing = 6
         toolbarStack.edgeInsets = NSEdgeInsets(top: 2, left: 2, bottom: 2, right: 8)
@@ -421,7 +422,6 @@ public final class BrowserPaneView: NSView {
             forwardButton.widthAnchor.constraint(equalToConstant: 24),
             reloadStopButton.widthAnchor.constraint(equalToConstant: 24),
             darkModeButton.widthAnchor.constraint(equalToConstant: 24),
-            commentButton.widthAnchor.constraint(equalToConstant: 24),
             designModeButton.widthAnchor.constraint(equalToConstant: 24),
             closePaneButton.widthAnchor.constraint(equalToConstant: 24),
             urlContainer.widthAnchor.constraint(greaterThanOrEqualToConstant: 240),
@@ -892,16 +892,27 @@ public final class BrowserPaneView: NSView {
         // (native callback for a click-selection) is registered up front here.
         controller0.add(WeakScriptMessageHandler(self), name: "kouenDesignModeSelect")
 
-        // Page / Artifact comments: zero DOM mutation and no silent selection tracking.
-        // The script stays dormant in every frame (including nested cross-origin iframes
-        // such as claude.ai artifacts) until the user clicks the toolbar Comment button,
-        // which broadcasts `{ __kouen: 'requestComment' }` across frames.
+        // Page / Artifact comments + cross-frame DOM Element Picker:
+        // Zero DOM mutation and no mousemove/click listeners until active.
+        // Runs in every frame (including nested cross-origin / srcdoc iframes).
         let commentJS = "(function() {\n\(Self.oauthGuardJS)\n" + #"""
           if (window.__kouenBrowserCommentInstalled) return;
           window.__kouenBrowserCommentInstalled = true;
 
           var enabled = true;
+          var pickerEnabled = false;
           var pill = null;
+          var pickerOverlay = null;
+          var styleProps = ['color','backgroundColor','fontSize','fontWeight','padding','margin','border','width','height'];
+
+          function collapse(s, maxLen) {
+            var out = (s || '').replace(/\s+/g, ' ').trim();
+            return out.length > maxLen ? out.slice(0, maxLen) + '…' : out;
+          }
+
+          function escapeIdent(s) {
+            return (window.CSS && CSS.escape) ? CSS.escape(s) : s.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+          }
 
           function ensurePill() {
             if (pill) return pill;
@@ -949,54 +960,154 @@ public final class BrowserPaneView: NSView {
               var prev = el.previousElementSibling;
               while (prev) {
                 if (/^H[1-6]$/.test(prev.tagName)) {
-                  return (prev.textContent || '').trim().slice(0, 200);
+                  return collapse(prev.textContent, 200);
                 }
                 var nested = prev.querySelectorAll ? prev.querySelectorAll('h1,h2,h3,h4,h5,h6') : [];
                 if (nested.length > 0) {
-                  return (nested[nested.length - 1].textContent || '').trim().slice(0, 200);
+                  return collapse(nested[nested.length - 1].textContent, 200);
                 }
                 prev = prev.previousElementSibling;
               }
               if (/^H[1-6]$/.test(el.tagName)) {
-                return (el.textContent || '').trim().slice(0, 200);
+                return collapse(el.textContent, 200);
               }
               el = el.parentElement;
             }
             return '';
           }
 
-          function cssSelector(node) {
+          function buildUniqueSelector(node) {
             var el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
-            if (!el) return '';
-            if (el.id) return ('#' + el.id).slice(0, 200);
-            var tag = (el.tagName || '').toLowerCase();
-            var cls = (typeof el.className === 'string' ? el.className : '')
-              .trim()
-              .split(/\s+/)
-              .filter(Boolean)
-              .slice(0, 3)
-              .join('.');
-            return (cls ? (tag + '.' + cls) : tag).slice(0, 200);
+            if (!el || el.nodeType !== 1) return '';
+            if (el.id) return ('#' + escapeIdent(el.id)).slice(0, 200);
+            var parts = [];
+            var cur = el;
+            while (cur && cur.nodeType === 1 && cur !== document.documentElement && cur !== document.body && parts.length < 6) {
+              if (cur.id) {
+                parts.unshift('#' + escapeIdent(cur.id));
+                break;
+              }
+              var part = (cur.tagName || '').toLowerCase();
+              var rawClass = (typeof cur.className === 'string') ? cur.className : (cur.getAttribute('class') || '');
+              var cls = rawClass.split(/\s+/).filter(function(c) { return c && c.indexOf('__kouen') !== 0 && c.indexOf('kouen-browser-') !== 0; }).slice(0, 2);
+              if (cls.length) part += '.' + cls.map(escapeIdent).join('.');
+              var parent = cur.parentElement;
+              if (parent) {
+                var sameTag = Array.prototype.filter.call(parent.children, function(ch) { return ch.tagName === cur.tagName; });
+                if (sameTag.length > 1) {
+                  part += ':nth-of-type(' + (sameTag.indexOf(cur) + 1) + ')';
+                }
+              }
+              parts.unshift(part);
+              cur = parent;
+            }
+            return (parts.length ? parts.join(' > ') : (el.tagName || '').toLowerCase()).slice(0, 200);
           }
 
-          function selectionPayload() {
+          function readElementStyles(el) {
+            var cs = getComputedStyle(el);
+            var styles = {};
+            styleProps.forEach(function(p) { styles[p] = cs[p]; });
+            return styles;
+          }
+
+          function clearDesignRefs() {
+            document.querySelectorAll('[data-kouen-design-ref]').forEach(function(n) {
+              n.removeAttribute('data-kouen-design-ref');
+            });
+          }
+
+          function ensurePickerOverlay() {
+            if (pickerOverlay) return pickerOverlay;
+            var ov = document.createElement('div');
+            ov.id = '__kouenDesignOverlay';
+            ov.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;' +
+              'border:2px solid #2563eb;background:rgba(37,99,235,0.08);display:none;';
+            document.documentElement.appendChild(ov);
+            pickerOverlay = ov;
+            return ov;
+          }
+
+          function onPickerMove(e) {
+            if (!pickerEnabled || !e.target || e.target.nodeType !== 1) return;
+            var ov = ensurePickerOverlay();
+            var r = e.target.getBoundingClientRect();
+            ov.style.display = 'block';
+            ov.style.left = r.x + 'px';
+            ov.style.top = r.y + 'px';
+            ov.style.width = r.width + 'px';
+            ov.style.height = r.height + 'px';
+          }
+
+          function onPickerClick(e) {
+            if (!pickerEnabled || !e.target || e.target.nodeType !== 1) return;
+            e.preventDefault();
+            e.stopPropagation();
+            clearDesignRefs();
+            var el = e.target;
+            var cleanHTML = collapse(el.outerHTML, 240);
+            el.setAttribute('data-kouen-design-ref', '1');
+            var info = {
+              tag: (el.tagName || '').toLowerCase(),
+              id: el.id || '',
+              className: (typeof el.className === 'string') ? el.className : (el.getAttribute('class') || ''),
+              styles: readElementStyles(el),
+              selectorPath: buildUniqueSelector(el),
+              textPreview: collapse(el.innerText || el.textContent, 120),
+              htmlSnippet: cleanHTML,
+              heading: nearestHeading(el),
+              url: String(window.location.href || '').slice(0, 2000)
+            };
+            setPickerEnabledLocal(false);
+            var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.kouenDesignModeSelect;
+            if (handler) {
+              handler.postMessage(info);
+            }
+          }
+
+          function setPickerEnabledLocal(active) {
+            var next = Boolean(active);
+            if (next === pickerEnabled) return;
+            pickerEnabled = next;
+            if (pickerEnabled) {
+              hidePill();
+              ensurePickerOverlay();
+              document.addEventListener('mousemove', onPickerMove, true);
+              document.addEventListener('click', onPickerClick, true);
+            } else {
+              document.removeEventListener('mousemove', onPickerMove, true);
+              document.removeEventListener('click', onPickerClick, true);
+              if (pickerOverlay) {
+                pickerOverlay.remove();
+                pickerOverlay = null;
+              }
+            }
+          }
+
+          function selectionPayload(includeMetadata) {
             var sel = window.getSelection();
             if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
             var quote = (sel.toString() || '').trim().slice(0, 1000);
             if (!quote) return null;
             var range = sel.getRangeAt(0);
+            var startEl = range.startContainer && range.startContainer.nodeType === 1
+              ? range.startContainer
+              : (range.startContainer ? range.startContainer.parentElement : null);
             return {
-              url: String(window.location.href || '').slice(0, 2000),
+              url: includeMetadata ? String(window.location.href || '').slice(0, 2000) : '',
               quote: quote,
-              heading: nearestHeading(range.startContainer) || null,
-              selector: cssSelector(range.startContainer) || null,
+              heading: includeMetadata ? (nearestHeading(range.startContainer) || null) : null,
+              selector: includeMetadata ? (buildUniqueSelector(range.startContainer) || null) : null,
+              htmlSnippet: (includeMetadata && startEl) ? collapse(startEl.outerHTML, 240) : null,
               rect: range.getBoundingClientRect()
             };
           }
 
           function updatePill() {
-            if (!enabled) { hidePill(); return; }
-            var payload = selectionPayload();
+            if (!enabled || pickerEnabled) { hidePill(); return; }
+            var sel = window.getSelection();
+            if (!sel || sel.isCollapsed) { hidePill(); return; }
+            var payload = selectionPayload(false);
             if (!payload || !payload.rect || (payload.rect.width === 0 && payload.rect.height === 0)) {
               hidePill();
               return;
@@ -1020,13 +1131,14 @@ public final class BrowserPaneView: NSView {
 
           function postSelectionIfAny(isDirect) {
             var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.kouenBrowserComment;
-            var payload = selectionPayload();
+            var payload = selectionPayload(true);
             if (payload && handler) {
               handler.postMessage({
                 url: payload.url,
                 quote: payload.quote,
                 heading: payload.heading,
                 selector: payload.selector,
+                htmlSnippet: payload.htmlSnippet,
                 source: isDirect ? 'pill' : 'shortcut'
               });
               return true;
@@ -1042,12 +1154,35 @@ public final class BrowserPaneView: NSView {
             return enabled;
           };
 
+          window.__kouenSetElementPickerEnabled = function(value, clearRefs) {
+            var next = Boolean(value);
+            setPickerEnabledLocal(next);
+            if (clearRefs) clearDesignRefs();
+            broadcastToChildFrames({ __kouen: 'setElementPicker', enabled: next, clearRefs: Boolean(clearRefs) });
+            return next;
+          };
+
+          window.__kouenApplyElementStyle = function(prop, value) {
+            var el = document.querySelector('[data-kouen-design-ref]');
+            if (el) {
+              el.style[prop] = value;
+            }
+            broadcastToChildFrames({ __kouen: 'applyElementStyle', prop: prop, value: value });
+          };
+
           window.__kouenTriggerBrowserComment = function() {
             return postSelectionIfAny(false);
           };
 
-          document.addEventListener('mouseup', function() { setTimeout(updatePill, 0); }, true);
-          document.addEventListener('keyup', function() { setTimeout(updatePill, 0); }, true);
+          function schedulePillUpdate() {
+            if (!enabled || pickerEnabled) { hidePill(); return; }
+            var sel = window.getSelection();
+            if (!sel || sel.isCollapsed) { hidePill(); return; }
+            setTimeout(updatePill, 0);
+          }
+
+          document.addEventListener('mouseup', schedulePillUpdate, true);
+          document.addEventListener('keyup', schedulePillUpdate, true);
           document.addEventListener('selectionchange', function() {
             var sel = window.getSelection();
             if (!sel || sel.isCollapsed) hidePill();
@@ -1062,6 +1197,14 @@ public final class BrowserPaneView: NSView {
               enabled = Boolean(event.data.enabled);
               if (!enabled) hidePill();
               broadcastToChildFrames({ __kouen: 'setCommentEnabled', enabled: enabled });
+            } else if (event.data.__kouen === 'setElementPicker') {
+              setPickerEnabledLocal(Boolean(event.data.enabled));
+              if (event.data.clearRefs) clearDesignRefs();
+              broadcastToChildFrames({ __kouen: 'setElementPicker', enabled: Boolean(event.data.enabled), clearRefs: Boolean(event.data.clearRefs) });
+            } else if (event.data.__kouen === 'applyElementStyle') {
+              var el = document.querySelector('[data-kouen-design-ref]');
+              if (el && event.data.prop) el.style[event.data.prop] = event.data.value;
+              broadcastToChildFrames({ __kouen: 'applyElementStyle', prop: event.data.prop, value: event.data.value });
             }
           }, false);
         })();
@@ -1082,7 +1225,7 @@ public final class BrowserPaneView: NSView {
     // fires only when a nested frame exists and its content is laid out — not on a blind
     // timer. P35 investigation, 2026-07-06, see agent-memory/knowledge/ui/browser-pane.md.
     private func kickCompositorRelayout(for webView: WKWebView) {
-        guard !isDisposed, webView.allowsMagnification else { return }
+        guard !isDisposed, !inLiveResize, webView.allowsMagnification else { return }
         let key = ObjectIdentifier(webView)
         let inFlight = compositorKicks[key]
         let base = inFlight?.base ?? webView.magnification
@@ -1257,58 +1400,8 @@ public final class BrowserPaneView: NSView {
         return (try? JSONDecoder().decode([BrowserNetworkEntry].self, from: data)) ?? []
     }
 
-    /// Design Mode (M3): hover-highlight + click-to-select. Injected on demand via
-    /// `evaluateJS` when the human toggles the mode on — not a persistent `WKUserScript`,
-    /// unlike console/network capture, since it should only run while the panel is open.
-    /// Selected element gets a `data-kouen-design-ref` marker so a later style edit can
-    /// re-find it without re-selecting (same technique `snapshot()` uses with
-    /// `data-kouen-ref`, scoped separately so the two features never collide).
-    private static let designModeEnableJS = """
-    (function(){
-      if (window.__kouenDesignModeActive) return;
-      window.__kouenDesignModeActive = true;
-      var overlay = document.createElement('div');
-      overlay.id = '__kouenDesignOverlay';
-      overlay.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;' +
-        'border:2px solid #2563eb;background:rgba(37,99,235,0.08);display:none;';
-      document.documentElement.appendChild(overlay);
-      function onMove(e) {
-        var r = e.target.getBoundingClientRect();
-        overlay.style.display = 'block';
-        overlay.style.left = r.x + 'px';
-        overlay.style.top = r.y + 'px';
-        overlay.style.width = r.width + 'px';
-        overlay.style.height = r.height + 'px';
-      }
-      function onClick(e) {
-        e.preventDefault(); e.stopPropagation();
-        document.querySelectorAll('[data-kouen-design-ref]').forEach(function(n){n.removeAttribute('data-kouen-design-ref');});
-        var el = e.target;
-        el.setAttribute('data-kouen-design-ref', '1');
-        var cs = getComputedStyle(el);
-        var props = ['color','backgroundColor','fontSize','fontWeight','padding','margin','border','width','height'];
-        var styles = {};
-        props.forEach(function(p){ styles[p] = cs[p]; });
-        window.webkit.messageHandlers.kouenDesignModeSelect.postMessage({
-          tag: el.tagName.toLowerCase(),
-          id: el.id || '',
-          className: el.getAttribute('class') || '',
-          styles: styles
-        });
-      }
-      document.addEventListener('mousemove', onMove, true);
-      document.addEventListener('click', onClick, true);
-      window.__kouenDesignModeCleanup = function(){
-        document.removeEventListener('mousemove', onMove, true);
-        document.removeEventListener('click', onClick, true);
-        document.querySelectorAll('[data-kouen-design-ref]').forEach(function(n){n.removeAttribute('data-kouen-design-ref');});
-        overlay.remove();
-        window.__kouenDesignModeActive = false;
-        delete window.__kouenDesignModeCleanup;
-      };
-    })();
-    """
-
+    /// Cross-frame Element Picker lives inside `commentJS` (`forMainFrameOnly: false`)
+    /// so hovering/picking works in both the main document and nested `srcdoc` / cross-origin iframes.
     private static let designModeStyleProps = [
         "color", "backgroundColor", "fontSize", "fontWeight", "padding", "margin", "border", "width", "height",
     ]
@@ -1318,6 +1411,33 @@ public final class BrowserPaneView: NSView {
         let id: String
         let className: String
         let styles: [String: String]
+        let selectorPath: String?
+        let textPreview: String?
+        let htmlSnippet: String?
+        let heading: String?
+        let url: String?
+
+        init(
+            tag: String,
+            id: String,
+            className: String,
+            styles: [String: String],
+            selectorPath: String? = nil,
+            textPreview: String? = nil,
+            htmlSnippet: String? = nil,
+            heading: String? = nil,
+            url: String? = nil
+        ) {
+            self.tag = tag
+            self.id = id
+            self.className = className
+            self.styles = styles
+            self.selectorPath = selectorPath
+            self.textPreview = textPreview
+            self.htmlSnippet = htmlSnippet
+            self.heading = heading
+            self.url = url
+        }
     }
 
     private func configureNavigationButton(_ button: SoftIconButton, symbolName: String, action: Selector) {
@@ -1401,14 +1521,28 @@ public final class BrowserPaneView: NSView {
         }
     }
 
+    private func resolvedPageURL(from raw: String?) -> String {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (trimmed.isEmpty || trimmed == "about:srcdoc")
+            ? (webView.url?.absoluteString ?? "")
+            : trimmed
+    }
+
     private func handleBrowserCommentMessage(_ body: Any) {
         guard let dict = body as? [String: Any],
               let quote = dict["quote"] as? String else { return }
-        let url = (dict["url"] as? String) ?? (webView.url?.absoluteString ?? "")
+        let url = resolvedPageURL(from: dict["url"] as? String)
         let heading = dict["heading"] as? String
         let selector = dict["selector"] as? String
+        let htmlSnippet = dict["htmlSnippet"] as? String
         let source = dict["source"] as? String
-        let selection = BrowserReviewSelection(url: url, quote: quote, heading: heading, selector: selector)
+        let selection = BrowserReviewSelection(
+            url: url,
+            quote: quote,
+            heading: heading,
+            selector: selector,
+            htmlSnippet: htmlSnippet
+        )
         // Accept direct floating-pill clicks anytime; for ⌥⌘M broadcasts, first reply wins.
         guard source == "pill" || awaitingCommentReply || onRequestCommentForTest != nil else { return }
         pendingCommentFallbackTask?.cancel()
@@ -1430,9 +1564,18 @@ public final class BrowserPaneView: NSView {
     private func makeReviewDrawerView() -> BrowserReviewDrawerView {
         let draft = activeReviewDraft
         return BrowserReviewDrawerView(
+            paneID: paneID,
             draft: draft,
             isSending: isSendingReviewComment,
+            isElementPickerActive: isDesignModeActive,
             statusMessage: reviewStatusMessage,
+            onToggleElementPicker: { [weak self] in
+                self?.designModeClicked()
+            },
+            onEditDOMStyles: { [weak self] in
+                guard let self, let info = self.designModeCurrentInfo else { return }
+                self.showDesignModePopover(for: info)
+            },
             onAdd: { [weak self] body in
                 guard let self else { return }
                 if draft.addNote(body: body) {
@@ -1442,6 +1585,8 @@ public final class BrowserPaneView: NSView {
             },
             onCancelComposing: { [weak self] in
                 draft.cancelComposing()
+                self?.designModePopover?.close()
+                self?.designModePopover = nil
                 self?.refreshReviewDrawer()
             },
             onSend: { [weak self] target in
@@ -1491,8 +1636,10 @@ public final class BrowserPaneView: NSView {
             refreshReviewDrawer()
         }
 
-        let workspace = SessionCoordinator.shared.snapshot.activeWorkspace
-        let liveTargets = DocumentReviewTargetResolver.targets(in: workspace, activeTabID: workspace?.activeTabID)
+        let liveTargets = DocumentReviewTargetResolver.targets(
+            in: SessionCoordinator.shared.snapshot,
+            owner: .browserPane(paneID)
+        )
         let allowed = Set(liveTargets.filter { $0.id == target.id && $0.agentPID == target.agentPID }.map(\.id))
         let result = await activeReviewDraft.send(to: target.id, allowed: allowed) { surfaceID, text in
             await ReviewAgentDelivery.send(text, to: surfaceID)
@@ -1507,7 +1654,7 @@ public final class BrowserPaneView: NSView {
         }
     }
 
-    // MARK: - Design Mode (M3)
+    // MARK: - Unified DOM Element Picker & Live CSS (C + B)
 
     @objc private func designModeClicked() {
         if isDesignModeActive {
@@ -1516,8 +1663,9 @@ public final class BrowserPaneView: NSView {
         }
         isDesignModeActive = true
         designModeButton.contentTintColor = KouenDesign.chrome.accent
+        refreshReviewDrawer()
         Task { @MainActor [weak self] in
-            _ = try? await self?.evaluateJS(Self.designModeEnableJS)
+            _ = try? await self?.evaluateJS("window.__kouenSetElementPickerEnabled && window.__kouenSetElementPickerEnabled(true, false)")
         }
     }
 
@@ -1528,8 +1676,9 @@ public final class BrowserPaneView: NSView {
         designModeButton.contentTintColor = KouenDesign.chrome.textSecondary
         designModePopover?.close()
         designModePopover = nil
+        refreshReviewDrawer()
         Task { @MainActor [weak self] in
-            _ = try? await self?.evaluateJS("window.__kouenDesignModeCleanup && window.__kouenDesignModeCleanup()")
+            _ = try? await self?.evaluateJS("window.__kouenSetElementPickerEnabled && window.__kouenSetElementPickerEnabled(false, true)")
         }
     }
 
@@ -1539,100 +1688,266 @@ public final class BrowserPaneView: NSView {
               let data = try? JSONSerialization.data(withJSONObject: body),
               let info = try? JSONDecoder().decode(DesignModeElementInfo.self, from: data)
         else { return }
-        showDesignModePopover(for: info)
+        isDesignModeActive = false
+        designModeButton.contentTintColor = KouenDesign.chrome.textSecondary
+        Task { @MainActor [weak self] in
+            // Turn off picker overlay across all frames while keeping data-kouen-design-ref for live CSS edits.
+            _ = try? await self?.evaluateJS("window.__kouenSetElementPickerEnabled && window.__kouenSetElementPickerEnabled(false, false)")
+        }
+        pinElementToComments(info)
     }
 
-    private func showDesignModePopover(for info: DesignModeElementInfo) {
+    private func pinElementToComments(_ info: DesignModeElementInfo) {
+        designModeOriginalStyles = info.styles
         designModeCurrentStyles = info.styles
+        designModeCurrentInfo = info
         designModeCurrentSelector = Self.cssSelector(for: info)
+        designModeCurrentURL = resolvedPageURL(from: info.url)
         Self.lastDesignModeInfo = [
             "selector": designModeCurrentSelector,
+            "selectorPath": info.selectorPath ?? "",
             "tag": info.tag,
             "id": info.id,
             "className": info.className,
+            "textPreview": info.textPreview ?? "",
+            "htmlSnippet": info.htmlSnippet ?? "",
+            "heading": info.heading ?? "",
+            "url": designModeCurrentURL,
             "styles": info.styles
         ]
         designModePopover?.close()
+        designModePopover = nil
 
-        var title = info.tag
-        if !info.id.isEmpty { title += "#\(info.id)" }
-        else if let firstClass = info.className.split(separator: " ").first { title += ".\(firstClass)" }
+        let cssBlock = Self.formatDesignModeCSSBlock(
+            selector: designModeCurrentSelector,
+            originalStyles: designModeOriginalStyles,
+            currentStyles: designModeCurrentStyles,
+            includeOnlyChangedIfAny: true
+        )
+        let selection = BrowserReviewSelection(
+            url: designModeCurrentURL,
+            quote: info.textPreview ?? "",
+            heading: info.heading,
+            selector: designModeCurrentSelector,
+            htmlSnippet: info.htmlSnippet,
+            styles: info.styles,
+            cssDiff: cssBlock,
+            isElementPin: true
+        )
+        if let hook = onRequestCommentForTest {
+            hook(selection)
+            return
+        }
+        reviewStatusMessage = ""
+        activeReviewDraft.beginComment(selection: selection)
+        refreshReviewDrawer()
+    }
+
+    private func showDesignModePopover(for info: DesignModeElementInfo) {
+        designModePopover?.close()
+        let targets = DocumentReviewTargetResolver.targets(
+            in: SessionCoordinator.shared.snapshot,
+            owner: .browserPane(paneID)
+        )
+        let title = designModeCurrentSelector
+        let subtitle = Self.designModeSubtitle(info: info, pageURL: designModeCurrentURL)
 
         let popover = NSPopover()
         popover.behavior = .transient
         popover.contentViewController = DesignModePopoverViewController(
-            title: title, properties: Self.designModeStyleProps, styles: info.styles,
+            title: title,
+            subtitle: subtitle,
+            properties: Self.designModeStyleProps,
+            styles: designModeCurrentStyles,
+            targets: targets,
             onStyleChanged: { [weak self] prop, value in self?.applyLiveStyle(prop: prop, value: value) },
             onCopyCSS: { [weak self] in self?.copyDesignModeCSS() },
-            onPromptAgent: { [weak self] in self?.promptAgentWithDesignModeCSS() }
+            onPromptAgent: { [weak self] target in self?.promptAgentWithDesignModeCSS(to: target) }
         )
         popover.show(relativeTo: designModeButton.bounds, of: designModeButton, preferredEdge: .maxY)
         designModePopover = popover
     }
 
+    static func designModeSubtitle(info: DesignModeElementInfo, pageURL: String) -> String {
+        var parts: [String] = []
+        if let text = info.textPreview?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            parts.append("\"\(text)\"")
+        }
+        if let heading = info.heading?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !heading.isEmpty,
+           heading != info.textPreview?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            parts.append("section \"\(heading)\"")
+        }
+        let displayURL = compactURLDisplay(pageURL)
+        if !displayURL.isEmpty {
+            parts.append(displayURL)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private static func compactURLDisplay(_ urlString: String) -> String {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let url = URL(string: trimmed) else { return trimmed }
+        if let host = url.host {
+            let path = url.path == "/" ? "" : url.path
+            return host + path
+        }
+        return trimmed
+    }
+
     static func liveStyleScript(prop: String, value: String) -> String? {
         guard designModeStyleProps.contains(prop) else { return nil }
-        let literal = DaemonSyncService.jsStringLiteral(value)
-        return "var el=document.querySelector('[data-kouen-design-ref]'); if(el) el.style.\(prop) = \(literal);"
+        let propLiteral = DaemonSyncService.jsStringLiteral(prop)
+        let valueLiteral = DaemonSyncService.jsStringLiteral(value)
+        return "if (typeof window !== 'undefined' && window.__kouenApplyElementStyle) { window.__kouenApplyElementStyle(\(propLiteral), \(valueLiteral)); } else { var el=document.querySelector('[data-kouen-design-ref]'); if(el) el.style.\(prop) = \(valueLiteral); }"
     }
 
     func applyLiveStyle(prop: String, value: String) {
         guard let script = Self.liveStyleScript(prop: prop, value: value) else { return }
         designModeCurrentStyles[prop] = value
+        let cssDiff = Self.formatDesignModeCSSBlock(
+            selector: designModeCurrentSelector,
+            originalStyles: designModeOriginalStyles,
+            currentStyles: designModeCurrentStyles,
+            includeOnlyChangedIfAny: true
+        )
+        activeReviewDraft.updateComposerStyles(styles: designModeCurrentStyles, cssDiff: cssDiff)
         Task { @MainActor [weak self] in
             _ = try? await self?.evaluateJS(script)
         }
     }
 
-    private func copyDesignModeCSS() {
-        let body = Self.designModeStyleProps
+    static func formatDesignModeCSSBlock(
+        selector: String,
+        originalStyles: [String: String],
+        currentStyles: [String: String],
+        includeOnlyChangedIfAny: Bool = true
+    ) -> String {
+        let changedProps = designModeStyleProps.filter { prop in
+            guard let cur = currentStyles[prop] else { return false }
+            return cur != originalStyles[prop]
+        }
+        let propsToEmit = (includeOnlyChangedIfAny && !changedProps.isEmpty) ? changedProps : designModeStyleProps
+        let body = propsToEmit
             .compactMap { prop -> String? in
-                guard let value = designModeCurrentStyles[prop] else { return nil }
-                return "  \(Self.cssPropertyName(prop)): \(value);"
+                guard let value = currentStyles[prop] else { return nil }
+                let cssProp = cssPropertyName(prop)
+                if !changedProps.isEmpty, let prev = originalStyles[prop], prev != value {
+                    return "  \(cssProp): \(value); /* was: \(prev) */"
+                }
+                return "  \(cssProp): \(value);"
             }
             .joined(separator: "\n")
-        let selector = designModeCurrentSelector.isEmpty ? ".selected-element" : designModeCurrentSelector
-        let block = "/* Kouen Design Mode — paste into your own stylesheet */\n\(selector) {\n\(body)\n}"
+        let safeSelector = selector.isEmpty ? ".selected-element" : selector
+        return "\(safeSelector) {\n\(body)\n}"
+    }
+
+    static func formatDesignModePrompt(
+        info: DesignModeElementInfo,
+        selector: String,
+        pageURL: String,
+        originalStyles: [String: String],
+        currentStyles: [String: String]
+    ) -> String {
+        let safeSelector = selector.isEmpty ? ".selected-element" : selector
+        var lines: [String] = ["[Design Mode Style Update]"]
+        let trimmedURL = pageURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedURL.isEmpty {
+            lines.append("Page: \(trimmedURL)")
+        }
+        let text = info.textPreview?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let heading = info.heading?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !heading.isEmpty, heading != text {
+            lines.append("Section: \"\(heading)\"")
+        }
+        lines.append("Target Element: `\(safeSelector)`")
+        if !text.isEmpty {
+            lines.append("Text: \"\(text)\"")
+        }
+        if let snippet = info.htmlSnippet?.trimmingCharacters(in: .whitespacesAndNewlines), !snippet.isEmpty {
+            lines.append("HTML:")
+            lines.append("```html")
+            lines.append(snippet)
+            lines.append("```")
+        }
+        let cssBlock = formatDesignModeCSSBlock(
+            selector: safeSelector,
+            originalStyles: originalStyles,
+            currentStyles: currentStyles,
+            includeOnlyChangedIfAny: true
+        )
+        let hasChanges = designModeStyleProps.contains { prop in
+            currentStyles[prop] != nil && currentStyles[prop] != originalStyles[prop]
+        }
+        lines.append(hasChanges ? "Updated CSS (changed properties only):" : "Current CSS:")
+        lines.append("```css")
+        lines.append(cssBlock)
+        lines.append("```")
+        lines.append("Please update the styles in the project to apply these design changes.")
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private func copyDesignModeCSS() {
+        let cssBlock = Self.formatDesignModeCSSBlock(
+            selector: designModeCurrentSelector,
+            originalStyles: designModeOriginalStyles,
+            currentStyles: designModeCurrentStyles,
+            includeOnlyChangedIfAny: true
+        )
+        var headerParts = ["Kouen Design Mode"]
+        let displayURL = Self.compactURLDisplay(designModeCurrentURL)
+        if !displayURL.isEmpty { headerParts.append(displayURL) }
+        if let text = designModeCurrentInfo?.textPreview?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            headerParts.append("\"\(text)\"")
+        }
+        let block = "/* \(headerParts.joined(separator: " · ")) */\n\(cssBlock)"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(block, forType: .string)
         Toast.show("CSS copied", in: self)
     }
 
-    private func promptAgentWithDesignModeCSS() {
-        let body = Self.designModeStyleProps
-            .compactMap { prop -> String? in
-                guard let value = designModeCurrentStyles[prop] else { return nil }
-                return "  \(Self.cssPropertyName(prop)): \(value);"
-            }
-            .joined(separator: "\n")
-        let selector = designModeCurrentSelector.isEmpty ? ".selected-element" : designModeCurrentSelector
-        let prompt = """
-        [Design Mode Style Update]
-        Target Element: `\(selector)`
-        Updated CSS:
-        ```css
-        \(selector) {
-        \(body)
+    private func promptAgentWithDesignModeCSS(to target: ReviewAgentTarget?) {
+        let info = designModeCurrentInfo ?? DesignModeElementInfo(tag: "div", id: "", className: "", styles: designModeCurrentStyles)
+        let prompt = Self.formatDesignModePrompt(
+            info: info,
+            selector: designModeCurrentSelector,
+            pageURL: designModeCurrentURL,
+            originalStyles: designModeOriginalStyles,
+            currentStyles: designModeCurrentStyles
+        )
+        guard let target else {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(prompt, forType: .string)
+            Toast.show("No scoped agent in this tab/session/project — prompt copied", in: self)
+            return
         }
-        ```
-        Please update the styles in the project to apply these design changes.
-        
-        """
-        guard let surfaceID = SessionCoordinator.shared.activeSurfaceID else {
-            copyDesignModeCSS()
-            Toast.show("No active terminal — CSS copied", in: self)
+        let liveTargets = DocumentReviewTargetResolver.targets(
+            in: SessionCoordinator.shared.snapshot,
+            owner: .browserPane(paneID)
+        )
+        guard liveTargets.contains(where: { $0.id == target.id && $0.agentPID == target.agentPID }) else {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(prompt, forType: .string)
+            Toast.show("Target agent is no longer available — prompt copied", in: self)
             return
         }
         Task {
-            await SessionCoordinator.shared.requestDaemon(.sendData(surfaceID: surfaceID.uuidString, data: Data(prompt.utf8), origin: .automation))
-            Toast.show("✓ Sent style prompt to active agent", in: self)
+            let ok = await ReviewAgentDelivery.send(prompt, to: target.id)
+            if ok {
+                Toast.show("✓ Sent style prompt to \(target.title)", in: self)
+            } else {
+                Toast.show("Could not send — check that the agent is still idle", in: self)
+            }
         }
     }
 
-    /// Real selector for the clicked element — `#id` wins outright (IDs are unique, no tag
-    /// prefix needed), else `tag.class1.class2` (every class, for correct specificity), else
-    /// just the bare tag. Mirrors how a human would actually write this selector by hand.
+    /// Unique selector for the clicked element — prefers the JS-computed ancestor path
+    /// (e.g. `div.card > h2:nth-of-type(1)` or `#submit-btn`), else falls back to `#id`,
+    /// `tag.class1.class2`, or the bare tag.
     static func cssSelector(for info: DesignModeElementInfo) -> String {
+        if let path = info.selectorPath?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty {
+            return path
+        }
         if !info.id.isEmpty { return "#\(info.id)" }
         let classes = info.className.split(separator: " ").filter { !$0.isEmpty }
         guard !classes.isEmpty else { return info.tag }
@@ -2335,30 +2650,38 @@ private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
 /// here talks to WebKit directly, that's the owning `BrowserPaneView`'s job.
 @MainActor
 private final class DesignModePopoverViewController: NSViewController {
+    private let subtitle: String
     private let properties: [String]
+    private let styles: [String: String]
+    private let targets: [ReviewAgentTarget]
     private let onStyleChanged: (String, String) -> Void
     private let onCopyCSS: () -> Void
-    private let onPromptAgent: () -> Void
+    private let onPromptAgent: (ReviewAgentTarget?) -> Void
+    private let targetPopUp = NSPopUpButton()
 
     init(
-        title: String, properties: [String], styles: [String: String],
+        title: String,
+        subtitle: String,
+        properties: [String],
+        styles: [String: String],
+        targets: [ReviewAgentTarget],
         onStyleChanged: @escaping (String, String) -> Void,
         onCopyCSS: @escaping () -> Void,
-        onPromptAgent: @escaping () -> Void
+        onPromptAgent: @escaping (ReviewAgentTarget?) -> Void
     ) {
+        self.subtitle = subtitle
         self.properties = properties
+        self.styles = styles
+        self.targets = targets
         self.onStyleChanged = onStyleChanged
         self.onCopyCSS = onCopyCSS
         self.onPromptAgent = onPromptAgent
-        self.styles = styles
         super.init(nibName: nil, bundle: nil)
         self.title = title
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    private let styles: [String: String]
 
     override func loadView() {
         let stack = NSStackView()
@@ -2368,8 +2691,23 @@ private final class DesignModePopoverViewController: NSViewController {
         stack.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
 
         let titleLabel = NSTextField(labelWithString: title ?? "")
-        titleLabel.font = .boldSystemFont(ofSize: 12)
+        titleLabel.font = NSFont.monospacedSystemFont(ofSize: KouenDesign.FontSize.chromeBody, weight: .semibold)
+        titleLabel.textColor = KouenDesign.chrome.textPrimary
+        titleLabel.lineBreakMode = .byTruncatingHead
+        titleLabel.toolTip = title
+        titleLabel.maximumNumberOfLines = 1
+        titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 310).isActive = true
         stack.addArrangedSubview(titleLabel)
+
+        if !subtitle.isEmpty {
+            let subtitleLabel = NSTextField(wrappingLabelWithString: subtitle)
+            subtitleLabel.font = NSFont.systemFont(ofSize: KouenDesign.FontSize.chromeSmall)
+            subtitleLabel.textColor = KouenDesign.chrome.textSecondary
+            subtitleLabel.maximumNumberOfLines = 2
+            subtitleLabel.toolTip = subtitle
+            subtitleLabel.widthAnchor.constraint(equalToConstant: 310).isActive = true
+            stack.addArrangedSubview(subtitleLabel)
+        }
 
         for (index, prop) in properties.enumerated() {
             let row = NSStackView()
@@ -2377,28 +2715,41 @@ private final class DesignModePopoverViewController: NSViewController {
             row.spacing = 6
 
             let label = NSTextField(labelWithString: prop)
-            label.font = .systemFont(ofSize: 11)
-            label.textColor = .secondaryLabelColor
-            label.widthAnchor.constraint(equalToConstant: 90).isActive = true
+            label.font = NSFont.systemFont(ofSize: KouenDesign.FontSize.chromeSmall)
+            label.textColor = KouenDesign.chrome.textSecondary
+            label.widthAnchor.constraint(equalToConstant: 102).isActive = true
 
             let field = NSTextField(string: styles[prop] ?? "")
-            field.font = .systemFont(ofSize: 11)
+            field.font = NSFont.systemFont(ofSize: KouenDesign.FontSize.chromeSmall)
             field.tag = index
             field.target = self
             field.action = #selector(fieldChanged(_:))
-            field.widthAnchor.constraint(equalToConstant: 140).isActive = true
+            field.widthAnchor.constraint(equalToConstant: 200).isActive = true
 
             row.addArrangedSubview(label)
             row.addArrangedSubview(field)
             stack.addArrangedSubview(row)
         }
 
+        targetPopUp.font = NSFont.systemFont(ofSize: KouenDesign.FontSize.chromeSmall)
+        targetPopUp.widthAnchor.constraint(equalToConstant: 308).isActive = true
+        if targets.isEmpty {
+            targetPopUp.addItem(withTitle: "No scoped agent in this tab/session/project")
+            targetPopUp.isEnabled = false
+        } else {
+            for target in targets {
+                targetPopUp.addItem(withTitle: target.title)
+            }
+            targetPopUp.selectItem(at: 0)
+        }
+        stack.addArrangedSubview(targetPopUp)
+
         let copyButton = NSButton(title: "Copy CSS", target: self, action: #selector(copyClicked))
         copyButton.bezelStyle = .rounded
 
         let promptButton = NSButton(title: "Prompt Agent to Apply", target: self, action: #selector(promptClicked))
         promptButton.bezelStyle = .rounded
-        promptButton.contentTintColor = NSColor.systemBlue
+        promptButton.contentTintColor = KouenDesign.chrome.accent
 
         let buttonRow = NSStackView(views: [copyButton, promptButton])
         buttonRow.orientation = .horizontal
@@ -2418,6 +2769,8 @@ private final class DesignModePopoverViewController: NSViewController {
     }
 
     @objc private func promptClicked() {
-        onPromptAgent()
+        let index = targetPopUp.indexOfSelectedItem
+        let selected = (targetPopUp.isEnabled && targets.indices.contains(index)) ? targets[index] : nil
+        onPromptAgent(selected)
     }
 }

@@ -5,19 +5,40 @@ struct BrowserReviewSelection: Equatable, Sendable {
     static let maxURLCharacters = 2_000
     static let maxQuoteCharacters = 1_000
     static let maxMetadataCharacters = 200
+    static let maxHTMLSnippetCharacters = 400
+    static let maxCSSDiffCharacters = 1_500
 
     let url: String
     let quote: String
     let heading: String?
     let selector: String?
+    let htmlSnippet: String?
+    let styles: [String: String]?
+    let cssDiff: String?
+    let isElementPin: Bool
 
-    init(url: String, quote: String, heading: String? = nil, selector: String? = nil) {
+    init(
+        url: String,
+        quote: String,
+        heading: String? = nil,
+        selector: String? = nil,
+        htmlSnippet: String? = nil,
+        styles: [String: String]? = nil,
+        cssDiff: String? = nil,
+        isElementPin: Bool = false
+    ) {
         self.url = Self.clean(url, limit: Self.maxURLCharacters)
         self.quote = Self.clean(quote, limit: Self.maxQuoteCharacters)
         let cleanHeading = heading.map { Self.clean($0, limit: Self.maxMetadataCharacters) }
         self.heading = cleanHeading?.isEmpty == false ? cleanHeading : nil
         let cleanSelector = selector.map { Self.clean($0, limit: Self.maxMetadataCharacters) }
         self.selector = cleanSelector?.isEmpty == false ? cleanSelector : nil
+        let cleanHTML = htmlSnippet.map { Self.clean($0, limit: Self.maxHTMLSnippetCharacters) }
+        self.htmlSnippet = cleanHTML?.isEmpty == false ? cleanHTML : nil
+        self.styles = (styles?.isEmpty == false) ? styles : nil
+        let cleanCSS = cssDiff.map { Self.clean($0, limit: Self.maxCSSDiffCharacters) }
+        self.cssDiff = cleanCSS?.isEmpty == false ? cleanCSS : nil
+        self.isElementPin = isElementPin
     }
 
     static func general(url: String) -> BrowserReviewSelection {
@@ -40,6 +61,9 @@ struct BrowserReviewNote: Identifiable, Equatable, Sendable {
     var quote: String
     var heading: String?
     var selector: String?
+    var htmlSnippet: String?
+    var cssDiff: String?
+    var isElementPin: Bool
     var body: String
     var resolved: Bool
 
@@ -49,6 +73,9 @@ struct BrowserReviewNote: Identifiable, Equatable, Sendable {
         quote: String,
         heading: String? = nil,
         selector: String? = nil,
+        htmlSnippet: String? = nil,
+        cssDiff: String? = nil,
+        isElementPin: Bool = false,
         body: String,
         resolved: Bool = false
     ) {
@@ -57,11 +84,14 @@ struct BrowserReviewNote: Identifiable, Equatable, Sendable {
         self.quote = quote
         self.heading = heading
         self.selector = selector
+        self.htmlSnippet = htmlSnippet
+        self.cssDiff = cssDiff
+        self.isElementPin = isElementPin
         self.body = body
         self.resolved = resolved
     }
 
-    var isGeneral: Bool { quote.isEmpty }
+    var isGeneral: Bool { quote.isEmpty && !isElementPin }
 }
 
 @MainActor @Observable
@@ -84,15 +114,35 @@ final class BrowserReviewDraft {
         composerSelection = selection
     }
 
+    func updateComposerStyles(styles: [String: String], cssDiff: String?) {
+        guard let current = composerSelection else { return }
+        composerSelection = BrowserReviewSelection(
+            url: current.url,
+            quote: current.quote,
+            heading: current.heading,
+            selector: current.selector,
+            htmlSnippet: current.htmlSnippet,
+            styles: styles,
+            cssDiff: cssDiff,
+            isElementPin: current.isElementPin
+        )
+    }
+
     func addNote(body: String) -> Bool {
         let cleanBody = ReviewAgentDelivery.sanitize(body).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let selection = composerSelection, !cleanBody.isEmpty else { return false }
+        guard let selection = composerSelection else { return false }
+        let fallbackBody = selection.cssDiff != nil ? "Apply the updated CSS styles above." : ""
+        let finalBody = cleanBody.isEmpty ? fallbackBody : cleanBody
+        guard !finalBody.isEmpty else { return false }
         notes.append(BrowserReviewNote(
             url: selection.url,
             quote: selection.quote,
             heading: selection.heading,
             selector: selection.selector,
-            body: cleanBody
+            htmlSnippet: selection.htmlSnippet,
+            cssDiff: selection.cssDiff,
+            isElementPin: selection.isElementPin,
+            body: finalBody
         ))
         composerSelection = nil
         return true
@@ -128,12 +178,21 @@ final class BrowserReviewDraft {
             let location = parts.isEmpty ? "page comment" : parts.joined(separator: " · ")
 
             var block = "[\(index + 1)] \(location)"
+            if note.isElementPin {
+                block += " [DOM]"
+            }
             if !note.quote.isEmpty {
                 let quoted = ReviewAgentDelivery.sanitize(note.quote)
                     .components(separatedBy: "\n")
                     .map { "> " + $0 }
                     .joined(separator: "\n")
                 block += "\n\(quoted)"
+            }
+            if let html = note.htmlSnippet, !html.isEmpty {
+                block += "\nHTML:\n```html\n\(ReviewAgentDelivery.sanitize(html))\n```"
+            }
+            if let css = note.cssDiff, !css.isEmpty {
+                block += "\nStyles:\n```css\n\(ReviewAgentDelivery.sanitize(css))\n```"
             }
             block += "\nComment: \(ReviewAgentDelivery.sanitize(note.body))"
             return block

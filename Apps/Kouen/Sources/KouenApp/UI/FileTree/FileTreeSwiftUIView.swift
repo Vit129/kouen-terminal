@@ -327,12 +327,17 @@ struct FileTreeSwiftUIView: View {
         // different branches sharing the same rootPath.
         .task(id: taskID) { await loadRoot() }
         .task(id: "\(taskID)|search|\(trimmedSearchText)") { await loadSearchResults(query: trimmedSearchText) }
-        // FSEvents live watcher: starts alongside loadRoot, auto-cancelled on
-        // key change (session/path switch) or view disappearance.
+        // FSEvents live watcher: per-task instance so an outgoing task's stopWatching()
+        // can never cancel a newly-started session's watcher.
         .task(id: "\(taskID)|watcher") {
-            await watcher.startWatching(rootPath: rootPath) {
-                // Coalesce rapid filesystem changes via debounced load
-                scheduleLoadRoot()
+            let liveWatcher = FileTreeWatcher()
+            await liveWatcher.startWatching(rootPath: rootPath) {
+                // Coalesce rapid filesystem changes via debounced load and notify expanded subfolders.
+                scheduleLoadRoot(notifySubfolders: true)
+            }
+            if Task.isCancelled {
+                await liveWatcher.stopWatching()
+                return
             }
             // Task is cancelled when view disappears or taskID changes.
             // Await cancellation so we stay alive while the view is visible.
@@ -340,7 +345,7 @@ struct FileTreeSwiftUIView: View {
                 // Sleep indefinitely; the watcher fires onChange callbacks independently.
                 try? await Task.sleep(nanoseconds: .max)
             }, onCancel: {
-                Task { await watcher.stopWatching() }
+                Task { await liveWatcher.stopWatching() }
             })
         }
     }
@@ -511,12 +516,15 @@ struct FileTreeSwiftUIView: View {
     /// Debounces `loadRoot()`: cancels any pending call and reschedules 300ms out, so a
     /// burst of notifications (e.g. many rapid `.fileTreeDidChange` fires during a build)
     /// coalesces into one `git status` invocation instead of spawning one per fire.
-    private func scheduleLoadRoot() {
+    private func scheduleLoadRoot(notifySubfolders: Bool = false) {
         pendingLoadTask?.cancel()
         pendingLoadTask = Task {
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled else { return }
             await loadRoot()
+            if notifySubfolders, !Task.isCancelled {
+                NotificationCenter.default.post(name: .fileTreeWatcherDidChange, object: rootPath)
+            }
         }
     }
 
@@ -931,13 +939,10 @@ private struct NodeRow: View {
                 if action == "collapse" && node.isExpanded { node.isExpanded = false }
             }
             .onReceive(NotificationCenter.default.publisher(for: .fileTreeDidChange)) { _ in
-                guard node.isExpanded else { return }
-                pendingReconcileTask?.cancel()
-                pendingReconcileTask = Task {
-                    try? await Task.sleep(nanoseconds: 300_000_000)
-                    guard !Task.isCancelled else { return }
-                    await reconcileChildren()
-                }
+                scheduleReconcileChildren()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .fileTreeWatcherDidChange)) { _ in
+                scheduleReconcileChildren()
             }
         } else {
             VStack(alignment: .leading, spacing: 0) {
@@ -1175,6 +1180,16 @@ private struct NodeRow: View {
     /// until the app restarted. Re-scans and merges by id — same identity-preserving
     /// reconcile `loadRoot()` uses for the root level, so already-expanded nested
     /// subfolders keep their own `isExpanded` state instead of resetting.
+    private func scheduleReconcileChildren() {
+        guard node.isExpanded else { return }
+        pendingReconcileTask?.cancel()
+        pendingReconcileTask = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            await reconcileChildren()
+        }
+    }
+
     private func reconcileChildren() async {
         guard node.isExpanded,
               let fresh = try? await watcher.expand(node: node.node, gitStatus: gitStatus, options: scanOptions)
@@ -1239,6 +1254,8 @@ final class BranchSwitchHelper: NSObject {
 
 extension Notification.Name {
     static let fileTreeDidChange = Notification.Name("KouenFileTreeDidChange")
+    /// Posted by the debounced FSEvents watcher without re-triggering `scheduleLoadRoot()`.
+    static let fileTreeWatcherDidChange = Notification.Name("KouenFileTreeWatcherDidChange")
     static let fileTreeToggleExpand = Notification.Name("KouenFileTreeToggleExpand")
     static let pastedImagesDidChange = Notification.Name("KouenPastedImagesDidChange")
 }

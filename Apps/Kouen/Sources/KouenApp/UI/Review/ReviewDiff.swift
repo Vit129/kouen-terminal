@@ -120,28 +120,56 @@ struct ReviewDiff: Sendable {
     static func load(cwd: String, restrictingTo selection: [File]? = nil) async throws -> Self {
         let root = try await worktreeRoot(cwd: cwd)
         let flags = ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"]
-        var files: [File] = []
-        for kind in [Kind.staged, .unstaged] {
-            let selectedPaths = selection?.filter { $0.kind == kind }.map(\.path)
-            if selectedPaths?.isEmpty == true { continue }
-            let mode = kind == .staged ? ["--cached"] : []
-            let result = try await run(
-                flags + mode + ["--raw", "-z", "--patch", "--"] + (selectedPaths ?? []), at: root
-            )
-            files += try parseFiles(result, kind: kind)
-        }
+        let stagedPaths = selection?.filter { $0.kind == .staged }.map(\.path)
+        let unstagedPaths = selection?.filter { $0.kind == .unstaged }.map(\.path)
         let selectedNewPaths = selection?.filter { $0.kind == .untracked }.map(\.path)
-        if selectedNewPaths?.isEmpty == true { return Self(root: root, files: files) }
-        let newPaths = try await run(
-            ["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--"] + (selectedNewPaths ?? []),
-            at: root
-        )
+
+        async let stagedRaw: String = (stagedPaths?.isEmpty == true)
+            ? ""
+            : run(flags + ["--cached", "--raw", "-z", "--patch", "--"] + (stagedPaths ?? []), at: root)
+        async let unstagedRaw: String = (unstagedPaths?.isEmpty == true)
+            ? ""
+            : run(flags + ["--raw", "-z", "--patch", "--"] + (unstagedPaths ?? []), at: root)
+        async let newPathsRaw: String = (selectedNewPaths?.isEmpty == true)
+            ? ""
+            : run(["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--"] + (selectedNewPaths ?? []), at: root)
+
+        let (stagedOut, unstagedOut, newPaths) = try await (stagedRaw, unstagedRaw, newPathsRaw)
+        var files: [File] = []
+        if !stagedOut.isEmpty { files += try parseFiles(stagedOut, kind: .staged) }
+        if !unstagedOut.isEmpty { files += try parseFiles(unstagedOut, kind: .unstaged) }
         for path in newPaths.split(separator: "\0").map(String.init) {
-            let patch = try await run(flags + ["--no-index", "--", "/dev/null", "./" + path],
-                at: root, allowDifference: true)
-            files.append(File(path: path, kind: .untracked, patch: patch))
+            if let synthetic = synthesizeUntrackedPatch(path: path, root: root) {
+                files.append(File(path: path, kind: .untracked, patch: synthetic))
+            } else {
+                let patch = try await run(flags + ["--no-index", "--", "/dev/null", "./" + path],
+                    at: root, allowDifference: true)
+                files.append(File(path: path, kind: .untracked, patch: patch))
+            }
         }
         return Self(root: root, files: files)
+    }
+
+    /// Synthesizes a unified added-file patch directly in Swift for small UTF-8 untracked
+    /// files, avoiding one `git diff --no-index` subprocess fork per new file.
+    private static func synthesizeUntrackedPatch(path: String, root: String) -> String? {
+        let fullURL = URL(fileURLWithPath: root).appendingPathComponent(path)
+        let fm = FileManager.default
+        guard let attrs = try? fm.attributesOfItem(atPath: fullURL.path),
+              (attrs[.type] as? FileAttributeType) == .typeRegular,
+              let size = attrs[.size] as? Int, size <= 256_000,
+              let data = try? Data(contentsOf: fullURL),
+              !data.contains(0),
+              let text = String(data: data, encoding: .utf8) else {
+            return nil
+        }
+        var lines = text.components(separatedBy: "\n")
+        if text.hasSuffix("\n"), !lines.isEmpty { lines.removeLast() }
+        if lines.isEmpty {
+            return "diff --git a/\(path) b/\(path)\nnew file mode 100644\n--- /dev/null\n+++ b/\(path)\n"
+        }
+        let body = lines.map { "+" + $0 }.joined(separator: "\n")
+        return "diff --git a/\(path) b/\(path)\nnew file mode 100644\n--- /dev/null\n+++ b/\(path)\n@@ -0,0 +1,\(lines.count) @@\n\(body)\n"
     }
 
     static func loadPRPatch(root: String, head: PRFeedbackHead) async throws -> [File] {

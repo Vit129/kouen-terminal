@@ -32,9 +32,12 @@ final class FileEditorView: NSView {
     private var isSendingReviewComment = false
     private var hasPendingWatcherReload = false
     private var reviewStatusMessage = ""
+    private var lastDirtyForReview = false
 
     /// Provided by `FilePreviewCoordinator` so comments stay scoped per terminal tab and file path.
     var reviewDraftProvider: ((String) -> DocumentReviewDraft)?
+    /// Provided by `FilePreviewCoordinator` so target agent lookup stays locked to this tab/project.
+    var owningTabIDProvider: (() -> TabID?)?
 
     private static let maxPreviewBytes = 5_000_000
     private(set) var filePath: String = ""
@@ -358,12 +361,16 @@ final class FileEditorView: NSView {
         syntaxView.translatesAutoresizingMaskIntoConstraints = false
         syntaxView.onSave = { [weak self] text in
             guard let self, !self.filePath.isEmpty else { return }
-            FileEditorPersistence.save(text, to: self.filePath)
+            let name = (self.filePath as NSString).lastPathComponent
+            guard FileEditorPersistence.save(text, to: self.filePath) else {
+                DisplayMessage.show("Failed to save \(name)")
+                return
+            }
             self.currentMarkdownRaw = text
             self.savedRaw = text
             self.markdownPreviewView.update(markdown: text)
             self.refreshReviewDrawer()
-            DisplayMessage.show("Saved \((self.filePath as NSString).lastPathComponent)")
+            DisplayMessage.show("Saved \(name)")
         }
         // LSP hooks
         syntaxView.onHover = { [weak self] position in await self?.lspSession.hover(position: position) }
@@ -459,8 +466,13 @@ final class FileEditorView: NSView {
             self?.syntaxView.setDiagnostics(diagnostics)
         }
         syntaxView.onDirtyChange = { [weak self] in
-            self?.onDirtyChange?()
-            self?.refreshReviewDrawer()
+            guard let self else { return }
+            self.onDirtyChange?()
+            let dirty = self.isDirty
+            if dirty != self.lastDirtyForReview {
+                self.lastDirtyForReview = dirty
+                self.refreshReviewDrawer()
+            }
         }
     }
 
@@ -503,6 +515,7 @@ final class FileEditorView: NSView {
         let draft = activeReviewDraft
         return DocumentReviewDrawerView(
             filePath: filePath,
+            owningTabID: owningTabIDProvider?(),
             currentText: currentReviewText,
             isDirty: isDirty,
             draft: draft,
@@ -584,8 +597,13 @@ final class FileEditorView: NSView {
             flushPendingReloadIfNeeded()
         }
 
-        let workspace = SessionCoordinator.shared.snapshot.activeWorkspace
-        let liveTargets = DocumentReviewTargetResolver.targets(in: workspace, activeTabID: workspace?.activeTabID)
+        let snapshot = SessionCoordinator.shared.snapshot
+        let liveTargets: [ReviewAgentTarget]
+        if let owningTabID = owningTabIDProvider?() {
+            liveTargets = DocumentReviewTargetResolver.targets(in: snapshot, owner: .tab(owningTabID))
+        } else {
+            liveTargets = []
+        }
         let allowed = Set(liveTargets.filter { $0.id == target.id && $0.agentPID == target.agentPID }.map(\.id))
         let result = await activeReviewDraft.send(
             filePath: filePath,

@@ -1,4 +1,5 @@
 import Foundation
+import KouenCore
 import KouenGit
 
 /// Git-diff gutter parsing shared by `FileEditorView` (read/write) and
@@ -24,9 +25,15 @@ enum GitDiffGutter {
     static func diffLines(for path: String) async -> [Int: SyntaxTextView.DiffLineType] {
         let dir = (path as NSString).deletingLastPathComponent
         let file = (path as NSString).lastPathComponent
-        guard let output = GitRunner.shared.executeOutput(["diff", "HEAD", "--unified=0", "--", file], in: dir) else {
+        let processResult = await ProcessRunner.runAsync(
+            executable: GitRunner.shared.gitExecutableURL.path,
+            arguments: ["-C", dir, "diff", "HEAD", "--unified=0", "--", file],
+            timeout: 5
+        )
+        guard !processResult.isTimedOut, processResult.exitCode == 0 else {
             return [:]
         }
+        let output = processResult.stdout
 
         // "-start[,count]" or "+start[,count]" — count defaults to 1 when omitted.
         func parseRange(_ spec: Substring) -> (start: Int, count: Int)? {

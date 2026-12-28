@@ -9,6 +9,32 @@ import XCTest
 /// drag ends instead of waiting out the coalescing delay.
 @MainActor
 final class LiveResizeTests: XCTestCase {
+    func testZeroBoundsLayoutDoesNotResizeGridToOneColumn() {
+        let view = KouenTerminalSurfaceView(offMainParserFramePipeline: true)
+        view.frame = .zero
+        var resizes: [(Int, Int)] = []
+        view.onResize = { resizes.append(($0, $1)) }
+
+        view.layout()
+
+        XCTAssertTrue(resizes.isEmpty, "Zero-sized layout must not send a 1x1 PTY SIGWINCH")
+        XCTAssertEqual(view.testingGridSize.cols, 80)
+        XCTAssertEqual(view.testingGridSize.rows, 24)
+    }
+
+    func testNarrowTransientBoundsDoesNotResizeGridBelowMinimum() {
+        let view = KouenTerminalSurfaceView(offMainParserFramePipeline: true)
+        view.frame = NSRect(x: 0, y: 0, width: 20, height: 120)
+        var resizes: [(Int, Int)] = []
+        view.onResize = { resizes.append(($0, $1)) }
+
+        view.layout()
+
+        XCTAssertTrue(resizes.isEmpty, "Transient 20pt layout must not send a 1-col PTY SIGWINCH")
+        XCTAssertEqual(view.testingGridSize.cols, 80)
+        XCTAssertEqual(view.testingGridSize.rows, 24)
+    }
+
     func testLiveResizeLifecycleTogglesTransactionPresentMode() {
         let view = KouenTerminalSurfaceView(offMainParserFramePipeline: true)
         XCTAssertFalse(view.testingPresentsWithTransaction)

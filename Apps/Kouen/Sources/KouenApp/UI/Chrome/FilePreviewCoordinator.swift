@@ -292,7 +292,6 @@ final class FilePreviewCoordinator {
 
     func showFileEditorSplit() {
         if fileEditorPanel != nil {
-            loadActiveFileTab()
             return
         }
         let panel = NSView()
@@ -318,6 +317,9 @@ final class FilePreviewCoordinator {
             guard let self else { return DocumentReviewDraft() }
             let tabKey = self.currentTabID ?? "default"
             return self.documentReviewDraft(forTabID: tabKey, filePath: path)
+        }
+        editor.owningTabIDProvider = { [weak self] in
+            self?.currentTabID.flatMap(UUID.init(uuidString:))
         }
 
         NSLayoutConstraint.activate([

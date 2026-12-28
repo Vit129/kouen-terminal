@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import KouenIPC
 @testable import KouenApp
 import WebKit
 import XCTest
@@ -179,9 +180,101 @@ final class BrowserReviewTests: XCTestCase {
         trigger()
 
         wait(for: [received], timeout: 8)
+        XCTAssertEqual(captured?.url, "https://claude.ai/code/artifacts")
         XCTAssertEqual(captured?.heading, "Artifact Section")
         XCTAssertEqual(captured?.selector, "#target")
         XCTAssertEqual(captured?.quote, "Nested artifact quote.")
+    }
+
+    func testElementPickerCapturesNestedIframeIntoCommentsWithParentURL() {
+        let pane = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID())
+        defer { pane.prepareForDisposal() }
+
+        let received = expectation(description: "nested iframe DOM element pinned")
+        var captured: BrowserReviewSelection?
+        pane.onRequestCommentForTest = { selection in
+            captured = selection
+            received.fulfill()
+        }
+
+        let html = """
+        <html><body>
+          <iframe id="artifact" srcdoc="<html><body><section class='panel'><h2>Phase 3</h2><h3>Summary Card</h3></section></body></html>"></iframe>
+        </body></html>
+        """
+        pane.webView.loadHTMLString(html, baseURL: URL(string: "https://claude.ai/code/artifacts"))
+
+        var activated = false
+        let deadline = Date().addingTimeInterval(6)
+        func trigger() {
+            pane.webView.evaluateJavaScript(
+                """
+                (() => {
+                  const frame = document.getElementById('artifact');
+                  if (!frame || !frame.contentDocument || typeof window.__kouenSetElementPickerEnabled !== 'function') return 'loading';
+                  const h3 = frame.contentDocument.querySelector('h3');
+                  if (!h3) return 'loading';
+                  if (!frame.contentDocument.getElementById('__kouenDesignOverlay')) return 'waiting-overlay';
+                  h3.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+                  return 'clicked';
+                })()
+                """
+            ) { result, _ in
+                let state = result as? String ?? "loading"
+                if state == "clicked" { return }
+                if state == "waiting-overlay" && !activated {
+                    activated = true
+                    pane.designModeButton.performClick(nil)
+                }
+                if Date() < deadline {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { trigger() }
+                } else {
+                    XCTFail("Timed out waiting for nested iframe element picker (state=\(state))")
+                }
+            }
+        }
+        trigger()
+
+        wait(for: [received], timeout: 8)
+        XCTAssertEqual(captured?.isElementPin, true)
+        XCTAssertEqual(captured?.url, "https://claude.ai/code/artifacts")
+        XCTAssertEqual(captured?.heading, "Phase 3")
+        XCTAssertEqual(captured?.quote, "Summary Card")
+        XCTAssertTrue(captured?.selector?.contains("section.panel > h3") == true, "got selector: \(captured?.selector ?? "nil")")
+        XCTAssertEqual(captured?.htmlSnippet, "<h3>Summary Card</h3>")
+        XCTAssertNotNil(captured?.styles?["color"])
+    }
+
+    func testDraftBatchesTextAndDOMElementPinInOnePrompt() {
+        let draft = BrowserReviewDraft()
+        draft.beginComment(selection: BrowserReviewSelection(
+            url: "http://127.0.0.1:8765/artifact-preview.html",
+            quote: "API contract verified",
+            heading: "Phase 3 Summary",
+            selector: "ul > li:nth-of-type(1)"
+        ))
+        XCTAssertTrue(draft.addNote(body: "Add timeout note"))
+
+        draft.beginComment(selection: BrowserReviewSelection(
+            url: "http://127.0.0.1:8765/artifact-preview.html",
+            quote: "Summary Card",
+            heading: "Phase 3",
+            selector: "section.panel > h3",
+            htmlSnippet: "<h3>Summary Card</h3>",
+            styles: ["color": "rgb(255, 0, 0)"],
+            cssDiff: "section.panel > h3 {\n  color: rgb(255, 0, 0); /* was: rgb(242, 242, 245) */\n}",
+            isElementPin: true
+        ))
+        // Empty body is allowed when a CSS diff is attached.
+        XCTAssertTrue(draft.addNote(body: ""))
+
+        let prompt = BrowserReviewDraft.formatPrompt(entries: draft.notes)
+        XCTAssertTrue(prompt.contains("[1] http://127.0.0.1:8765/artifact-preview.html · section \"Phase 3 Summary\" · element `ul > li:nth-of-type(1)`"))
+        XCTAssertTrue(prompt.contains("Comment: Add timeout note"))
+        XCTAssertTrue(prompt.contains("[2] http://127.0.0.1:8765/artifact-preview.html · section \"Phase 3\" · element `section.panel > h3` [DOM]"))
+        XCTAssertTrue(prompt.contains("```html\n<h3>Summary Card</h3>\n```"))
+        XCTAssertTrue(prompt.contains("color: rgb(255, 0, 0); /* was: rgb(242, 242, 245) */"))
+        XCTAssertTrue(prompt.contains("Comment: Apply the updated CSS styles above."))
     }
 
     func testCommentModeToggleSuppressesPillButShortcutStillWorks() {
@@ -233,5 +326,62 @@ final class BrowserReviewTests: XCTestCase {
         wait(for: [received], timeout: 8)
         XCTAssertEqual(captured?.heading, "Docs")
         XCTAssertEqual(captured?.quote, "Toggle check text.")
+    }
+
+    func testBrowserPaneTargetResolverUsesOwningPaneNotActiveWorkspace() {
+        let ownBrowserID = UUID()
+        let ownAgent = PaneSurface(title: "claude", cwd: "/repo/web", label: "WebAgent")
+        let otherWSAgent = PaneSurface(title: "codex", cwd: "/repo/web", label: "OtherWSAgent")
+        let unrelatedSameWS = PaneSurface(title: "agy", cwd: "/repo/api", label: "OtherProj")
+
+        let ws1Tab = Tab(
+            title: "Frontend",
+            cwd: "/repo/web",
+            rootPane: .branch(
+                direction: .horizontal,
+                ratio: 0.5,
+                first: .leaf(PaneLeaf(surfaceID: ownAgent.id, surfaces: [ownAgent])),
+                second: .browser(BrowserLeaf(id: ownBrowserID, url: URL(string: "https://example.com")!))
+            ),
+            paneAgents: [ownAgent.id.uuidString: AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 101, activity: .idle)]
+        )
+        let unrelatedTab = Tab(
+            title: "Backend",
+            cwd: "/repo/api",
+            rootPane: .leaf(PaneLeaf(surfaceID: unrelatedSameWS.id, surfaces: [unrelatedSameWS])),
+            paneAgents: [unrelatedSameWS.id.uuidString: AgentSnapshot(kind: .antigravity, executable: "agy", pid: 102, activity: .idle)]
+        )
+        let ws2Tab = Tab(
+            title: "ActiveOtherWS",
+            cwd: "/repo/web",
+            rootPane: .leaf(PaneLeaf(surfaceID: otherWSAgent.id, surfaces: [otherWSAgent])),
+            paneAgents: [otherWSAgent.id.uuidString: AgentSnapshot(kind: .codex, executable: "codex", pid: 201, activity: .idle)]
+        )
+
+        let ws1 = Workspace(
+            name: "WS1",
+            sessions: [
+                SessionGroup(name: "FE", tabs: [ws1Tab], activeTabID: ws1Tab.id),
+                SessionGroup(name: "BE", tabs: [unrelatedTab], activeTabID: unrelatedTab.id),
+            ]
+        )
+        let ws2 = Workspace(name: "WS2", sessions: [SessionGroup(name: "Other", tabs: [ws2Tab], activeTabID: ws2Tab.id)])
+        // Active workspace deliberately points at WS2 while the browser pane belongs to WS1.
+        let snapshot = SessionSnapshot(workspaces: [ws1, ws2], activeWorkspaceID: ws2.id)
+
+        let targets = DocumentReviewTargetResolver.targets(
+            in: snapshot,
+            owner: .browserPane(ownBrowserID),
+            repoRootResolver: { $0 }
+        )
+        XCTAssertEqual(targets.map(\.id), [ownAgent.id])
+        XCTAssertTrue(targets[0].title.hasPrefix("This Tab · WebAgent"))
+
+        let missing = DocumentReviewTargetResolver.targets(
+            in: snapshot,
+            owner: .browserPane(UUID()),
+            repoRootResolver: { $0 }
+        )
+        XCTAssertTrue(missing.isEmpty)
     }
 }
