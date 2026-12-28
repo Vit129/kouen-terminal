@@ -32,6 +32,13 @@ public final class AwakeCoordinator {
     private var keepaliveTask: Task<Void, Never>?
     private var snapshotObserver: NSObjectProtocol?
     private var activeProgressSurfaces: [SurfaceID] = []
+    private var lastExternalClosedLidReasons: [String] = []
+    private var lastSnapshotRefreshAt: TimeInterval = 0
+    private var lastHelperInstallerState: ClosedLidHelperState?
+    private var lastHelperInstallerCheckedAt: TimeInterval = 0
+    private var lastDaemonHelperState: ClosedLidHelperState?
+    private static let helperInstallerCacheTTL: TimeInterval = 30.0
+    private static let snapshotRefreshMinInterval: TimeInterval = 2.0
 
     init(
         externalMonitor: ExternalAIProviderMonitor = ExternalAIProviderMonitor(),
@@ -84,7 +91,10 @@ public final class AwakeCoordinator {
             let obj = payload.object as? SnapshotChangedPayload
             guard obj?.metadataOnly == false || obj == nil else { return }
             Task { @MainActor [weak self] in
-                await self?.refreshNow()
+                guard let self else { return }
+                let now = MonotonicClock.nowSeconds()
+                guard now - self.lastSnapshotRefreshAt >= Self.snapshotRefreshMinInterval else { return }
+                await self.refreshNow()
             }
         }
 
@@ -122,6 +132,7 @@ public final class AwakeCoordinator {
     }
 
     public func refreshNow() async {
+        lastSnapshotRefreshAt = MonotonicClock.nowSeconds()
         await reconcileExternalAIProviders()
         await fetchAndPublishStatus()
     }
@@ -184,12 +195,16 @@ public final class AwakeCoordinator {
         let shouldHoldClosedLid = shouldHoldIdle && settings.closedLidForExternalAIApps
         if shouldHoldClosedLid {
             let reasons = providerNames.map { "External AI: \($0)" }
-            externalClosedLidHintSent = true
-            _ = await daemonRequester(
-                .setTransientActivityHint(source: Self.externalAISourceKey, active: true, reasons: reasons)
-            )
+            if !externalClosedLidHintSent || lastExternalClosedLidReasons != reasons {
+                externalClosedLidHintSent = true
+                lastExternalClosedLidReasons = reasons
+                _ = await daemonRequester(
+                    .setTransientActivityHint(source: Self.externalAISourceKey, active: true, reasons: reasons)
+                )
+            }
         } else if externalClosedLidHintSent {
             externalClosedLidHintSent = false
+            lastExternalClosedLidReasons = []
             _ = await daemonRequester(
                 .setTransientActivityHint(source: Self.externalAISourceKey, active: false, reasons: [])
             )
@@ -233,15 +248,31 @@ public final class AwakeCoordinator {
         }
     }
 
+    private func cachedHelperInstallerState(daemonHelperState: ClosedLidHelperState?) async -> ClosedLidHelperState {
+        let now = MonotonicClock.nowSeconds()
+        let daemonStateChanged = daemonHelperState != lastDaemonHelperState
+        if !daemonStateChanged,
+           let cached = lastHelperInstallerState,
+           cached != .requiresApproval,
+           now - lastHelperInstallerCheckedAt < Self.helperInstallerCacheTTL {
+            return cached
+        }
+        let fresh = await helperStateProvider()
+        lastHelperInstallerState = fresh
+        lastHelperInstallerCheckedAt = now
+        lastDaemonHelperState = daemonHelperState
+        return fresh
+    }
+
     private func fetchAndPublishStatus() async {
         if case let .awakeStatus(snapshot) = await daemonRequester(.getAwakeStatus) {
-            let installerState = await helperStateProvider()
+            let installerState = await cachedHelperInstallerState(daemonHelperState: snapshot.helperState)
             publishStatus(Self.mergingInstallerState(snapshot, installerState: installerState))
             return
         }
         let reader = sleepDisabledReader
         let kernelDisabled = await Task.detached(priority: .utility) { reader() }.value
-        let helperState = await helperStateProvider()
+        let helperState = await cachedHelperInstallerState(daemonHelperState: nil)
         let fallbackSnapshot = AwakeStatusSnapshot(
             idleSleepHeld: assertions.activeAssertionCount > 0,
             closedLidLeaseHeld: false,

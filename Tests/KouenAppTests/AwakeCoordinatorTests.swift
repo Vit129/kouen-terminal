@@ -103,4 +103,45 @@ final class AwakeCoordinatorTests: XCTestCase {
         XCTAssertTrue(merged.pauseReasons.contains(.helperRequiresApproval))
         XCTAssertFalse(merged.pauseReasons.contains(.helperNotInstalled))
     }
+
+    func testReconcileDeduplicatesUnchangedExternalHintAndCachesHelperState() async {
+        let recorded = RecordedDaemonRequests()
+        var currentSettings = AwakeSettings()
+        currentSettings.closedLidForExternalAIApps = true
+        let apps = [
+            DetectedExternalAIApp(displayName: "Claude", bundleIdentifier: "com.anthropic.claudefordesktop", processIdentifier: 901),
+        ]
+        var helperChecks = 0
+        let monitor = ExternalAIProviderMonitor(runningAppsProvider: { apps })
+        let coordinator = AwakeCoordinator(
+            externalMonitor: monitor,
+            assertions: ActivityAssertionManager(),
+            settingsProvider: { currentSettings },
+            daemonRequester: { req in
+                recorded.append(req)
+                if case .getAwakeStatus = req {
+                    return .awakeStatus(AwakeStatusSnapshot(helperState: .ready))
+                }
+                return .ok
+            },
+            migrateSettings: { KouenSettings() },
+            sleepDisabledReader: { false },
+            helperStateProvider: {
+                helperChecks += 1
+                return .ready
+            }
+        )
+
+        await coordinator.reconcileExternalAIProviders()
+        await coordinator.reconcileExternalAIProviders()
+        let hintCount = recorded.requests.filter {
+            if case .setTransientActivityHint = $0 { return true }
+            return false
+        }.count
+        XCTAssertEqual(hintCount, 1, "repeated reconcile with unchanged apps must not spam transient hints")
+
+        await coordinator.refreshNow()
+        await coordinator.refreshNow()
+        XCTAssertEqual(helperChecks, 1, "ready helper installer state must be cached within TTL")
+    }
 }

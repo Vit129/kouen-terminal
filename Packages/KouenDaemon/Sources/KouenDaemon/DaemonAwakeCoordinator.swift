@@ -75,9 +75,14 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
     private let settingsProvider: @Sendable () -> KouenSettings
     private let kernelSleepReader: @Sendable () -> Bool?
     private let helperInstalledProbe: @Sendable () -> ClosedLidHelperState
+    private let helperProbeWithResponse: @Sendable () -> (ClosedLidHelperState, SleepLeaseResponse?)
     private let closedLidSleepExpected: @Sendable () -> Bool
     private let requestSystemSleep: @Sendable () -> Bool
     private let ownerKey: String
+
+    private static let settingsCacheTTLSeconds: TimeInterval = 5.0
+    private static let activeHelperProbeIntervalSeconds: TimeInterval = 5.0
+    private static let minTimerEvalIntervalSeconds: TimeInterval = 4.0
 
     private var harnessRuns: [ClaudeCodeHarness.RunSummary] = []
     private var transientHints: [String: TransientHint] = [:]
@@ -86,6 +91,14 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
     private var workDebounceDeadlineMonotonic: TimeInterval?
     private var lastWorkReasons: [String] = []
     private var lastLeaseRenewMonotonic: TimeInterval?
+    private var lastEvaluatedMonotonic: TimeInterval?
+    private var lastEvaluatedWallTime: TimeInterval?
+    private var cachedSettings: KouenSettings?
+    private var cachedSettingsAtMonotonic: TimeInterval?
+    private var cachedHelperState: ClosedLidHelperState?
+    private var lastHelperProbeMonotonic: TimeInterval?
+    private var lastIdleNeeded: Bool?
+    private var lastWantsClosedLid: Bool?
     private var closedLidLeaseHeld = false
     private var closedLidSleepPending = false
     private var isShuttingDown = false
@@ -104,7 +117,7 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
         monotonicNow: @escaping @Sendable () -> TimeInterval = { MonotonicClock.nowSeconds() },
         settingsProvider: @escaping @Sendable () -> KouenSettings = { KouenSettings.load() },
         kernelSleepReader: @escaping @Sendable () -> Bool? = { IOPMRootDomainReader.isSleepDisabled() },
-        helperInstalledProbe: @escaping @Sendable () -> ClosedLidHelperState = DaemonAwakeCoordinator.defaultHelperProbe,
+        helperInstalledProbe: (@Sendable () -> ClosedLidHelperState)? = nil,
         closedLidSleepExpected: @escaping @Sendable () -> Bool = { IOPMRootDomainReader.isClosedLidSleepExpected() },
         requestSystemSleep: @escaping @Sendable () -> Bool = DaemonAwakeCoordinator.defaultRequestSystemSleep,
         ownerKey: String = "daemon:\(ProcessInfo.processInfo.processIdentifier)"
@@ -122,7 +135,13 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
         self.monotonicNow = monotonicNow
         self.settingsProvider = settingsProvider
         self.kernelSleepReader = kernelSleepReader
-        self.helperInstalledProbe = helperInstalledProbe
+        if let helperInstalledProbe {
+            self.helperInstalledProbe = helperInstalledProbe
+            self.helperProbeWithResponse = { (helperInstalledProbe(), nil) }
+        } else {
+            self.helperInstalledProbe = DaemonAwakeCoordinator.defaultHelperProbe
+            self.helperProbeWithResponse = DaemonAwakeCoordinator.defaultHelperProbeWithResponse
+        }
         self.closedLidSleepExpected = closedLidSleepExpected
         self.requestSystemSleep = requestSystemSleep
         self.ownerKey = ownerKey
@@ -143,7 +162,7 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
             timer.schedule(deadline: .now() + 5, repeating: 5)
             timer.setEventHandler { [weak self] in
-                self?.evaluateLocked()
+                self?.evaluateFromTimerLocked()
             }
             timer.resume()
             self.ticker = timer
@@ -153,11 +172,11 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
             let wakeTimer = DispatchSource.makeTimerSource(queue: self.queue)
             wakeTimer.schedule(wallDeadline: .now() + 5, repeating: 5)
             wakeTimer.setEventHandler { [weak self] in
-                self?.evaluateLocked()
+                self?.evaluateFromTimerLocked()
             }
             wakeTimer.resume()
             self.wakeTicker = wakeTimer
-            self.evaluateLocked()
+            self.evaluateLocked(forceRefresh: true)
         }
     }
 
@@ -216,14 +235,24 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
         ttlSeconds: TimeInterval = DaemonAwakeCoordinator.transientHintTTLSeconds
     ) {
         queue.sync {
+            let now = monotonicNow()
             if active {
-                let now = monotonicNow()
+                let normalizedReasons = reasons.isEmpty ? ["Terminal activity"] : reasons
+                let newExpiry = now + max(1, ttlSeconds)
+                let unchanged = transientHints[source]?.reasons == normalizedReasons
                 transientHints[source] = TransientHint(
-                    reasons: reasons.isEmpty ? ["Terminal activity"] : reasons,
-                    expiresAt: now + max(1, ttlSeconds)
+                    reasons: normalizedReasons,
+                    expiresAt: newExpiry
                 )
+                // Keepalive hints with unchanged reasons only extend TTL; avoid re-probing
+                // disk settings and the privileged sleep helper on every heartbeat.
+                if unchanged,
+                   let lastEval = lastEvaluatedMonotonic,
+                   now - lastEval < Self.heartbeatIntervalSeconds {
+                    return
+                }
             } else {
-                transientHints.removeValue(forKey: source)
+                guard transientHints.removeValue(forKey: source) != nil else { return }
             }
             evaluateLocked()
         }
@@ -231,7 +260,9 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
 
     public func clearTransientHints(forSourcePrefix prefix: String) {
         queue.sync {
+            let before = transientHints.count
             transientHints = transientHints.filter { !$0.key.hasPrefix(prefix) }
+            guard transientHints.count != before else { return }
             evaluateLocked()
         }
     }
@@ -250,7 +281,7 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
             case .off, .indefinitely, .untilActiveWorkFinishes:
                 manualDeadlineMonotonic = nil
             }
-            evaluateLocked()
+            evaluateLocked(forceRefresh: true)
             return latestSnapshot
         }
     }
@@ -258,7 +289,7 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
     @discardableResult
     public func reloadSettings() -> AwakeStatusSnapshot {
         queue.sync {
-            evaluateLocked()
+            evaluateLocked(forceRefresh: true)
             return latestSnapshot
         }
     }
@@ -271,7 +302,8 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
                 timeout: 1.5
             )
             closedLidLeaseHeld = false
-            evaluateLocked()
+            lastLeaseRenewMonotonic = nil
+            evaluateLocked(forceRefresh: true)
             return latestSnapshot
         }
     }
@@ -283,10 +315,35 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
         }
     }
 
-    private func evaluateLocked() {
+    private func evaluateFromTimerLocked() {
+        let now = monotonicNow()
+        let wallNow = Date().timeIntervalSinceReferenceDate
+        let wallJumped = lastEvaluatedWallTime.map { abs(wallNow - $0) > 10 } ?? true
+        if !wallJumped, let lastEval = lastEvaluatedMonotonic, now - lastEval < Self.minTimerEvalIntervalSeconds {
+            return
+        }
+        evaluateLocked()
+    }
+
+    private func loadSettingsLocked(now: TimeInterval, force: Bool) -> KouenSettings {
+        if !force,
+           let cached = cachedSettings,
+           let loadedAt = cachedSettingsAtMonotonic,
+           now - loadedAt < Self.settingsCacheTTLSeconds {
+            return cached
+        }
+        let loaded = settingsProvider()
+        cachedSettings = loaded
+        cachedSettingsAtMonotonic = now
+        return loaded
+    }
+
+    private func evaluateLocked(forceRefresh: Bool = false) {
         guard !isShuttingDown else { return }
         let now = monotonicNow()
-        let settings = settingsProvider()
+        lastEvaluatedMonotonic = now
+        lastEvaluatedWallTime = Date().timeIntervalSinceReferenceDate
+        let settings = loadSettingsLocked(now: now, force: forceRefresh)
 
         // 1. Prune expired transient hints (e.g. GUI died without clearing OSC 9;4).
         transientHints = transientHints.filter { $0.value.expiresAt > now }
@@ -366,11 +423,32 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
             pauseReasons.append(.userDisabledClosedLid)
         }
 
-        let helperProbe = helperInstalledProbe()
-        var helperState = helperProbe
-        var leaseResponse: SleepLeaseResponse?
-
         let wantsClosedLid = idleNeeded && settings.awake.closedLidEnabled && safety.allowsClosedLid
+        let stateTransitioned = (lastIdleNeeded != idleNeeded) || (lastWantsClosedLid != wantsClosedLid)
+        lastIdleNeeded = idleNeeded
+        lastWantsClosedLid = wantsClosedLid
+
+        let helperProbeInterval = (closedLidLeaseHeld || closedLidSleepPending)
+            ? Self.activeHelperProbeIntervalSeconds
+            : Self.heartbeatIntervalSeconds
+        let shouldProbeHelper = forceRefresh
+            || stateTransitioned
+            || cachedHelperState == nil
+            || (lastHelperProbeMonotonic.map { now - $0 >= helperProbeInterval } ?? true)
+
+        var leaseResponse: SleepLeaseResponse?
+        let helperProbe: ClosedLidHelperState
+        if shouldProbeHelper {
+            let (state, probeResp) = helperProbeWithResponse()
+            cachedHelperState = state
+            lastHelperProbeMonotonic = now
+            helperProbe = state
+            leaseResponse = probeResp
+        } else {
+            helperProbe = cachedHelperState ?? .notInstalled
+        }
+        var helperState = helperProbe
+
         if wantsClosedLid {
             if helperProbe == .ready || helperProbe == .installedUnreachable {
                 let needsRenew = !closedLidLeaseHeld
@@ -388,9 +466,13 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
                         closedLidLeaseHeld = !resp.activeLeases.isEmpty
                         lastLeaseRenewMonotonic = now
                         helperState = .ready
+                        cachedHelperState = .ready
+                        lastHelperProbeMonotonic = now
                     } else {
                         closedLidLeaseHeld = false
                         helperState = .installedUnreachable
+                        cachedHelperState = .installedUnreachable
+                        lastHelperProbeMonotonic = now
                         pauseReasons.append(.helperUnreachable)
                     }
                 }
@@ -418,8 +500,17 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
             lastLeaseRenewMonotonic = nil
         }
 
-        if leaseResponse == nil, helperState == .ready, let statusResp = helperClient.ping(timeout: 0.5) {
-            leaseResponse = statusResp
+        // Reuse any response returned by the single helper probe above; only ping here when
+        // probing ran without returning a status response (e.g. injected test probe).
+        if shouldProbeHelper, leaseResponse == nil, helperState == .ready {
+            if let statusResp = helperClient.ping(timeout: 0.5) {
+                leaseResponse = statusResp
+            } else {
+                helperState = .installedUnreachable
+                cachedHelperState = .installedUnreachable
+                pauseReasons.append(.helperUnreachable)
+                lastLeaseRenewMonotonic = nil
+            }
         }
 
         let kernelDisabled = leaseResponse?.kernelSleepDisabled ?? kernelSleepReader()
@@ -467,21 +558,25 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
     }
 
     public static func defaultHelperProbe() -> ClosedLidHelperState {
+        defaultHelperProbeWithResponse().0
+    }
+
+    static func defaultHelperProbeWithResponse() -> (ClosedLidHelperState, SleepLeaseResponse?) {
         #if os(macOS)
         if FileManager.default.fileExists(atPath: SleepHelperClient.socketPath),
-           SleepHelperClient().ping(timeout: 0.4) != nil {
-            return .ready
+           let resp = SleepHelperClient().ping(timeout: 0.4) {
+            return (.ready, resp)
         }
         let systemPlist = "/Library/LaunchDaemons/com.vit129.kouen.sleep-helper.plist"
         if FileManager.default.fileExists(atPath: systemPlist) {
-            return .installedUnreachable
+            return (.installedUnreachable, nil)
         }
         if FileManager.default.isExecutableFile(atPath: SleepHelperClient.legacyHelperPath) {
-            return .legacyHelperPresent
+            return (.legacyHelperPresent, nil)
         }
-        return .notInstalled
+        return (.notInstalled, nil)
         #else
-        return .notInstalled
+        return (.notInstalled, nil)
         #endif
     }
 }

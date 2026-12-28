@@ -363,6 +363,40 @@ final class MainSplitViewController: NSViewController {
         sidebar.openExternalFile(path: path)
     }
 
+    struct ChromeSignature: Equatable {
+        let themeName: String
+        let isDark: Bool
+        let backgroundOpacity: Float
+        let backgroundBlur: Int
+        let transparentTitlebar: Bool
+        let windowBorderHex: String?
+        let windowBorderOpacity: Float
+        let statusLineHex: String?
+        let lightThemeName: String?
+        let darkThemeName: String?
+        let appearanceName: String?
+
+        @MainActor
+        static func current(window: NSWindow?) -> ChromeSignature {
+            let settings = SessionCoordinator.shared.settings
+            return ChromeSignature(
+                themeName: SessionCoordinator.shared.snapshot.themeName,
+                isDark: KouenChrome.current.isDark,
+                backgroundOpacity: settings.backgroundOpacity,
+                backgroundBlur: settings.backgroundBlur,
+                transparentTitlebar: settings.transparentTitlebar,
+                windowBorderHex: settings.windowBorderHex,
+                windowBorderOpacity: settings.windowBorderOpacity,
+                statusLineHex: settings.statusLineHex,
+                lightThemeName: settings.lightThemeName,
+                darkThemeName: settings.darkThemeName,
+                appearanceName: window?.effectiveAppearance.name.rawValue
+            )
+        }
+    }
+
+    private var lastAppliedChromeSignature: ChromeSignature?
+
     func applyChrome() {
         // Never `makeClear(view)` here: the root contentView must stay non-layer-backed
         // (see loadView) so the window stays rounded with no dark perimeter seam. It is
@@ -373,15 +407,15 @@ final class MainSplitViewController: NSViewController {
             KouenDesign.makeClear(sidebarContainer)
         }
         edgeDivider.layer?.backgroundColor = resolvedDividerColor().cgColor
-        // Tell the window controller to repaint the window bg with the (possibly
-        // new) chrome color × opacity.
-        (view.window?.windowController as? MainWindowController)?.applyTransparency()
         appTitleLabel.textColor = KouenDesign.chrome.textSecondary
         sidebar.applyChromeColors()
         content.applyChrome()
         statusLine.applyChrome()
+        // Tell the window controller once to repaint the window bg with the (possibly
+        // new) chrome color × opacity.
         (view.window?.windowController as? MainWindowController)?.applyTransparency()
         updateContentLeadingInset()
+        lastAppliedChromeSignature = ChromeSignature.current(window: view.window)
     }
 
     @objc private func snapshotChanged(_ note: Notification) {
@@ -389,13 +423,19 @@ final class MainSplitViewController: NSViewController {
         let payload = note.snapshotPayload
         let metadataOnly = payload.metadataOnly
         if payload.chromeChanged {
-            // Cross-dissolve the chrome (theme switch) instead of a hard color pop.
-            // Re-arming the flag per cascade means rapid successive switches just
-            // restart the fade rather than queueing.
-            ChromeBackdrop.crossfadeNextUpdate = true
-            applyChrome()
-            (view.window?.windowController as? MainWindowController)?.applyChrome()
-            ChromeBackdrop.crossfadeNextUpdate = false
+            let signature = ChromeSignature.current(window: view.window)
+            if signature != lastAppliedChromeSignature {
+                // Cross-dissolve the chrome (theme switch) instead of a hard color pop.
+                // Re-arming the flag per cascade means rapid successive switches just
+                // restart the fade rather than queueing.
+                ChromeBackdrop.crossfadeNextUpdate = true
+                if let windowController = view.window?.windowController as? MainWindowController {
+                    windowController.applyChrome()
+                } else {
+                    applyChrome()
+                }
+                ChromeBackdrop.crossfadeNextUpdate = false
+            }
         }
         if metadataOnly {
             sidebar.refreshMetadata()

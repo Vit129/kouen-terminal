@@ -225,6 +225,84 @@ final class DaemonAwakeCoordinatorTests: XCTestCase {
         XCTAssertEqual(laptop.sleepCount, 1)
     }
 
+    func testUnchangedTransientHintKeepaliveSkipsRedundantSettingsAndHelperProbes() {
+        final class Counter: @unchecked Sendable {
+            private let lock = NSLock()
+            var value = 0
+            func inc() { lock.lock(); value += 1; lock.unlock() }
+            func get() -> Int { lock.lock(); defer { lock.unlock() }; return value }
+        }
+        let clock = ClockBox()
+        let settingsReads = Counter()
+        let helperProbes = Counter()
+        let helper = MockSleepHelperClient()
+        let assertions = MockIdleAssertionHolder()
+        let safety = SystemSafetyMonitor(
+            clock: { clock.get() },
+            thermalProvider: { .nominal },
+            powerProvider: { .desktopAC }
+        )
+        let coordinator = DaemonAwakeCoordinator(
+            workSignalsProvider: { [] },
+            safetyMonitor: safety,
+            helperClient: helper,
+            assertionHolder: assertions,
+            monotonicNow: { clock.get() },
+            settingsProvider: { settingsReads.inc(); return KouenSettings() },
+            kernelSleepReader: { false },
+            helperInstalledProbe: { helperProbes.inc(); return .ready },
+            ownerKey: "daemon:test"
+        )
+
+        // First active hint evaluates immediately.
+        coordinator.setTransientHint(source: "gui-external-ai", active: true, reasons: ["External AI: Claude"])
+        XCTAssertEqual(settingsReads.get(), 1)
+        XCTAssertEqual(helperProbes.get(), 1)
+        XCTAssertTrue(assertions.isHeld)
+
+        // Repeated identical keepalive within heartbeat window only refreshes TTL.
+        clock.advance(by: 2)
+        coordinator.setTransientHint(source: "gui-external-ai", active: true, reasons: ["External AI: Claude"])
+        XCTAssertEqual(settingsReads.get(), 1, "unchanged keepalive hint must not re-read settings from disk")
+        XCTAssertEqual(helperProbes.get(), 1, "unchanged keepalive hint must not re-probe sleep helper")
+
+        // Clearing a hint that was not set is a no-op.
+        coordinator.setTransientHint(source: "never-set", active: false, reasons: [])
+        XCTAssertEqual(settingsReads.get(), 1)
+
+        // Changed reasons evaluate immediately, reusing cached settings within TTL.
+        coordinator.setTransientHint(source: "gui-external-ai", active: true, reasons: ["External AI: Codex"])
+        XCTAssertEqual(settingsReads.get(), 1, "settings cache stays warm within 5s TTL")
+
+        // Advancing past settings TTL refreshes settings on next evaluation.
+        clock.advance(by: 6)
+        coordinator.evaluateWorkSync()
+        XCTAssertEqual(settingsReads.get(), 2, "settings must reload after TTL expires")
+
+        // reloadSettings() forces immediate settings + helper refresh regardless of TTL.
+        _ = coordinator.reloadSettings()
+        XCTAssertEqual(settingsReads.get(), 3)
+        XCTAssertEqual(helperProbes.get(), 3)
+    }
+
+    func testHelperLossDetectedWithinFiveSecondsWhileLeaseHeld() {
+        let laptop = LaptopBox()
+        let clock = ClockBox()
+        let helper = MockSleepHelperClient()
+        let (coordinator, _) = makeBatteryFixture(laptop, helper: helper, clock: clock)
+
+        coordinator.evaluateWorkSync()
+        XCTAssertEqual(helper.heldCount, 1)
+
+        // Helper becomes unreachable; after 5s while lease is held, coordinator detects it.
+        helper.setUnreachable(true)
+        clock.advance(by: 5)
+        coordinator.evaluateWorkSync()
+        let status = coordinator.currentStatus()
+        XCTAssertEqual(status.helperState, .installedUnreachable)
+        XCTAssertTrue(status.pauseReasons.contains(.helperUnreachable))
+    }
+
     private func makeFixture(
         clock: ClockBox = ClockBox(),
         box: SnapshotBox = SnapshotBox(),
