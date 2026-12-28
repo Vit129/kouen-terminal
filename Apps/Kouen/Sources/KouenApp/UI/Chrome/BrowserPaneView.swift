@@ -1430,6 +1430,7 @@ public final class BrowserPaneView: NSView {
     private func makeReviewDrawerView() -> BrowserReviewDrawerView {
         let draft = activeReviewDraft
         return BrowserReviewDrawerView(
+            paneID: paneID,
             draft: draft,
             isSending: isSendingReviewComment,
             statusMessage: reviewStatusMessage,
@@ -1491,8 +1492,10 @@ public final class BrowserPaneView: NSView {
             refreshReviewDrawer()
         }
 
-        let workspace = SessionCoordinator.shared.snapshot.activeWorkspace
-        let liveTargets = DocumentReviewTargetResolver.targets(in: workspace, activeTabID: workspace?.activeTabID)
+        let liveTargets = DocumentReviewTargetResolver.targets(
+            in: SessionCoordinator.shared.snapshot,
+            owner: .browserPane(paneID)
+        )
         let allowed = Set(liveTargets.filter { $0.id == target.id && $0.agentPID == target.agentPID }.map(\.id))
         let result = await activeReviewDraft.send(to: target.id, allowed: allowed) { surfaceID, text in
             await ReviewAgentDelivery.send(text, to: surfaceID)

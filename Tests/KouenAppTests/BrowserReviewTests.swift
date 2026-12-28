@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import KouenIPC
 @testable import KouenApp
 import WebKit
 import XCTest
@@ -233,5 +234,62 @@ final class BrowserReviewTests: XCTestCase {
         wait(for: [received], timeout: 8)
         XCTAssertEqual(captured?.heading, "Docs")
         XCTAssertEqual(captured?.quote, "Toggle check text.")
+    }
+
+    func testBrowserPaneTargetResolverUsesOwningPaneNotActiveWorkspace() {
+        let ownBrowserID = UUID()
+        let ownAgent = PaneSurface(title: "claude", cwd: "/repo/web", label: "WebAgent")
+        let otherWSAgent = PaneSurface(title: "codex", cwd: "/repo/web", label: "OtherWSAgent")
+        let unrelatedSameWS = PaneSurface(title: "agy", cwd: "/repo/api", label: "OtherProj")
+
+        let ws1Tab = Tab(
+            title: "Frontend",
+            cwd: "/repo/web",
+            rootPane: .branch(
+                direction: .horizontal,
+                ratio: 0.5,
+                first: .leaf(PaneLeaf(surfaceID: ownAgent.id, surfaces: [ownAgent])),
+                second: .browser(BrowserLeaf(id: ownBrowserID, url: URL(string: "https://example.com")!))
+            ),
+            paneAgents: [ownAgent.id.uuidString: AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 101, activity: .idle)]
+        )
+        let unrelatedTab = Tab(
+            title: "Backend",
+            cwd: "/repo/api",
+            rootPane: .leaf(PaneLeaf(surfaceID: unrelatedSameWS.id, surfaces: [unrelatedSameWS])),
+            paneAgents: [unrelatedSameWS.id.uuidString: AgentSnapshot(kind: .antigravity, executable: "agy", pid: 102, activity: .idle)]
+        )
+        let ws2Tab = Tab(
+            title: "ActiveOtherWS",
+            cwd: "/repo/web",
+            rootPane: .leaf(PaneLeaf(surfaceID: otherWSAgent.id, surfaces: [otherWSAgent])),
+            paneAgents: [otherWSAgent.id.uuidString: AgentSnapshot(kind: .codex, executable: "codex", pid: 201, activity: .idle)]
+        )
+
+        let ws1 = Workspace(
+            name: "WS1",
+            sessions: [
+                SessionGroup(name: "FE", tabs: [ws1Tab], activeTabID: ws1Tab.id),
+                SessionGroup(name: "BE", tabs: [unrelatedTab], activeTabID: unrelatedTab.id),
+            ]
+        )
+        let ws2 = Workspace(name: "WS2", sessions: [SessionGroup(name: "Other", tabs: [ws2Tab], activeTabID: ws2Tab.id)])
+        // Active workspace deliberately points at WS2 while the browser pane belongs to WS1.
+        let snapshot = SessionSnapshot(workspaces: [ws1, ws2], activeWorkspaceID: ws2.id)
+
+        let targets = DocumentReviewTargetResolver.targets(
+            in: snapshot,
+            owner: .browserPane(ownBrowserID),
+            repoRootResolver: { $0 }
+        )
+        XCTAssertEqual(targets.map(\.id), [ownAgent.id])
+        XCTAssertTrue(targets[0].title.hasPrefix("This Tab · WebAgent"))
+
+        let missing = DocumentReviewTargetResolver.targets(
+            in: snapshot,
+            owner: .browserPane(UUID()),
+            repoRootResolver: { $0 }
+        )
+        XCTAssertTrue(missing.isEmpty)
     }
 }

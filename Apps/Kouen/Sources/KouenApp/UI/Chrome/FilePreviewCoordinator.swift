@@ -319,6 +319,9 @@ final class FilePreviewCoordinator {
             let tabKey = self.currentTabID ?? "default"
             return self.documentReviewDraft(forTabID: tabKey, filePath: path)
         }
+        editor.owningTabIDProvider = { [weak self] in
+            self?.currentTabID.flatMap(UUID.init(uuidString:))
+        }
 
         NSLayoutConstraint.activate([
             tabBarView.topAnchor.constraint(equalTo: panel.topAnchor),

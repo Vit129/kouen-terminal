@@ -2,6 +2,7 @@ import KouenIPC
 import SwiftUI
 
 struct BrowserReviewDrawerView: View {
+    let paneID: PaneID
     @Bindable var draft: BrowserReviewDraft
     let isSending: Bool
     let statusMessage: String
@@ -171,7 +172,7 @@ struct BrowserReviewDrawerView: View {
                 await onSend(target)
             }
             .disabled(isSending || liveTargets.isEmpty || !draft.hasOpenNotes)
-            .help(liveTargets.isEmpty ? "No idle agent found in the active workspace." : "Send open page comments to an idle agent")
+            .help(liveTargets.isEmpty ? "No idle agent found in this tab, session, or project." : "Send open page comments to an idle agent")
 
             if !statusMessage.isEmpty {
                 Text(statusMessage)
@@ -206,8 +207,10 @@ struct BrowserReviewDrawerView: View {
     }
 
     private func refreshTargets() {
-        let workspace = SessionCoordinator.shared.snapshot.activeWorkspace
-        let updated = DocumentReviewTargetResolver.targets(in: workspace, activeTabID: workspace?.activeTabID)
+        let updated = DocumentReviewTargetResolver.targets(
+            in: SessionCoordinator.shared.snapshot,
+            owner: .browserPane(paneID)
+        )
         if updated != liveTargets { liveTargets = updated }
     }
 }

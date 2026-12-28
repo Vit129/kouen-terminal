@@ -3,6 +3,7 @@ import SwiftUI
 
 struct DocumentReviewDrawerView: View {
     let filePath: String
+    let owningTabID: TabID?
     let currentText: String
     let isDirty: Bool
     @Bindable var draft: DocumentReviewDraft
@@ -55,6 +56,9 @@ struct DocumentReviewDrawerView: View {
         }
         .onChange(of: draft.notes.count) { _, _ in
             onVisibilityChange()
+        }
+        .onChange(of: owningTabID) { _, _ in
+            refreshTargets()
         }
         .onReceive(NotificationCenter.default.publisher(for: NotificationBus.shared.snapshotChanged)) { _ in
             refreshTargets()
@@ -208,7 +212,7 @@ struct DocumentReviewDrawerView: View {
 
     private var sendHelpText: String {
         if isDirty { return "Save the file before sending comments so the agent reads the latest text." }
-        if liveTargets.isEmpty { return "No idle agent found in the active workspace." }
+        if liveTargets.isEmpty { return "No idle agent found in this tab, session, or project." }
         return filePath
     }
 
@@ -235,8 +239,15 @@ struct DocumentReviewDrawerView: View {
     }
 
     private func refreshTargets() {
-        let workspace = SessionCoordinator.shared.snapshot.activeWorkspace
-        let updated = DocumentReviewTargetResolver.targets(in: workspace, activeTabID: workspace?.activeTabID)
+        let updated: [ReviewAgentTarget]
+        if let owningTabID {
+            updated = DocumentReviewTargetResolver.targets(
+                in: SessionCoordinator.shared.snapshot,
+                owner: .tab(owningTabID)
+            )
+        } else {
+            updated = []
+        }
         if updated != liveTargets { liveTargets = updated }
     }
 }

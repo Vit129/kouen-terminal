@@ -35,6 +35,8 @@ final class FileEditorView: NSView {
 
     /// Provided by `FilePreviewCoordinator` so comments stay scoped per terminal tab and file path.
     var reviewDraftProvider: ((String) -> DocumentReviewDraft)?
+    /// Provided by `FilePreviewCoordinator` so target agent lookup stays locked to this tab/project.
+    var owningTabIDProvider: (() -> TabID?)?
 
     private static let maxPreviewBytes = 5_000_000
     private(set) var filePath: String = ""
@@ -503,6 +505,7 @@ final class FileEditorView: NSView {
         let draft = activeReviewDraft
         return DocumentReviewDrawerView(
             filePath: filePath,
+            owningTabID: owningTabIDProvider?(),
             currentText: currentReviewText,
             isDirty: isDirty,
             draft: draft,
@@ -584,8 +587,13 @@ final class FileEditorView: NSView {
             flushPendingReloadIfNeeded()
         }
 
-        let workspace = SessionCoordinator.shared.snapshot.activeWorkspace
-        let liveTargets = DocumentReviewTargetResolver.targets(in: workspace, activeTabID: workspace?.activeTabID)
+        let snapshot = SessionCoordinator.shared.snapshot
+        let liveTargets: [ReviewAgentTarget]
+        if let owningTabID = owningTabIDProvider?() {
+            liveTargets = DocumentReviewTargetResolver.targets(in: snapshot, owner: .tab(owningTabID))
+        } else {
+            liveTargets = []
+        }
         let allowed = Set(liveTargets.filter { $0.id == target.id && $0.agentPID == target.agentPID }.map(\.id))
         let result = await activeReviewDraft.send(
             filePath: filePath,

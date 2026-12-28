@@ -168,41 +168,146 @@ final class DocumentReviewTests: XCTestCase {
         XCTAssertLessThanOrEqual(prompt.utf8.count, 450)
     }
 
-    func testTargetResolverPrioritizesActiveTabAndIncludesCrossRepoIdleAgents() {
-        let activeSurface = PaneSurface(title: "claude", cwd: "/repo/app", label: "Main")
-        let busySurface = PaneSurface(title: "codex", cwd: "/repo/app", label: "Busy")
-        let otherSurface = PaneSurface(title: "agy", cwd: "/repo/other", label: "Helper")
+    func testTargetResolverScopesStrictlyToTabSessionAndProjectWithinOwningWorkspace() {
+        let thisTabIdle = PaneSurface(title: "claude", cwd: "/repo/app", label: "Main")
+        let thisTabBusy = PaneSurface(title: "codex", cwd: "/repo/app", label: "Busy")
+        let siblingTabIdle = PaneSurface(title: "agy", cwd: "/vault/plans", label: "Vault")
+        let worktreeIdle = PaneSurface(title: "codex", cwd: "/repo/app/.kouen-worktrees/feat-x", label: "WT")
+        let unrelatedProjectIdle = PaneSurface(title: "agy", cwd: "/repo/other", label: "Other")
+        let otherWorkspaceSameRepo = PaneSurface(title: "claude", cwd: "/repo/app", label: "OtherWS")
 
-        let activeTab = Tab(
+        let owningTab = Tab(
             title: "App",
             cwd: "/repo/app",
             rootPane: .branch(
                 direction: .horizontal,
                 ratio: 0.5,
-                first: .leaf(PaneLeaf(surfaceID: activeSurface.id, surfaces: [activeSurface])),
-                second: .leaf(PaneLeaf(surfaceID: busySurface.id, surfaces: [busySurface]))
+                first: .leaf(PaneLeaf(surfaceID: thisTabIdle.id, surfaces: [thisTabIdle])),
+                second: .leaf(PaneLeaf(surfaceID: thisTabBusy.id, surfaces: [thisTabBusy]))
             ),
             paneAgents: [
-                activeSurface.id.uuidString: AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 101, activity: .idle),
-                busySurface.id.uuidString: AgentSnapshot(kind: .codex, executable: "codex", pid: 102, activity: .working),
+                thisTabIdle.id.uuidString: AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 101, activity: .idle),
+                thisTabBusy.id.uuidString: AgentSnapshot(kind: .codex, executable: "codex", pid: 102, activity: .working),
             ]
         )
-        let otherTab = Tab(
-            title: "Docs",
-            cwd: "/repo/other",
-            rootPane: .leaf(PaneLeaf(surfaceID: otherSurface.id, surfaces: [otherSurface])),
+        let siblingTab = Tab(
+            title: "Notes",
+            cwd: "/vault/plans",
+            rootPane: .leaf(PaneLeaf(surfaceID: siblingTabIdle.id, surfaces: [siblingTabIdle])),
             paneAgents: [
-                otherSurface.id.uuidString: AgentSnapshot(kind: .antigravity, executable: "agy", pid: 201, activity: .idle)
+                siblingTabIdle.id.uuidString: AgentSnapshot(kind: .antigravity, executable: "agy", pid: 103, activity: .idle)
             ]
         )
-        let session = SessionGroup(name: "Work", tabs: [otherTab, activeTab], activeTabID: activeTab.id)
-        let workspace = Workspace(name: "Dev", sessions: [session], activeSessionID: session.id)
+        let worktreeTab = Tab(
+            title: "FeatX",
+            cwd: "/repo/app/.kouen-worktrees/feat-x",
+            gitBranch: "feat/x",
+            rootPane: .leaf(PaneLeaf(surfaceID: worktreeIdle.id, surfaces: [worktreeIdle])),
+            paneAgents: [
+                worktreeIdle.id.uuidString: AgentSnapshot(kind: .codex, executable: "codex", pid: 201, activity: .idle)
+            ],
+            worktreePath: "/repo/app/.kouen-worktrees/feat-x",
+            parentRepoPath: "/repo/app"
+        )
+        let unrelatedTab = Tab(
+            title: "Other",
+            cwd: "/repo/other",
+            rootPane: .leaf(PaneLeaf(surfaceID: unrelatedProjectIdle.id, surfaces: [unrelatedProjectIdle])),
+            paneAgents: [
+                unrelatedProjectIdle.id.uuidString: AgentSnapshot(kind: .antigravity, executable: "agy", pid: 301, activity: .idle)
+            ]
+        )
+        let otherWSTab = Tab(
+            title: "App2",
+            cwd: "/repo/app",
+            rootPane: .leaf(PaneLeaf(surfaceID: otherWorkspaceSameRepo.id, surfaces: [otherWorkspaceSameRepo])),
+            paneAgents: [
+                otherWorkspaceSameRepo.id.uuidString: AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 401, activity: .idle)
+            ]
+        )
 
-        let targets = DocumentReviewTargetResolver.targets(in: workspace, activeTabID: activeTab.id)
-        XCTAssertEqual(targets.map(\.id), [activeSurface.id, otherSurface.id])
-        XCTAssertTrue(targets[0].title.hasPrefix("Active Tab · Main"))
-        XCTAssertTrue(targets[1].title.contains("Docs · Helper"))
-        XCTAssertTrue(targets[1].title.hasSuffix("other"))
+        let owningSession = SessionGroup(name: "MainApp", tabs: [owningTab, siblingTab], activeTabID: owningTab.id)
+        let worktreeSession = SessionGroup(name: "Worktree", tabs: [worktreeTab], activeTabID: worktreeTab.id)
+        let unrelatedSession = SessionGroup(name: "OtherProj", tabs: [unrelatedTab], activeTabID: unrelatedTab.id)
+        let ws1 = Workspace(name: "Work", sessions: [owningSession, worktreeSession, unrelatedSession], activeSessionID: owningSession.id)
+        let ws2 = Workspace(name: "Personal", sessions: [SessionGroup(name: "Clone", tabs: [otherWSTab], activeTabID: otherWSTab.id)])
+        let snapshot = SessionSnapshot(workspaces: [ws1, ws2], activeWorkspaceID: ws2.id)
+
+        let repoMap: [String: String] = [
+            "/repo/app": "/repo/app",
+            "/repo/other": "/repo/other",
+        ]
+        let targets = DocumentReviewTargetResolver.targets(
+            in: snapshot,
+            owner: .tab(owningTab.id),
+            repoRootResolver: { repoMap[$0] }
+        )
+
+        XCTAssertEqual(targets.map(\.id), [thisTabIdle.id, siblingTabIdle.id, worktreeIdle.id])
+        XCTAssertTrue(targets[0].title.hasPrefix("This Tab · Main"))
+        XCTAssertTrue(targets[1].title.hasPrefix("Notes · Vault"))
+        XCTAssertTrue(targets[2].title.contains("[feat/x]"))
+        XCTAssertFalse(targets.contains { $0.id == thisTabBusy.id })
+        XCTAssertFalse(targets.contains { $0.id == unrelatedProjectIdle.id })
+        XCTAssertFalse(targets.contains { $0.id == otherWorkspaceSameRepo.id })
+    }
+
+    func testTargetResolverFailsClosedForUnknownOwnerAndNonGitSiblings() {
+        let nonGitA = PaneSurface(title: "claude", cwd: "/Users/me", label: "ShellA")
+        let nonGitB = PaneSurface(title: "codex", cwd: "/Users/me", label: "ShellB")
+        let tabA = Tab(
+            title: "A",
+            cwd: "/Users/me",
+            rootPane: .leaf(PaneLeaf(surfaceID: nonGitA.id, surfaces: [nonGitA])),
+            paneAgents: [nonGitA.id.uuidString: AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 11, activity: .idle)]
+        )
+        let tabB = Tab(
+            title: "B",
+            cwd: "/Users/me",
+            rootPane: .leaf(PaneLeaf(surfaceID: nonGitB.id, surfaces: [nonGitB])),
+            paneAgents: [nonGitB.id.uuidString: AgentSnapshot(kind: .codex, executable: "codex", pid: 12, activity: .idle)]
+        )
+        let ws = Workspace(
+            name: "Work",
+            sessions: [
+                SessionGroup(name: "S1", tabs: [tabA], activeTabID: tabA.id),
+                SessionGroup(name: "S2", tabs: [tabB], activeTabID: tabB.id),
+            ]
+        )
+        let snapshot = SessionSnapshot(workspaces: [ws], activeWorkspaceID: ws.id)
+
+        let targets = DocumentReviewTargetResolver.targets(
+            in: snapshot,
+            owner: .tab(tabA.id),
+            repoRootResolver: { _ in nil }
+        )
+        XCTAssertEqual(targets.map(\.id), [nonGitA.id], "Non-git sibling sessions must never cross-match on bare cwd")
+
+        let unknown = DocumentReviewTargetResolver.targets(
+            in: snapshot,
+            owner: .tab(UUID()),
+            repoRootResolver: { _ in nil }
+        )
+        XCTAssertTrue(unknown.isEmpty, "Unknown owner must fail closed instead of falling back to activeWorkspace")
+    }
+
+    func testCanonicalGitRepoRootResolvesMainCheckoutAndLinkedWorktree() throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("kouen-git-root-\(UUID().uuidString)")
+        let repo = temp.appendingPathComponent("main-repo")
+        let gitDir = repo.appendingPathComponent(".git")
+        let worktreeMeta = gitDir.appendingPathComponent("worktrees/wt1")
+        let linked = temp.appendingPathComponent("wt1")
+        try FileManager.default.createDirectory(at: worktreeMeta, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: linked.appendingPathComponent("Sources"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        try "gitdir: \(worktreeMeta.path)\n".write(to: linked.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+        try "../..\n".write(to: worktreeMeta.appendingPathComponent("commondir"), atomically: true, encoding: .utf8)
+
+        let expected = repo.resolvingSymlinksInPath().standardizedFileURL.path
+        XCTAssertEqual(DocumentReviewTargetResolver.canonicalGitRepoRoot(for: repo.path), expected)
+        XCTAssertEqual(DocumentReviewTargetResolver.canonicalGitRepoRoot(for: linked.appendingPathComponent("Sources").path), expected)
+        XCTAssertNil(DocumentReviewTargetResolver.canonicalGitRepoRoot(for: temp.path))
     }
 
     func testCoordinatorPrunesClosedTabDocumentReviewDrafts() {
