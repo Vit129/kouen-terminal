@@ -97,6 +97,7 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
     private var cachedSettingsAtMonotonic: TimeInterval?
     private var cachedHelperState: ClosedLidHelperState?
     private var lastHelperProbeMonotonic: TimeInterval?
+    private var lastHelperResponse: SleepLeaseResponse?
     private var lastIdleNeeded: Bool?
     private var lastWantsClosedLid: Bool?
     private var closedLidLeaseHeld = false
@@ -524,8 +525,13 @@ public final class DaemonAwakeCoordinator: @unchecked Sendable {
                 closedLidSleepPending = false
             }
         }
-        let activeLeases = leaseResponse?.activeLeases ?? []
-        let expectedDesired = leaseResponse?.desiredSleepDisabled ?? closedLidLeaseHeld
+        // Between probes reuse the last leases the helper reported; an empty list here would read as
+        // drift. The kernel state above is always read live.
+        if leaseResponse != nil || shouldProbeHelper || helperState != .ready {
+            lastHelperResponse = leaseResponse
+        }
+        let activeLeases = lastHelperResponse?.activeLeases ?? []
+        let expectedDesired = lastHelperResponse?.desiredSleepDisabled ?? closedLidLeaseHeld
         let hasDrift = (kernelDisabled == true) && !expectedDesired && activeLeases.isEmpty
 
         latestSnapshot = AwakeStatusSnapshot(

@@ -374,14 +374,27 @@ final class MainSplitViewController: NSViewController {
         let statusLineHex: String?
         let lightThemeName: String?
         let darkThemeName: String?
+        let customBackgroundHex: String?
+        let customForegroundHex: String?
+        let customCursorHex: String?
         let appearanceName: String?
 
         @MainActor
         static func current(window: NSWindow?) -> ChromeSignature {
-            let settings = SessionCoordinator.shared.settings
-            return ChromeSignature(
+            make(
+                settings: SessionCoordinator.shared.settings,
                 themeName: SessionCoordinator.shared.snapshot.themeName,
                 isDark: KouenChrome.current.isDark,
+                appearanceName: window?.effectiveAppearance.name.rawValue
+            )
+        }
+
+        static func make(
+            settings: KouenSettings, themeName: String, isDark: Bool, appearanceName: String?
+        ) -> ChromeSignature {
+            ChromeSignature(
+                themeName: themeName,
+                isDark: isDark,
                 backgroundOpacity: settings.backgroundOpacity,
                 backgroundBlur: settings.backgroundBlur,
                 transparentTitlebar: settings.transparentTitlebar,
@@ -390,7 +403,10 @@ final class MainSplitViewController: NSViewController {
                 statusLineHex: settings.statusLineHex,
                 lightThemeName: settings.lightThemeName,
                 darkThemeName: settings.darkThemeName,
-                appearanceName: window?.effectiveAppearance.name.rawValue
+                customBackgroundHex: settings.customBackgroundHex,
+                customForegroundHex: settings.customForegroundHex,
+                customCursorHex: settings.customCursorHex,
+                appearanceName: appearanceName
             )
         }
     }
@@ -435,6 +451,10 @@ final class MainSplitViewController: NSViewController {
                     applyChrome()
                 }
                 ChromeBackdrop.crossfadeNextUpdate = false
+            } else {
+                // Layout settings (sidebar side, tab bar height) also arrive through snapshots.
+                updateContentLeadingInset()
+                content.updateTrafficLightClearance()
             }
         }
         if metadataOnly {

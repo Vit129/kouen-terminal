@@ -503,4 +503,34 @@ final class DaemonAwakeCoordinatorTests: XCTestCase {
         XCTAssertEqual(helper.heldCount, 0)
         XCTAssertEqual(helper.lastAction, .releaseAllForOwner)
     }
+
+    /// Evaluations between helper probes have no fresh helper response; they must keep reporting the
+    /// last known leases instead of an empty list, which reads as kernel drift.
+    func testLeasesFromAnotherOwnerSurviveEvaluationsBetweenProbes() throws {
+        let clock = ClockBox()
+        let helper = MockSleepHelperClient()
+        _ = try helper.send(
+            SleepLeaseRequest(action: .acquireOrRenew, ownerKey: "other", leaseID: "other-lease", reason: "other"),
+            timeout: 1
+        )
+        let coordinator = DaemonAwakeCoordinator(
+            workSignalsProvider: { [] },
+            helperClient: helper,
+            assertionHolder: MockIdleAssertionHolder(),
+            monotonicNow: { clock.get() },
+            settingsProvider: { KouenSettings() },
+            kernelSleepReader: { true },
+            helperInstalledProbe: { .ready },
+            closedLidSleepExpected: { false },
+            requestSystemSleep: { false }
+        )
+        let probed = coordinator.reloadSettings()
+        XCTAssertEqual(probed.activeLeases.count, 1)
+        XCTAssertFalse(probed.hasKernelDrift)
+
+        clock.advance(by: 1)
+        let between = coordinator.currentStatus()
+        XCTAssertEqual(between.activeLeases.count, 1)
+        XCTAssertFalse(between.hasKernelDrift)
+    }
 }
