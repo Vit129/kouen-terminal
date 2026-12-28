@@ -11,9 +11,7 @@ struct BrowserReviewDrawerView: View {
     let onSend: (ReviewAgentTarget) async -> Void
     let onVisibilityChange: () -> Void
 
-    @State private var commentText = ""
     @State private var liveTargets: [ReviewAgentTarget] = []
-    @FocusState private var composerFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -21,7 +19,11 @@ struct BrowserReviewDrawerView: View {
             headerRow
 
             if draft.isComposing {
-                composerView
+                BrowserCommentComposer(
+                    draft: draft,
+                    isSending: isSending,
+                    onAdd: onAdd
+                )
                 Divider()
             }
 
@@ -42,16 +44,15 @@ struct BrowserReviewDrawerView: View {
         .background(.bar)
         .onAppear {
             refreshTargets()
-            if draft.composerSelection != nil { composerFocused = true }
         }
-        .onChange(of: draft.composerSelection) { _, selection in
-            if selection != nil { composerFocused = true }
+        .onChange(of: draft.composerSelection) { _, _ in
             onVisibilityChange()
         }
         .onChange(of: draft.notes.count) { _, _ in
             onVisibilityChange()
         }
-        .onReceive(NotificationCenter.default.publisher(for: NotificationBus.shared.snapshotChanged)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: NotificationBus.shared.snapshotChanged)) { note in
+            guard note.userInfo?["payload"] is SnapshotChangedPayload else { return }
             refreshTargets()
         }
     }
@@ -72,7 +73,6 @@ struct BrowserReviewDrawerView: View {
             Spacer()
             if draft.isComposing {
                 Button("Cancel") {
-                    commentText = ""
                     onCancelComposing()
                 }
                 .buttonStyle(.borderless)
@@ -82,48 +82,6 @@ struct BrowserReviewDrawerView: View {
         }
         .padding(.horizontal, KouenDesign.Spacing.md)
         .padding(.vertical, KouenDesign.Spacing.xs)
-    }
-
-    private var composerView: some View {
-        VStack(alignment: .leading, spacing: KouenDesign.Spacing.xs) {
-            if let selection = draft.composerSelection {
-                let meta = metadataLabel(url: selection.url, heading: selection.heading, selector: selection.selector)
-                if !meta.isEmpty {
-                    Text(meta)
-                        .font(KouenDesign.Typography.SUI.badge)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                if !selection.quote.isEmpty {
-                    Text(selection.quote)
-                        .font(KouenDesign.Typography.SUI.rowMeta)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .padding(.horizontal, KouenDesign.Spacing.sm)
-                        .padding(.vertical, KouenDesign.Spacing.xxs)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: KouenDesign.Radius.badge))
-                } else {
-                    Text("General page / artifact comment")
-                        .font(KouenDesign.Typography.SUI.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                HStack(spacing: KouenDesign.Spacing.sm) {
-                    TextField("Add comment for the AI agent…", text: $commentText, axis: .vertical)
-                        .font(KouenDesign.Typography.SUI.body)
-                        .lineLimit(1...3)
-                        .textFieldStyle(.roundedBorder)
-                        .focused($composerFocused)
-                        .onSubmit { submitComment() }
-                    Button("Add") { submitComment() }
-                        .disabled(isSending || commentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-        }
-        .padding(.horizontal, KouenDesign.Spacing.md)
-        .padding(.bottom, KouenDesign.Spacing.sm)
-        .disabled(isSending)
     }
 
     private var notesListView: some View {
@@ -199,18 +157,89 @@ struct BrowserReviewDrawerView: View {
         return parts.joined(separator: " · ")
     }
 
-    private func submitComment() {
-        let trimmed = commentText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        onAdd(trimmed)
-        commentText = ""
-    }
-
     private func refreshTargets() {
         let updated = DocumentReviewTargetResolver.targets(
             in: SessionCoordinator.shared.snapshot,
             owner: .browserPane(paneID)
         )
         if updated != liveTargets { liveTargets = updated }
+    }
+}
+
+/// Isolated composer view so typing never re-evaluates `notesListView`.
+private struct BrowserCommentComposer: View {
+    @Bindable var draft: BrowserReviewDraft
+    let isSending: Bool
+    let onAdd: (String) -> Void
+
+    @State private var commentText = ""
+    @FocusState private var composerFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: KouenDesign.Spacing.xs) {
+            if let selection = draft.composerSelection {
+                let meta = metadataLabel(url: selection.url, heading: selection.heading, selector: selection.selector)
+                if !meta.isEmpty {
+                    Text(meta)
+                        .font(KouenDesign.Typography.SUI.badge)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                if !selection.quote.isEmpty {
+                    Text(selection.quote)
+                        .font(KouenDesign.Typography.SUI.rowMeta)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .padding(.horizontal, KouenDesign.Spacing.sm)
+                        .padding(.vertical, KouenDesign.Spacing.xxs)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: KouenDesign.Radius.badge))
+                } else {
+                    Text("General page / artifact comment")
+                        .font(KouenDesign.Typography.SUI.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: KouenDesign.Spacing.sm) {
+                    TextField("Add comment for the AI agent…", text: $commentText, axis: .vertical)
+                        .font(KouenDesign.Typography.SUI.body)
+                        .lineLimit(1...3)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($composerFocused)
+                        .onSubmit { submitComment() }
+                    Button("Add") { submitComment() }
+                        .disabled(isSending || commentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .padding(.horizontal, KouenDesign.Spacing.md)
+        .padding(.bottom, KouenDesign.Spacing.sm)
+        .disabled(isSending)
+        .onAppear {
+            if draft.composerSelection != nil { composerFocused = true }
+        }
+        .onChange(of: draft.composerSelection) { _, selection in
+            if selection != nil { composerFocused = true }
+        }
+    }
+
+    private func metadataLabel(url: String, heading: String?, selector: String?) -> String {
+        var parts: [String] = []
+        if let heading, !heading.isEmpty { parts.append(heading) }
+        if let selector, !selector.isEmpty { parts.append(selector) }
+        if let parsed = URL(string: url), let host = parsed.host {
+            let path = parsed.path
+            parts.append(path.isEmpty || path == "/" ? host : host + path)
+        } else if !url.isEmpty {
+            parts.append(url)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func submitComment() {
+        let trimmed = commentText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        onAdd(trimmed)
+        commentText = ""
     }
 }

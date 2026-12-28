@@ -144,10 +144,12 @@ struct DocumentReviewNote: Identifiable, Equatable, Sendable {
         return matches
     }
 
+    private static let linkRegex = try? NSRegularExpression(pattern: #"\[([^\]]+)\]\([^)]+\)"#)
+
     private static func simplifyForMatching(_ text: String) -> String {
         var value = text
         // Convert inline Markdown links `[label](url)` to `label`.
-        if let linkRegex = try? NSRegularExpression(pattern: #"\[([^\]]+)\]\([^)]+\)"#) {
+        if let linkRegex {
             let range = NSRange(value.startIndex..<value.endIndex, in: value)
             value = linkRegex.stringByReplacingMatches(in: value, range: range, withTemplate: "$1")
         }

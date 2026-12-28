@@ -32,6 +32,7 @@ final class FileEditorView: NSView {
     private var isSendingReviewComment = false
     private var hasPendingWatcherReload = false
     private var reviewStatusMessage = ""
+    private var lastDirtyForReview = false
 
     /// Provided by `FilePreviewCoordinator` so comments stay scoped per terminal tab and file path.
     var reviewDraftProvider: ((String) -> DocumentReviewDraft)?
@@ -461,8 +462,13 @@ final class FileEditorView: NSView {
             self?.syntaxView.setDiagnostics(diagnostics)
         }
         syntaxView.onDirtyChange = { [weak self] in
-            self?.onDirtyChange?()
-            self?.refreshReviewDrawer()
+            guard let self else { return }
+            self.onDirtyChange?()
+            let dirty = self.isDirty
+            if dirty != self.lastDirtyForReview {
+                self.lastDirtyForReview = dirty
+                self.refreshReviewDrawer()
+            }
         }
     }
 

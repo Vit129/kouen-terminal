@@ -292,7 +292,6 @@ final class FilePreviewCoordinator {
 
     func showFileEditorSplit() {
         if fileEditorPanel != nil {
-            loadActiveFileTab()
             return
         }
         let panel = NSView()

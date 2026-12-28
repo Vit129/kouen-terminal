@@ -29,6 +29,7 @@ final class ReviewAutoShowController {
     /// The active tab already got its panel; cleared when another tab becomes active.
     private var hasShownActiveTab = false
     private var watched: (turnID: UUID, task: Task<Void, Never>)?
+    private var inFlightChecks: Set<UUID> = []
 
     init(
         fingerprint: @escaping @Sendable (String) async -> ReviewDiff.Fingerprint? = { await ReviewDiff.fingerprint(cwd: $0) },
@@ -67,7 +68,10 @@ final class ReviewAutoShowController {
 
     func check(tabID: String) async {
         guard let turn = pendingTurn(tabID: tabID), let baseline = turn.baseline,
-              let current = await fingerprint(turn.cwd),
+              !inFlightChecks.contains(turn.id) else { return }
+        inFlightChecks.insert(turn.id)
+        defer { inFlightChecks.remove(turn.id) }
+        guard let current = await fingerprint(turn.cwd),
               current != baseline, !current.isClean,
               pendingTurn(tabID: tabID)?.id == turn.id else { return }
         hasShownActiveTab = true

@@ -38,10 +38,10 @@ final class FileEditorTabBarView: NSView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     func reload(tabs: [FileTabManager.FileTab], activeID: FileTabID?, dirtyTabID: FileTabID? = nil, reviewID: FileTabID? = nil) {
-        model.tabs = tabs
-        model.activeID = activeID
-        model.dirtyTabID = dirtyTabID
-        model.reviewID = reviewID
+        if model.tabs != tabs { model.tabs = tabs }
+        if model.activeID != activeID { model.activeID = activeID }
+        if model.dirtyTabID != dirtyTabID { model.dirtyTabID = dirtyTabID }
+        if model.reviewID != reviewID { model.reviewID = reviewID }
     }
 }
 

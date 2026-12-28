@@ -16,7 +16,11 @@ enum WorktreeChanges {
         var iterator = events.makeAsyncIterator()
         var isFirst = true
         return AsyncStream {
-            if !isFirst { try? await Task.sleep(for: .seconds(1)) }
+            guard !Task.isCancelled else { return nil }
+            if !isFirst {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return nil }
+            }
+            guard !Task.isCancelled else { return nil }
             isFirst = false
             return await iterator.next()
         }

@@ -979,24 +979,26 @@ public final class BrowserPaneView: NSView {
             return (cls ? (tag + '.' + cls) : tag).slice(0, 200);
           }
 
-          function selectionPayload() {
+          function selectionPayload(includeMetadata) {
             var sel = window.getSelection();
             if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
             var quote = (sel.toString() || '').trim().slice(0, 1000);
             if (!quote) return null;
             var range = sel.getRangeAt(0);
             return {
-              url: String(window.location.href || '').slice(0, 2000),
+              url: includeMetadata ? String(window.location.href || '').slice(0, 2000) : '',
               quote: quote,
-              heading: nearestHeading(range.startContainer) || null,
-              selector: cssSelector(range.startContainer) || null,
+              heading: includeMetadata ? (nearestHeading(range.startContainer) || null) : null,
+              selector: includeMetadata ? (cssSelector(range.startContainer) || null) : null,
               rect: range.getBoundingClientRect()
             };
           }
 
           function updatePill() {
             if (!enabled) { hidePill(); return; }
-            var payload = selectionPayload();
+            var sel = window.getSelection();
+            if (!sel || sel.isCollapsed) { hidePill(); return; }
+            var payload = selectionPayload(false);
             if (!payload || !payload.rect || (payload.rect.width === 0 && payload.rect.height === 0)) {
               hidePill();
               return;
@@ -1020,7 +1022,7 @@ public final class BrowserPaneView: NSView {
 
           function postSelectionIfAny(isDirect) {
             var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.kouenBrowserComment;
-            var payload = selectionPayload();
+            var payload = selectionPayload(true);
             if (payload && handler) {
               handler.postMessage({
                 url: payload.url,
@@ -1046,8 +1048,15 @@ public final class BrowserPaneView: NSView {
             return postSelectionIfAny(false);
           };
 
-          document.addEventListener('mouseup', function() { setTimeout(updatePill, 0); }, true);
-          document.addEventListener('keyup', function() { setTimeout(updatePill, 0); }, true);
+          function schedulePillUpdate() {
+            if (!enabled) { hidePill(); return; }
+            var sel = window.getSelection();
+            if (!sel || sel.isCollapsed) { hidePill(); return; }
+            setTimeout(updatePill, 0);
+          }
+
+          document.addEventListener('mouseup', schedulePillUpdate, true);
+          document.addEventListener('keyup', schedulePillUpdate, true);
           document.addEventListener('selectionchange', function() {
             var sel = window.getSelection();
             if (!sel || sel.isCollapsed) hidePill();

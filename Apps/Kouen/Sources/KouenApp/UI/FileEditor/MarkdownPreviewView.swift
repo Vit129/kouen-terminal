@@ -120,7 +120,7 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate, WKScriptMessageHa
             return '';
           }
 
-          function currentSelectionPayload() {
+          function currentSelectionPayload(includeHeading) {
             var sel = window.getSelection();
             if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
             var content = document.getElementById('content');
@@ -129,12 +129,14 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate, WKScriptMessageHa
             if (!content.contains(range.commonAncestorContainer)) return null;
             var quote = (sel.toString() || '').trim().slice(0, 1000);
             if (!quote) return null;
-            var heading = nearestHeading(range.startContainer);
+            var heading = includeHeading ? nearestHeading(range.startContainer) : '';
             return { quote: quote, heading: heading || null, rect: range.getBoundingClientRect() };
           }
 
           function updatePill() {
-            var payload = currentSelectionPayload();
+            var sel = window.getSelection();
+            if (!sel || sel.isCollapsed) { hidePill(); return; }
+            var payload = currentSelectionPayload(false);
             if (!payload || !payload.rect || (payload.rect.width === 0 && payload.rect.height === 0)) {
               hidePill();
               return;
@@ -150,7 +152,7 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate, WKScriptMessageHa
           window.__kouenTriggerMarkdownComment = function(allowEmpty) {
             var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.kouenMarkdownComment;
             if (!handler) return false;
-            var payload = currentSelectionPayload();
+            var payload = currentSelectionPayload(true);
             if (payload) {
               handler.postMessage({ quote: payload.quote, heading: payload.heading });
               return true;
@@ -162,8 +164,14 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate, WKScriptMessageHa
             return false;
           };
 
-          document.addEventListener('mouseup', function() { setTimeout(updatePill, 0); });
-          document.addEventListener('keyup', function() { setTimeout(updatePill, 0); });
+          function schedulePillUpdate() {
+            var sel = window.getSelection();
+            if (!sel || sel.isCollapsed) { hidePill(); return; }
+            setTimeout(updatePill, 0);
+          }
+
+          document.addEventListener('mouseup', schedulePillUpdate);
+          document.addEventListener('keyup', schedulePillUpdate);
           document.addEventListener('selectionchange', function() {
             var sel = window.getSelection();
             if (!sel || sel.isCollapsed) hidePill();
@@ -417,7 +425,9 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate, WKScriptMessageHa
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isWebViewReady = true
-        let textToRender = pendingMarkdown ?? currentMarkdown
+        // `generateHTML` already runs `window.renderMarkdown(initial)` on DOMContentLoaded;
+        // only re-render here when an `update()` arrived before the webview finished loading.
+        guard let textToRender = pendingMarkdown else { return }
         pendingMarkdown = nil
         if !textToRender.isEmpty {
             guard let encoded = try? JSONEncoder().encode(textToRender),

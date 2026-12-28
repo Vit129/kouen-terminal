@@ -16,11 +16,12 @@ enum ReviewAgentOwner: Equatable, Sendable {
 /// Resolves idle agent panes strictly scoped to the owning tab, session, or
 /// Git project within the owning workspace — never leaking agents from
 /// unrelated tabs, sessions, projects, or other workspaces.
+@MainActor
 enum DocumentReviewTargetResolver {
     static func targets(
         in snapshot: SessionSnapshot,
         owner: ReviewAgentOwner,
-        repoRootResolver: (String) -> String? = canonicalGitRepoRoot(for:)
+        repoRootResolver: @MainActor (String) -> String? = canonicalGitRepoRoot(for:)
     ) -> [ReviewAgentTarget] {
         guard let location = locateOwner(owner, in: snapshot) else { return [] }
         let owningWorkspace = location.workspace
@@ -28,6 +29,14 @@ enum DocumentReviewTargetResolver {
         let owningTab = location.tab
 
         let owningProjectRoot = resolvedProjectRoot(for: owningTab, surfaceCWD: owningTab.cwd, repoRootResolver: repoRootResolver)
+
+        var repoRootMemo: [String: String?] = [:]
+        func cachedRepoRoot(_ path: String) -> String? {
+            if let hit = repoRootMemo[path] { return hit }
+            let computed = repoRootResolver(path)
+            repoRootMemo[path] = computed
+            return computed
+        }
 
         var thisTabTargets: [ReviewAgentTarget] = []
         var sameSessionTargets: [ReviewAgentTarget] = []
@@ -63,7 +72,7 @@ enum DocumentReviewTargetResolver {
                             let candidateRoot = resolvedProjectRoot(
                                 for: tab,
                                 surfaceCWD: cwd,
-                                repoRootResolver: repoRootResolver
+                                repoRootResolver: cachedRepoRoot
                             )
                             guard candidateRoot == owningProjectRoot else { continue }
                             let label = projectLabel(session: session, tab: tab, cwd: cwd)
@@ -136,10 +145,29 @@ enum DocumentReviewTargetResolver {
             .path
     }
 
+    @MainActor private static var gitRootCache: [String: (value: String?, expiresAt: Date)] = [:]
+    private static let gitRootCacheTTL: TimeInterval = 5.0
+    private static let gitRootCacheLimit = 256
+
     /// Pure-Swift canonical Git common-dir root lookup (no subprocesses, safe on @MainActor).
     /// Handles main checkouts and linked worktrees (`gitdir:` + `commondir` or `/worktrees/<name>`).
     /// Returns `nil` when `path` is not inside a Git repository.
+    @MainActor
     static func canonicalGitRepoRoot(for path: String) -> String? {
+        guard !path.isEmpty else { return nil }
+        let now = Date()
+        if let cached = gitRootCache[path], cached.expiresAt > now {
+            return cached.value
+        }
+        let resolved = computeCanonicalGitRepoRoot(for: path)
+        if gitRootCache.count >= gitRootCacheLimit {
+            gitRootCache.removeAll(keepingCapacity: true)
+        }
+        gitRootCache[path] = (resolved, now.addingTimeInterval(gitRootCacheTTL))
+        return resolved
+    }
+
+    private static func computeCanonicalGitRepoRoot(for path: String) -> String? {
         guard !path.isEmpty else { return nil }
         var url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
             .resolvingSymlinksInPath()

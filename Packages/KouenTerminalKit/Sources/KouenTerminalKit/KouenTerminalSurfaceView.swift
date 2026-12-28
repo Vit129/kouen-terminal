@@ -1726,6 +1726,9 @@ public final class KouenTerminalSurfaceView: NSView {
     /// Recompute columns/rows from the view size and resize the emulator + drawable.
     private func updateGridSize() {
         guard let renderer else { return }
+        // Ignore zero-sized initial/transition layouts: clamping 0px to 1px sends a bogus
+        // 1x1 PTY SIGWINCH that wraps TUI/agent output into a 1-character vertical column.
+        guard bounds.width >= 1, bounds.height >= 1 else { return }
         let scale = window?.backingScaleFactor ?? 2.0
         metalLayer.contentsScale = scale
         // Round (not floor) so the drawable exactly covers the layer's pixel area. With

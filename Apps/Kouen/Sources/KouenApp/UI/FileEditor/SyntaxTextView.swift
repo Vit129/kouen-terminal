@@ -815,8 +815,10 @@ enum SyntaxHighlighter {
         return #""[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'|`[^`\\]*(?:\\.[^`\\]*)*`"#
     }
 
+    private static let cachedSyntaxKeywords: [String: [String]]? = loadSyntaxKeywords()
+
     private static func keywords(for ext: String) -> [String] {
-        if let custom = loadSyntaxKeywords(), let kw = custom[ext] { return kw }
+        if let custom = cachedSyntaxKeywords, let kw = custom[ext] { return kw }
         return defaultKeywords(for: ext)
     }
 

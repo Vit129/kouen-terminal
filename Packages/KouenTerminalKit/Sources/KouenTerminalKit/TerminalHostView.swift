@@ -1148,6 +1148,7 @@ public final class TerminalHostView: NSView {
     }
 
     @objc private func snapshotChanged() {
+        guard !isHiddenOrHasHiddenAncestor else { return }
         borderOverlayView.needsDisplay = true
     }
 
