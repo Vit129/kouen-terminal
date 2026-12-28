@@ -180,6 +180,7 @@ final class BrowserReviewTests: XCTestCase {
         trigger()
 
         wait(for: [received], timeout: 8)
+        XCTAssertEqual(captured?.url, "https://claude.ai/code/artifacts")
         XCTAssertEqual(captured?.heading, "Artifact Section")
         XCTAssertEqual(captured?.selector, "#target")
         XCTAssertEqual(captured?.quote, "Nested artifact quote.")

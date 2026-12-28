@@ -262,7 +262,10 @@ public final class BrowserPaneView: NSView {
         if size.width > 0, size.height > 0, size != lastLaidOutWebViewSize {
             lastLaidOutWebViewSize = size
             if window != nil {
-                forceRepaint()
+                // Resize-driven layouts (e.g. docked Web Inspector / DOM splitter or drawer
+                // toggles) only need a redraw — running `kickCompositorRelayout` here bounces
+                // `magnification` by +1%/-1% and causes visible web↔DOM jitter.
+                webView.setNeedsDisplay(webView.bounds)
             }
         }
     }
@@ -1091,7 +1094,7 @@ public final class BrowserPaneView: NSView {
     // fires only when a nested frame exists and its content is laid out — not on a blind
     // timer. P35 investigation, 2026-07-06, see agent-memory/knowledge/ui/browser-pane.md.
     private func kickCompositorRelayout(for webView: WKWebView) {
-        guard !isDisposed, webView.allowsMagnification else { return }
+        guard !isDisposed, !inLiveResize, webView.allowsMagnification else { return }
         let key = ObjectIdentifier(webView)
         let inFlight = compositorKicks[key]
         let base = inFlight?.base ?? webView.magnification
@@ -1413,7 +1416,10 @@ public final class BrowserPaneView: NSView {
     private func handleBrowserCommentMessage(_ body: Any) {
         guard let dict = body as? [String: Any],
               let quote = dict["quote"] as? String else { return }
-        let url = (dict["url"] as? String) ?? (webView.url?.absoluteString ?? "")
+        let rawURL = (dict["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let url = (rawURL.isEmpty || rawURL == "about:srcdoc")
+            ? (webView.url?.absoluteString ?? "")
+            : rawURL
         let heading = dict["heading"] as? String
         let selector = dict["selector"] as? String
         let source = dict["source"] as? String
