@@ -58,8 +58,11 @@ public final class BrowserPaneView: NSView {
     var onRequestCommentForTest: ((BrowserReviewSelection) -> Void)?
     /// Style fields currently shown in the popover, keyed by CSS property — read back on
     /// "Copy CSS", kept in sync as the user edits each field.
+    private var designModeOriginalStyles: [String: String] = [:]
     private var designModeCurrentStyles: [String: String] = [:]
     private var designModeCurrentSelector = ""
+    private var designModeCurrentInfo: DesignModeElementInfo?
+    private var designModeCurrentURL = ""
     public static var lastDesignModeInfo: [String: Any]?
     /// Called when user taps the close (×) button in the toolbar.
     public var onClosePaneRequested: (() -> Void)?
@@ -1275,7 +1278,7 @@ public final class BrowserPaneView: NSView {
     /// Selected element gets a `data-kouen-design-ref` marker so a later style edit can
     /// re-find it without re-selecting (same technique `snapshot()` uses with
     /// `data-kouen-ref`, scoped separately so the two features never collide).
-    private static let designModeEnableJS = """
+    private static let designModeEnableJS = #"""
     (function(){
       if (window.__kouenDesignModeActive) return;
       window.__kouenDesignModeActive = true;
@@ -1284,6 +1287,54 @@ public final class BrowserPaneView: NSView {
       overlay.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;' +
         'border:2px solid #2563eb;background:rgba(37,99,235,0.08);display:none;';
       document.documentElement.appendChild(overlay);
+      function collapse(s, maxLen) {
+        var out = (s || '').replace(/\s+/g, ' ').trim();
+        return out.length > maxLen ? out.slice(0, maxLen) + '…' : out;
+      }
+      function escapeIdent(s) {
+        return (window.CSS && CSS.escape) ? CSS.escape(s) : s.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+      }
+      function buildUniqueSelector(el) {
+        if (!el || el.nodeType !== 1) return '';
+        if (el.id) return '#' + escapeIdent(el.id);
+        var parts = [];
+        var cur = el;
+        while (cur && cur.nodeType === 1 && cur !== document.documentElement && parts.length < 6) {
+          if (cur.id) {
+            parts.unshift('#' + escapeIdent(cur.id));
+            break;
+          }
+          var part = cur.tagName.toLowerCase();
+          var rawClass = (typeof cur.className === 'string') ? cur.className : (cur.getAttribute('class') || '');
+          var cls = rawClass.split(/\s+/).filter(function(c) { return c && c.indexOf('__kouen') !== 0; }).slice(0, 2);
+          if (cls.length) part += '.' + cls.map(escapeIdent).join('.');
+          var parent = cur.parentElement;
+          if (parent) {
+            var sameTag = Array.prototype.filter.call(parent.children, function(ch) { return ch.tagName === cur.tagName; });
+            if (sameTag.length > 1) {
+              part += ':nth-of-type(' + (sameTag.indexOf(cur) + 1) + ')';
+            }
+          }
+          parts.unshift(part);
+          if (cur === document.body) break;
+          cur = parent;
+        }
+        return parts.join(' > ');
+      }
+      function nearestHeading(el) {
+        var node = el;
+        while (node && node !== document.body) {
+          var prev = node.previousElementSibling;
+          while (prev) {
+            if (/^H[1-6]$/.test(prev.tagName)) return collapse(prev.textContent, 80);
+            var inner = prev.querySelector && prev.querySelector('h1,h2,h3,h4,h5,h6');
+            if (inner) return collapse(inner.textContent, 80);
+            prev = prev.previousElementSibling;
+          }
+          node = node.parentElement;
+        }
+        return '';
+      }
       function onMove(e) {
         var r = e.target.getBoundingClientRect();
         overlay.style.display = 'block';
@@ -1304,8 +1355,13 @@ public final class BrowserPaneView: NSView {
         window.webkit.messageHandlers.kouenDesignModeSelect.postMessage({
           tag: el.tagName.toLowerCase(),
           id: el.id || '',
-          className: el.getAttribute('class') || '',
-          styles: styles
+          className: (typeof el.className === 'string') ? el.className : (el.getAttribute('class') || ''),
+          styles: styles,
+          selectorPath: buildUniqueSelector(el),
+          textPreview: collapse(el.innerText || el.textContent, 120),
+          htmlSnippet: collapse(el.outerHTML, 240),
+          heading: nearestHeading(el),
+          url: window.location.href || ''
         });
       }
       document.addEventListener('mousemove', onMove, true);
@@ -1319,7 +1375,7 @@ public final class BrowserPaneView: NSView {
         delete window.__kouenDesignModeCleanup;
       };
     })();
-    """
+    """#
 
     private static let designModeStyleProps = [
         "color", "backgroundColor", "fontSize", "fontWeight", "padding", "margin", "border", "width", "height",
@@ -1330,6 +1386,33 @@ public final class BrowserPaneView: NSView {
         let id: String
         let className: String
         let styles: [String: String]
+        let selectorPath: String?
+        let textPreview: String?
+        let htmlSnippet: String?
+        let heading: String?
+        let url: String?
+
+        init(
+            tag: String,
+            id: String,
+            className: String,
+            styles: [String: String],
+            selectorPath: String? = nil,
+            textPreview: String? = nil,
+            htmlSnippet: String? = nil,
+            heading: String? = nil,
+            url: String? = nil
+        ) {
+            self.tag = tag
+            self.id = id
+            self.className = className
+            self.styles = styles
+            self.selectorPath = selectorPath
+            self.textPreview = textPreview
+            self.htmlSnippet = htmlSnippet
+            self.heading = heading
+            self.url = url
+        }
     }
 
     private func configureNavigationButton(_ button: SoftIconButton, symbolName: String, action: Selector) {
@@ -1413,13 +1496,17 @@ public final class BrowserPaneView: NSView {
         }
     }
 
+    private func resolvedPageURL(from raw: String?) -> String {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (trimmed.isEmpty || trimmed == "about:srcdoc")
+            ? (webView.url?.absoluteString ?? "")
+            : trimmed
+    }
+
     private func handleBrowserCommentMessage(_ body: Any) {
         guard let dict = body as? [String: Any],
               let quote = dict["quote"] as? String else { return }
-        let rawURL = (dict["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let url = (rawURL.isEmpty || rawURL == "about:srcdoc")
-            ? (webView.url?.absoluteString ?? "")
-            : rawURL
+        let url = resolvedPageURL(from: dict["url"] as? String)
         let heading = dict["heading"] as? String
         let selector = dict["selector"] as? String
         let source = dict["source"] as? String
@@ -1561,31 +1648,73 @@ public final class BrowserPaneView: NSView {
     }
 
     private func showDesignModePopover(for info: DesignModeElementInfo) {
+        designModeOriginalStyles = info.styles
         designModeCurrentStyles = info.styles
+        designModeCurrentInfo = info
         designModeCurrentSelector = Self.cssSelector(for: info)
+        designModeCurrentURL = resolvedPageURL(from: info.url)
         Self.lastDesignModeInfo = [
             "selector": designModeCurrentSelector,
+            "selectorPath": info.selectorPath ?? "",
             "tag": info.tag,
             "id": info.id,
             "className": info.className,
+            "textPreview": info.textPreview ?? "",
+            "htmlSnippet": info.htmlSnippet ?? "",
+            "heading": info.heading ?? "",
+            "url": designModeCurrentURL,
             "styles": info.styles
         ]
         designModePopover?.close()
 
-        var title = info.tag
-        if !info.id.isEmpty { title += "#\(info.id)" }
-        else if let firstClass = info.className.split(separator: " ").first { title += ".\(firstClass)" }
+        let targets = DocumentReviewTargetResolver.targets(
+            in: SessionCoordinator.shared.snapshot,
+            owner: .browserPane(paneID)
+        )
+        let title = designModeCurrentSelector
+        let subtitle = Self.designModeSubtitle(info: info, pageURL: designModeCurrentURL)
 
         let popover = NSPopover()
         popover.behavior = .transient
         popover.contentViewController = DesignModePopoverViewController(
-            title: title, properties: Self.designModeStyleProps, styles: info.styles,
+            title: title,
+            subtitle: subtitle,
+            properties: Self.designModeStyleProps,
+            styles: info.styles,
+            targets: targets,
             onStyleChanged: { [weak self] prop, value in self?.applyLiveStyle(prop: prop, value: value) },
             onCopyCSS: { [weak self] in self?.copyDesignModeCSS() },
-            onPromptAgent: { [weak self] in self?.promptAgentWithDesignModeCSS() }
+            onPromptAgent: { [weak self] target in self?.promptAgentWithDesignModeCSS(to: target) }
         )
         popover.show(relativeTo: designModeButton.bounds, of: designModeButton, preferredEdge: .maxY)
         designModePopover = popover
+    }
+
+    static func designModeSubtitle(info: DesignModeElementInfo, pageURL: String) -> String {
+        var parts: [String] = []
+        if let text = info.textPreview?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            parts.append("\"\(text)\"")
+        }
+        if let heading = info.heading?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !heading.isEmpty,
+           heading != info.textPreview?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            parts.append("section \"\(heading)\"")
+        }
+        let displayURL = compactURLDisplay(pageURL)
+        if !displayURL.isEmpty {
+            parts.append(displayURL)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private static func compactURLDisplay(_ urlString: String) -> String {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let url = URL(string: trimmed) else { return trimmed }
+        if let host = url.host {
+            let path = url.path == "/" ? "" : url.path
+            return host + path
+        }
+        return trimmed
     }
 
     static func liveStyleScript(prop: String, value: String) -> String? {
@@ -1602,55 +1731,137 @@ public final class BrowserPaneView: NSView {
         }
     }
 
-    private func copyDesignModeCSS() {
-        let body = Self.designModeStyleProps
+    static func formatDesignModeCSSBlock(
+        selector: String,
+        originalStyles: [String: String],
+        currentStyles: [String: String],
+        includeOnlyChangedIfAny: Bool = true
+    ) -> String {
+        let changedProps = designModeStyleProps.filter { prop in
+            guard let cur = currentStyles[prop] else { return false }
+            return cur != originalStyles[prop]
+        }
+        let propsToEmit = (includeOnlyChangedIfAny && !changedProps.isEmpty) ? changedProps : designModeStyleProps
+        let body = propsToEmit
             .compactMap { prop -> String? in
-                guard let value = designModeCurrentStyles[prop] else { return nil }
-                return "  \(Self.cssPropertyName(prop)): \(value);"
+                guard let value = currentStyles[prop] else { return nil }
+                let cssProp = cssPropertyName(prop)
+                if !changedProps.isEmpty, let prev = originalStyles[prop], prev != value {
+                    return "  \(cssProp): \(value); /* was: \(prev) */"
+                }
+                return "  \(cssProp): \(value);"
             }
             .joined(separator: "\n")
-        let selector = designModeCurrentSelector.isEmpty ? ".selected-element" : designModeCurrentSelector
-        let block = "/* Kouen Design Mode — paste into your own stylesheet */\n\(selector) {\n\(body)\n}"
+        let safeSelector = selector.isEmpty ? ".selected-element" : selector
+        return "\(safeSelector) {\n\(body)\n}"
+    }
+
+    static func formatDesignModePrompt(
+        info: DesignModeElementInfo,
+        selector: String,
+        pageURL: String,
+        originalStyles: [String: String],
+        currentStyles: [String: String]
+    ) -> String {
+        let safeSelector = selector.isEmpty ? ".selected-element" : selector
+        var lines: [String] = ["[Design Mode Style Update]"]
+        let trimmedURL = pageURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedURL.isEmpty {
+            lines.append("Page: \(trimmedURL)")
+        }
+        let text = info.textPreview?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let heading = info.heading?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !heading.isEmpty, heading != text {
+            lines.append("Section: \"\(heading)\"")
+        }
+        lines.append("Target Element: `\(safeSelector)`")
+        if !text.isEmpty {
+            lines.append("Text: \"\(text)\"")
+        }
+        if let snippet = info.htmlSnippet?.trimmingCharacters(in: .whitespacesAndNewlines), !snippet.isEmpty {
+            lines.append("HTML:")
+            lines.append("```html")
+            lines.append(snippet)
+            lines.append("```")
+        }
+        let cssBlock = formatDesignModeCSSBlock(
+            selector: safeSelector,
+            originalStyles: originalStyles,
+            currentStyles: currentStyles,
+            includeOnlyChangedIfAny: true
+        )
+        let hasChanges = designModeStyleProps.contains { prop in
+            currentStyles[prop] != nil && currentStyles[prop] != originalStyles[prop]
+        }
+        lines.append(hasChanges ? "Updated CSS (changed properties only):" : "Current CSS:")
+        lines.append("```css")
+        lines.append(cssBlock)
+        lines.append("```")
+        lines.append("Please update the styles in the project to apply these design changes.")
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private func copyDesignModeCSS() {
+        let cssBlock = Self.formatDesignModeCSSBlock(
+            selector: designModeCurrentSelector,
+            originalStyles: designModeOriginalStyles,
+            currentStyles: designModeCurrentStyles,
+            includeOnlyChangedIfAny: true
+        )
+        var headerParts = ["Kouen Design Mode"]
+        let displayURL = Self.compactURLDisplay(designModeCurrentURL)
+        if !displayURL.isEmpty { headerParts.append(displayURL) }
+        if let text = designModeCurrentInfo?.textPreview?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            headerParts.append("\"\(text)\"")
+        }
+        let block = "/* \(headerParts.joined(separator: " · ")) */\n\(cssBlock)"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(block, forType: .string)
         Toast.show("CSS copied", in: self)
     }
 
-    private func promptAgentWithDesignModeCSS() {
-        let body = Self.designModeStyleProps
-            .compactMap { prop -> String? in
-                guard let value = designModeCurrentStyles[prop] else { return nil }
-                return "  \(Self.cssPropertyName(prop)): \(value);"
-            }
-            .joined(separator: "\n")
-        let selector = designModeCurrentSelector.isEmpty ? ".selected-element" : designModeCurrentSelector
-        let prompt = """
-        [Design Mode Style Update]
-        Target Element: `\(selector)`
-        Updated CSS:
-        ```css
-        \(selector) {
-        \(body)
+    private func promptAgentWithDesignModeCSS(to target: ReviewAgentTarget?) {
+        let info = designModeCurrentInfo ?? DesignModeElementInfo(tag: "div", id: "", className: "", styles: designModeCurrentStyles)
+        let prompt = Self.formatDesignModePrompt(
+            info: info,
+            selector: designModeCurrentSelector,
+            pageURL: designModeCurrentURL,
+            originalStyles: designModeOriginalStyles,
+            currentStyles: designModeCurrentStyles
+        )
+        guard let target else {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(prompt, forType: .string)
+            Toast.show("No scoped agent in this tab/session/project — prompt copied", in: self)
+            return
         }
-        ```
-        Please update the styles in the project to apply these design changes.
-        
-        """
-        guard let surfaceID = SessionCoordinator.shared.activeSurfaceID else {
-            copyDesignModeCSS()
-            Toast.show("No active terminal — CSS copied", in: self)
+        let liveTargets = DocumentReviewTargetResolver.targets(
+            in: SessionCoordinator.shared.snapshot,
+            owner: .browserPane(paneID)
+        )
+        guard liveTargets.contains(where: { $0.id == target.id && $0.agentPID == target.agentPID }) else {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(prompt, forType: .string)
+            Toast.show("Target agent is no longer available — prompt copied", in: self)
             return
         }
         Task {
-            await SessionCoordinator.shared.requestDaemon(.sendData(surfaceID: surfaceID.uuidString, data: Data(prompt.utf8), origin: .automation))
-            Toast.show("✓ Sent style prompt to active agent", in: self)
+            let ok = await ReviewAgentDelivery.send(prompt, to: target.id)
+            if ok {
+                Toast.show("✓ Sent style prompt to \(target.title)", in: self)
+            } else {
+                Toast.show("Could not send — check that the agent is still idle", in: self)
+            }
         }
     }
 
-    /// Real selector for the clicked element — `#id` wins outright (IDs are unique, no tag
-    /// prefix needed), else `tag.class1.class2` (every class, for correct specificity), else
-    /// just the bare tag. Mirrors how a human would actually write this selector by hand.
+    /// Unique selector for the clicked element — prefers the JS-computed ancestor path
+    /// (e.g. `div.card > h2:nth-of-type(1)` or `#submit-btn`), else falls back to `#id`,
+    /// `tag.class1.class2`, or the bare tag.
     static func cssSelector(for info: DesignModeElementInfo) -> String {
+        if let path = info.selectorPath?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty {
+            return path
+        }
         if !info.id.isEmpty { return "#\(info.id)" }
         let classes = info.className.split(separator: " ").filter { !$0.isEmpty }
         guard !classes.isEmpty else { return info.tag }
@@ -2353,30 +2564,38 @@ private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
 /// here talks to WebKit directly, that's the owning `BrowserPaneView`'s job.
 @MainActor
 private final class DesignModePopoverViewController: NSViewController {
+    private let subtitle: String
     private let properties: [String]
+    private let styles: [String: String]
+    private let targets: [ReviewAgentTarget]
     private let onStyleChanged: (String, String) -> Void
     private let onCopyCSS: () -> Void
-    private let onPromptAgent: () -> Void
+    private let onPromptAgent: (ReviewAgentTarget?) -> Void
+    private let targetPopUp = NSPopUpButton()
 
     init(
-        title: String, properties: [String], styles: [String: String],
+        title: String,
+        subtitle: String,
+        properties: [String],
+        styles: [String: String],
+        targets: [ReviewAgentTarget],
         onStyleChanged: @escaping (String, String) -> Void,
         onCopyCSS: @escaping () -> Void,
-        onPromptAgent: @escaping () -> Void
+        onPromptAgent: @escaping (ReviewAgentTarget?) -> Void
     ) {
+        self.subtitle = subtitle
         self.properties = properties
+        self.styles = styles
+        self.targets = targets
         self.onStyleChanged = onStyleChanged
         self.onCopyCSS = onCopyCSS
         self.onPromptAgent = onPromptAgent
-        self.styles = styles
         super.init(nibName: nil, bundle: nil)
         self.title = title
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    private let styles: [String: String]
 
     override func loadView() {
         let stack = NSStackView()
@@ -2386,8 +2605,23 @@ private final class DesignModePopoverViewController: NSViewController {
         stack.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
 
         let titleLabel = NSTextField(labelWithString: title ?? "")
-        titleLabel.font = .boldSystemFont(ofSize: 12)
+        titleLabel.font = NSFont.monospacedSystemFont(ofSize: KouenDesign.FontSize.chromeBody, weight: .semibold)
+        titleLabel.textColor = KouenDesign.chrome.textPrimary
+        titleLabel.lineBreakMode = .byTruncatingHead
+        titleLabel.toolTip = title
+        titleLabel.maximumNumberOfLines = 1
+        titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 310).isActive = true
         stack.addArrangedSubview(titleLabel)
+
+        if !subtitle.isEmpty {
+            let subtitleLabel = NSTextField(wrappingLabelWithString: subtitle)
+            subtitleLabel.font = NSFont.systemFont(ofSize: KouenDesign.FontSize.chromeSmall)
+            subtitleLabel.textColor = KouenDesign.chrome.textSecondary
+            subtitleLabel.maximumNumberOfLines = 2
+            subtitleLabel.toolTip = subtitle
+            subtitleLabel.widthAnchor.constraint(equalToConstant: 310).isActive = true
+            stack.addArrangedSubview(subtitleLabel)
+        }
 
         for (index, prop) in properties.enumerated() {
             let row = NSStackView()
@@ -2395,28 +2629,41 @@ private final class DesignModePopoverViewController: NSViewController {
             row.spacing = 6
 
             let label = NSTextField(labelWithString: prop)
-            label.font = .systemFont(ofSize: 11)
-            label.textColor = .secondaryLabelColor
-            label.widthAnchor.constraint(equalToConstant: 90).isActive = true
+            label.font = NSFont.systemFont(ofSize: KouenDesign.FontSize.chromeSmall)
+            label.textColor = KouenDesign.chrome.textSecondary
+            label.widthAnchor.constraint(equalToConstant: 102).isActive = true
 
             let field = NSTextField(string: styles[prop] ?? "")
-            field.font = .systemFont(ofSize: 11)
+            field.font = NSFont.systemFont(ofSize: KouenDesign.FontSize.chromeSmall)
             field.tag = index
             field.target = self
             field.action = #selector(fieldChanged(_:))
-            field.widthAnchor.constraint(equalToConstant: 140).isActive = true
+            field.widthAnchor.constraint(equalToConstant: 200).isActive = true
 
             row.addArrangedSubview(label)
             row.addArrangedSubview(field)
             stack.addArrangedSubview(row)
         }
 
+        targetPopUp.font = NSFont.systemFont(ofSize: KouenDesign.FontSize.chromeSmall)
+        targetPopUp.widthAnchor.constraint(equalToConstant: 308).isActive = true
+        if targets.isEmpty {
+            targetPopUp.addItem(withTitle: "No scoped agent in this tab/session/project")
+            targetPopUp.isEnabled = false
+        } else {
+            for target in targets {
+                targetPopUp.addItem(withTitle: target.title)
+            }
+            targetPopUp.selectItem(at: 0)
+        }
+        stack.addArrangedSubview(targetPopUp)
+
         let copyButton = NSButton(title: "Copy CSS", target: self, action: #selector(copyClicked))
         copyButton.bezelStyle = .rounded
 
         let promptButton = NSButton(title: "Prompt Agent to Apply", target: self, action: #selector(promptClicked))
         promptButton.bezelStyle = .rounded
-        promptButton.contentTintColor = NSColor.systemBlue
+        promptButton.contentTintColor = KouenDesign.chrome.accent
 
         let buttonRow = NSStackView(views: [copyButton, promptButton])
         buttonRow.orientation = .horizontal
@@ -2436,6 +2683,8 @@ private final class DesignModePopoverViewController: NSViewController {
     }
 
     @objc private func promptClicked() {
-        onPromptAgent()
+        let index = targetPopUp.indexOfSelectedItem
+        let selected = (targetPopUp.isEnabled && targets.indices.contains(index)) ? targets[index] : nil
+        onPromptAgent(selected)
     }
 }

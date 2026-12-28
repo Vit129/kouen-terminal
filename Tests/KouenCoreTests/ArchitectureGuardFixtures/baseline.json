@@ -21,7 +21,7 @@
   "ui-font-literals": {
     "Apps/Kouen/Sources/KouenApp/UI/Automations/AutomationsFleetView.swift": 64,
     "Apps/Kouen/Sources/KouenApp/UI/Automations/NewAutomationSheetView.swift": 26,
-    "Apps/Kouen/Sources/KouenApp/UI/Chrome/BrowserPaneView.swift": 3,
+    "Apps/Kouen/Sources/KouenApp/UI/Chrome/BrowserPaneView.swift": 1,
     "Apps/Kouen/Sources/KouenApp/UI/Chrome/ContentAreaViewController.swift": 1,
     "Apps/Kouen/Sources/KouenApp/UI/Chrome/MainSplitViewController.swift": 1,
     "Apps/Kouen/Sources/KouenApp/UI/Chrome/MenuBarController.swift": 3,
