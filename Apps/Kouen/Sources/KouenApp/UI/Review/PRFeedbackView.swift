@@ -3,8 +3,8 @@ import SwiftUI
 
 struct ReviewAgentPicker: View {
     let title: String
-    let targets: [ReviewChangesView.Target]
-    let select: (ReviewChangesView.Target) async -> Void
+    let targets: [ReviewAgentTarget]
+    let select: (ReviewAgentTarget) async -> Void
 
     var body: some View {
         Menu(title) {
@@ -19,7 +19,7 @@ struct ReviewAgentPicker: View {
 struct PRFeedbackView: View {
     let root: String
     let model: PRFeedbackModel
-    let targets: [ReviewChangesView.Target]
+    let targets: [ReviewAgentTarget]
     @State private var expanded = false
 
     var body: some View {

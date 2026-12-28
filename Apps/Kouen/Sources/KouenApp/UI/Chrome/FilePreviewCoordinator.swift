@@ -25,6 +25,7 @@ final class FilePreviewCoordinator {
     private var reviewView: NSHostingView<ReviewChangesView>?
     private let reviewTabID = UUID()
     private var reviewDrafts: [String: [String: ReviewDraft]] = [:]
+    private var documentReviewDrafts: [String: [String: DocumentReviewDraft]] = [:]
 
     private lazy var reviewAutoShow = ReviewAutoShowController { [weak self] tabID, cwd in
         self?.autoShowReviewChanges(tabID: tabID, cwd: cwd)
@@ -135,6 +136,14 @@ final class FilePreviewCoordinator {
     func reviewDraft(forTabID tabID: String, cwd: String) -> ReviewDraft {
         let draft = reviewDrafts[tabID]?[cwd] ?? ReviewDraft()
         reviewDrafts[tabID, default: [:]][cwd] = draft
+        return draft
+    }
+
+    func documentReviewDraft(forTabID tabID: String, filePath: String) -> DocumentReviewDraft {
+        let key = URL(fileURLWithPath: (filePath as NSString).expandingTildeInPath)
+            .resolvingSymlinksInPath().standardizedFileURL.path
+        let draft = documentReviewDrafts[tabID]?[key] ?? DocumentReviewDraft()
+        documentReviewDrafts[tabID, default: [:]][key] = draft
         return draft
     }
 
@@ -253,6 +262,7 @@ final class FilePreviewCoordinator {
         let staleKeys = fileTabManagers.keys.filter { !liveTabIDs.contains($0) }
         for key in staleKeys { fileTabManagers.removeValue(forKey: key) }
         reviewDrafts = reviewDrafts.filter { liveTabIDs.contains($0.key) }
+        documentReviewDrafts = documentReviewDrafts.filter { liveTabIDs.contains($0.key) }
     }
 
     private func loadActiveFileTab() {
@@ -304,6 +314,11 @@ final class FilePreviewCoordinator {
         panel.addSubview(editor)
         fileEditorView = editor
         editor.onDirtyChange = { [weak self] in self?.refreshTabBarDirtyState() }
+        editor.reviewDraftProvider = { [weak self] path in
+            guard let self else { return DocumentReviewDraft() }
+            let tabKey = self.currentTabID ?? "default"
+            return self.documentReviewDraft(forTabID: tabKey, filePath: path)
+        }
 
         NSLayoutConstraint.activate([
             tabBarView.topAnchor.constraint(equalTo: panel.topAnchor),

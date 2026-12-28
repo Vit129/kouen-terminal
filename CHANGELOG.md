@@ -5,6 +5,14 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.31.1] - 2026-12-28
+
+### Added
+- Add inline comments and send-to-agent for Markdown previews ([`fd0a16f`](https://github.com/Vit129/kouen-terminal/commit/fd0a16fabe4bfdd19f38094679313d73edeacb9a))
+- Add toolbar-triggered comments and send-to-agent for browser pages ([`c322c93`](https://github.com/Vit129/kouen-terminal/commit/c322c932fb8f257019073ea328d2cb18d4f35cb4))
+- Add comment mode toggle, floating pill, and ⌥⌘M shortcut ([`09b0245`](https://github.com/Vit129/kouen-terminal/commit/09b0245058c281c558f2cb00105532d517c30ef1))
+
+
 ## [4.31.0] - 2026-12-27
 
 ### Added
