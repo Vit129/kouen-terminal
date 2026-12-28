@@ -186,6 +186,97 @@ final class BrowserReviewTests: XCTestCase {
         XCTAssertEqual(captured?.quote, "Nested artifact quote.")
     }
 
+    func testElementPickerCapturesNestedIframeIntoCommentsWithParentURL() {
+        let pane = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID())
+        defer { pane.prepareForDisposal() }
+
+        let received = expectation(description: "nested iframe DOM element pinned")
+        var captured: BrowserReviewSelection?
+        pane.onRequestCommentForTest = { selection in
+            captured = selection
+            received.fulfill()
+        }
+
+        let html = """
+        <html><body>
+          <iframe id="artifact" srcdoc="<html><body><section class='panel'><h2>Phase 3</h2><h3>Summary Card</h3></section></body></html>"></iframe>
+        </body></html>
+        """
+        pane.webView.loadHTMLString(html, baseURL: URL(string: "https://claude.ai/code/artifacts"))
+
+        var activated = false
+        let deadline = Date().addingTimeInterval(6)
+        func trigger() {
+            pane.webView.evaluateJavaScript(
+                """
+                (() => {
+                  const frame = document.getElementById('artifact');
+                  if (!frame || !frame.contentDocument || typeof window.__kouenSetElementPickerEnabled !== 'function') return 'loading';
+                  const h3 = frame.contentDocument.querySelector('h3');
+                  if (!h3) return 'loading';
+                  if (!frame.contentDocument.getElementById('__kouenDesignOverlay')) return 'waiting-overlay';
+                  h3.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+                  return 'clicked';
+                })()
+                """
+            ) { result, _ in
+                let state = result as? String ?? "loading"
+                if state == "clicked" { return }
+                if state == "waiting-overlay" && !activated {
+                    activated = true
+                    pane.designModeButton.performClick(nil)
+                }
+                if Date() < deadline {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { trigger() }
+                } else {
+                    XCTFail("Timed out waiting for nested iframe element picker (state=\(state))")
+                }
+            }
+        }
+        trigger()
+
+        wait(for: [received], timeout: 8)
+        XCTAssertEqual(captured?.isElementPin, true)
+        XCTAssertEqual(captured?.url, "https://claude.ai/code/artifacts")
+        XCTAssertEqual(captured?.heading, "Phase 3")
+        XCTAssertEqual(captured?.quote, "Summary Card")
+        XCTAssertTrue(captured?.selector?.contains("section.panel > h3") == true, "got selector: \(captured?.selector ?? "nil")")
+        XCTAssertEqual(captured?.htmlSnippet, "<h3>Summary Card</h3>")
+        XCTAssertNotNil(captured?.styles?["color"])
+    }
+
+    func testDraftBatchesTextAndDOMElementPinInOnePrompt() {
+        let draft = BrowserReviewDraft()
+        draft.beginComment(selection: BrowserReviewSelection(
+            url: "http://127.0.0.1:8765/artifact-preview.html",
+            quote: "API contract verified",
+            heading: "Phase 3 Summary",
+            selector: "ul > li:nth-of-type(1)"
+        ))
+        XCTAssertTrue(draft.addNote(body: "Add timeout note"))
+
+        draft.beginComment(selection: BrowserReviewSelection(
+            url: "http://127.0.0.1:8765/artifact-preview.html",
+            quote: "Summary Card",
+            heading: "Phase 3",
+            selector: "section.panel > h3",
+            htmlSnippet: "<h3>Summary Card</h3>",
+            styles: ["color": "rgb(255, 0, 0)"],
+            cssDiff: "section.panel > h3 {\n  color: rgb(255, 0, 0); /* was: rgb(242, 242, 245) */\n}",
+            isElementPin: true
+        ))
+        // Empty body is allowed when a CSS diff is attached.
+        XCTAssertTrue(draft.addNote(body: ""))
+
+        let prompt = BrowserReviewDraft.formatPrompt(entries: draft.notes)
+        XCTAssertTrue(prompt.contains("[1] http://127.0.0.1:8765/artifact-preview.html · section \"Phase 3 Summary\" · element `ul > li:nth-of-type(1)`"))
+        XCTAssertTrue(prompt.contains("Comment: Add timeout note"))
+        XCTAssertTrue(prompt.contains("[2] http://127.0.0.1:8765/artifact-preview.html · section \"Phase 3\" · element `section.panel > h3` [DOM]"))
+        XCTAssertTrue(prompt.contains("```html\n<h3>Summary Card</h3>\n```"))
+        XCTAssertTrue(prompt.contains("color: rgb(255, 0, 0); /* was: rgb(242, 242, 245) */"))
+        XCTAssertTrue(prompt.contains("Comment: Apply the updated CSS styles above."))
+    }
+
     func testCommentModeToggleSuppressesPillButShortcutStillWorks() {
         let pane = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID())
         defer { pane.prepareForDisposal() }

@@ -360,7 +360,7 @@ public final class BrowserPaneView: NSView {
 
         configureNavigationButton(designModeButton, symbolName: "cursorarrow.rays", action: #selector(designModeClicked))
         designModeButton.setAccessibilityIdentifier("browser-design-mode-button")
-        designModeButton.toolTip = "Design Mode — click an element to preview/edit its style"
+        designModeButton.toolTip = "Pick Element (DOM) — pin any element (including iframes) into Page Comments"
 
         // URL Text Field container & configuration
         let urlContainer = NSView()
@@ -898,16 +898,27 @@ public final class BrowserPaneView: NSView {
         // (native callback for a click-selection) is registered up front here.
         controller0.add(WeakScriptMessageHandler(self), name: "kouenDesignModeSelect")
 
-        // Page / Artifact comments: zero DOM mutation and no silent selection tracking.
-        // The script stays dormant in every frame (including nested cross-origin iframes
-        // such as claude.ai artifacts) until the user clicks the toolbar Comment button,
-        // which broadcasts `{ __kouen: 'requestComment' }` across frames.
+        // Page / Artifact comments + cross-frame DOM Element Picker:
+        // Zero DOM mutation and no mousemove/click listeners until active.
+        // Runs in every frame (including nested cross-origin / srcdoc iframes).
         let commentJS = "(function() {\n\(Self.oauthGuardJS)\n" + #"""
           if (window.__kouenBrowserCommentInstalled) return;
           window.__kouenBrowserCommentInstalled = true;
 
           var enabled = true;
+          var pickerEnabled = false;
           var pill = null;
+          var pickerOverlay = null;
+          var styleProps = ['color','backgroundColor','fontSize','fontWeight','padding','margin','border','width','height'];
+
+          function collapse(s, maxLen) {
+            var out = (s || '').replace(/\s+/g, ' ').trim();
+            return out.length > maxLen ? out.slice(0, maxLen) + '…' : out;
+          }
+
+          function escapeIdent(s) {
+            return (window.CSS && CSS.escape) ? CSS.escape(s) : s.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+          }
 
           function ensurePill() {
             if (pill) return pill;
@@ -955,34 +966,128 @@ public final class BrowserPaneView: NSView {
               var prev = el.previousElementSibling;
               while (prev) {
                 if (/^H[1-6]$/.test(prev.tagName)) {
-                  return (prev.textContent || '').trim().slice(0, 200);
+                  return collapse(prev.textContent, 200);
                 }
                 var nested = prev.querySelectorAll ? prev.querySelectorAll('h1,h2,h3,h4,h5,h6') : [];
                 if (nested.length > 0) {
-                  return (nested[nested.length - 1].textContent || '').trim().slice(0, 200);
+                  return collapse(nested[nested.length - 1].textContent, 200);
                 }
                 prev = prev.previousElementSibling;
               }
               if (/^H[1-6]$/.test(el.tagName)) {
-                return (el.textContent || '').trim().slice(0, 200);
+                return collapse(el.textContent, 200);
               }
               el = el.parentElement;
             }
             return '';
           }
 
-          function cssSelector(node) {
+          function buildUniqueSelector(node) {
             var el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
-            if (!el) return '';
-            if (el.id) return ('#' + el.id).slice(0, 200);
-            var tag = (el.tagName || '').toLowerCase();
-            var cls = (typeof el.className === 'string' ? el.className : '')
-              .trim()
-              .split(/\s+/)
-              .filter(Boolean)
-              .slice(0, 3)
-              .join('.');
-            return (cls ? (tag + '.' + cls) : tag).slice(0, 200);
+            if (!el || el.nodeType !== 1) return '';
+            if (el.id) return ('#' + escapeIdent(el.id)).slice(0, 200);
+            var parts = [];
+            var cur = el;
+            while (cur && cur.nodeType === 1 && cur !== document.documentElement && cur !== document.body && parts.length < 6) {
+              if (cur.id) {
+                parts.unshift('#' + escapeIdent(cur.id));
+                break;
+              }
+              var part = (cur.tagName || '').toLowerCase();
+              var rawClass = (typeof cur.className === 'string') ? cur.className : (cur.getAttribute('class') || '');
+              var cls = rawClass.split(/\s+/).filter(function(c) { return c && c.indexOf('__kouen') !== 0 && c.indexOf('kouen-browser-') !== 0; }).slice(0, 2);
+              if (cls.length) part += '.' + cls.map(escapeIdent).join('.');
+              var parent = cur.parentElement;
+              if (parent) {
+                var sameTag = Array.prototype.filter.call(parent.children, function(ch) { return ch.tagName === cur.tagName; });
+                if (sameTag.length > 1) {
+                  part += ':nth-of-type(' + (sameTag.indexOf(cur) + 1) + ')';
+                }
+              }
+              parts.unshift(part);
+              cur = parent;
+            }
+            return (parts.length ? parts.join(' > ') : (el.tagName || '').toLowerCase()).slice(0, 200);
+          }
+
+          function readElementStyles(el) {
+            var cs = getComputedStyle(el);
+            var styles = {};
+            styleProps.forEach(function(p) { styles[p] = cs[p]; });
+            return styles;
+          }
+
+          function clearDesignRefs() {
+            document.querySelectorAll('[data-kouen-design-ref]').forEach(function(n) {
+              n.removeAttribute('data-kouen-design-ref');
+            });
+          }
+
+          function ensurePickerOverlay() {
+            if (pickerOverlay) return pickerOverlay;
+            var ov = document.createElement('div');
+            ov.id = '__kouenDesignOverlay';
+            ov.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;' +
+              'border:2px solid #2563eb;background:rgba(37,99,235,0.08);display:none;';
+            document.documentElement.appendChild(ov);
+            pickerOverlay = ov;
+            return ov;
+          }
+
+          function onPickerMove(e) {
+            if (!pickerEnabled || !e.target || e.target.nodeType !== 1) return;
+            var ov = ensurePickerOverlay();
+            var r = e.target.getBoundingClientRect();
+            ov.style.display = 'block';
+            ov.style.left = r.x + 'px';
+            ov.style.top = r.y + 'px';
+            ov.style.width = r.width + 'px';
+            ov.style.height = r.height + 'px';
+          }
+
+          function onPickerClick(e) {
+            if (!pickerEnabled || !e.target || e.target.nodeType !== 1) return;
+            e.preventDefault();
+            e.stopPropagation();
+            clearDesignRefs();
+            var el = e.target;
+            var cleanHTML = collapse(el.outerHTML, 240);
+            el.setAttribute('data-kouen-design-ref', '1');
+            var info = {
+              tag: (el.tagName || '').toLowerCase(),
+              id: el.id || '',
+              className: (typeof el.className === 'string') ? el.className : (el.getAttribute('class') || ''),
+              styles: readElementStyles(el),
+              selectorPath: buildUniqueSelector(el),
+              textPreview: collapse(el.innerText || el.textContent, 120),
+              htmlSnippet: cleanHTML,
+              heading: nearestHeading(el),
+              url: String(window.location.href || '').slice(0, 2000)
+            };
+            setPickerEnabledLocal(false);
+            var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.kouenDesignModeSelect;
+            if (handler) {
+              handler.postMessage(info);
+            }
+          }
+
+          function setPickerEnabledLocal(active) {
+            var next = Boolean(active);
+            if (next === pickerEnabled) return;
+            pickerEnabled = next;
+            if (pickerEnabled) {
+              hidePill();
+              ensurePickerOverlay();
+              document.addEventListener('mousemove', onPickerMove, true);
+              document.addEventListener('click', onPickerClick, true);
+            } else {
+              document.removeEventListener('mousemove', onPickerMove, true);
+              document.removeEventListener('click', onPickerClick, true);
+              if (pickerOverlay) {
+                pickerOverlay.remove();
+                pickerOverlay = null;
+              }
+            }
           }
 
           function selectionPayload(includeMetadata) {
@@ -991,17 +1096,21 @@ public final class BrowserPaneView: NSView {
             var quote = (sel.toString() || '').trim().slice(0, 1000);
             if (!quote) return null;
             var range = sel.getRangeAt(0);
+            var startEl = range.startContainer && range.startContainer.nodeType === 1
+              ? range.startContainer
+              : (range.startContainer ? range.startContainer.parentElement : null);
             return {
               url: includeMetadata ? String(window.location.href || '').slice(0, 2000) : '',
               quote: quote,
               heading: includeMetadata ? (nearestHeading(range.startContainer) || null) : null,
-              selector: includeMetadata ? (cssSelector(range.startContainer) || null) : null,
+              selector: includeMetadata ? (buildUniqueSelector(range.startContainer) || null) : null,
+              htmlSnippet: (includeMetadata && startEl) ? collapse(startEl.outerHTML, 240) : null,
               rect: range.getBoundingClientRect()
             };
           }
 
           function updatePill() {
-            if (!enabled) { hidePill(); return; }
+            if (!enabled || pickerEnabled) { hidePill(); return; }
             var sel = window.getSelection();
             if (!sel || sel.isCollapsed) { hidePill(); return; }
             var payload = selectionPayload(false);
@@ -1035,6 +1144,7 @@ public final class BrowserPaneView: NSView {
                 quote: payload.quote,
                 heading: payload.heading,
                 selector: payload.selector,
+                htmlSnippet: payload.htmlSnippet,
                 source: isDirect ? 'pill' : 'shortcut'
               });
               return true;
@@ -1050,12 +1160,28 @@ public final class BrowserPaneView: NSView {
             return enabled;
           };
 
+          window.__kouenSetElementPickerEnabled = function(value, clearRefs) {
+            var next = Boolean(value);
+            setPickerEnabledLocal(next);
+            if (clearRefs) clearDesignRefs();
+            broadcastToChildFrames({ __kouen: 'setElementPicker', enabled: next, clearRefs: Boolean(clearRefs) });
+            return next;
+          };
+
+          window.__kouenApplyElementStyle = function(prop, value) {
+            var el = document.querySelector('[data-kouen-design-ref]');
+            if (el) {
+              el.style[prop] = value;
+            }
+            broadcastToChildFrames({ __kouen: 'applyElementStyle', prop: prop, value: value });
+          };
+
           window.__kouenTriggerBrowserComment = function() {
             return postSelectionIfAny(false);
           };
 
           function schedulePillUpdate() {
-            if (!enabled) { hidePill(); return; }
+            if (!enabled || pickerEnabled) { hidePill(); return; }
             var sel = window.getSelection();
             if (!sel || sel.isCollapsed) { hidePill(); return; }
             setTimeout(updatePill, 0);
@@ -1077,6 +1203,14 @@ public final class BrowserPaneView: NSView {
               enabled = Boolean(event.data.enabled);
               if (!enabled) hidePill();
               broadcastToChildFrames({ __kouen: 'setCommentEnabled', enabled: enabled });
+            } else if (event.data.__kouen === 'setElementPicker') {
+              setPickerEnabledLocal(Boolean(event.data.enabled));
+              if (event.data.clearRefs) clearDesignRefs();
+              broadcastToChildFrames({ __kouen: 'setElementPicker', enabled: Boolean(event.data.enabled), clearRefs: Boolean(event.data.clearRefs) });
+            } else if (event.data.__kouen === 'applyElementStyle') {
+              var el = document.querySelector('[data-kouen-design-ref]');
+              if (el && event.data.prop) el.style[event.data.prop] = event.data.value;
+              broadcastToChildFrames({ __kouen: 'applyElementStyle', prop: event.data.prop, value: event.data.value });
             }
           }, false);
         })();
@@ -1272,111 +1406,8 @@ public final class BrowserPaneView: NSView {
         return (try? JSONDecoder().decode([BrowserNetworkEntry].self, from: data)) ?? []
     }
 
-    /// Design Mode (M3): hover-highlight + click-to-select. Injected on demand via
-    /// `evaluateJS` when the human toggles the mode on — not a persistent `WKUserScript`,
-    /// unlike console/network capture, since it should only run while the panel is open.
-    /// Selected element gets a `data-kouen-design-ref` marker so a later style edit can
-    /// re-find it without re-selecting (same technique `snapshot()` uses with
-    /// `data-kouen-ref`, scoped separately so the two features never collide).
-    private static let designModeEnableJS = #"""
-    (function(){
-      if (window.__kouenDesignModeActive) return;
-      window.__kouenDesignModeActive = true;
-      var overlay = document.createElement('div');
-      overlay.id = '__kouenDesignOverlay';
-      overlay.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;' +
-        'border:2px solid #2563eb;background:rgba(37,99,235,0.08);display:none;';
-      document.documentElement.appendChild(overlay);
-      function collapse(s, maxLen) {
-        var out = (s || '').replace(/\s+/g, ' ').trim();
-        return out.length > maxLen ? out.slice(0, maxLen) + '…' : out;
-      }
-      function escapeIdent(s) {
-        return (window.CSS && CSS.escape) ? CSS.escape(s) : s.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
-      }
-      function buildUniqueSelector(el) {
-        if (!el || el.nodeType !== 1) return '';
-        if (el.id) return '#' + escapeIdent(el.id);
-        var parts = [];
-        var cur = el;
-        while (cur && cur.nodeType === 1 && cur !== document.documentElement && parts.length < 6) {
-          if (cur.id) {
-            parts.unshift('#' + escapeIdent(cur.id));
-            break;
-          }
-          var part = cur.tagName.toLowerCase();
-          var rawClass = (typeof cur.className === 'string') ? cur.className : (cur.getAttribute('class') || '');
-          var cls = rawClass.split(/\s+/).filter(function(c) { return c && c.indexOf('__kouen') !== 0; }).slice(0, 2);
-          if (cls.length) part += '.' + cls.map(escapeIdent).join('.');
-          var parent = cur.parentElement;
-          if (parent) {
-            var sameTag = Array.prototype.filter.call(parent.children, function(ch) { return ch.tagName === cur.tagName; });
-            if (sameTag.length > 1) {
-              part += ':nth-of-type(' + (sameTag.indexOf(cur) + 1) + ')';
-            }
-          }
-          parts.unshift(part);
-          if (cur === document.body) break;
-          cur = parent;
-        }
-        return parts.join(' > ');
-      }
-      function nearestHeading(el) {
-        var node = el;
-        while (node && node !== document.body) {
-          var prev = node.previousElementSibling;
-          while (prev) {
-            if (/^H[1-6]$/.test(prev.tagName)) return collapse(prev.textContent, 80);
-            var inner = prev.querySelector && prev.querySelector('h1,h2,h3,h4,h5,h6');
-            if (inner) return collapse(inner.textContent, 80);
-            prev = prev.previousElementSibling;
-          }
-          node = node.parentElement;
-        }
-        return '';
-      }
-      function onMove(e) {
-        var r = e.target.getBoundingClientRect();
-        overlay.style.display = 'block';
-        overlay.style.left = r.x + 'px';
-        overlay.style.top = r.y + 'px';
-        overlay.style.width = r.width + 'px';
-        overlay.style.height = r.height + 'px';
-      }
-      function onClick(e) {
-        e.preventDefault(); e.stopPropagation();
-        document.querySelectorAll('[data-kouen-design-ref]').forEach(function(n){n.removeAttribute('data-kouen-design-ref');});
-        var el = e.target;
-        el.setAttribute('data-kouen-design-ref', '1');
-        var cs = getComputedStyle(el);
-        var props = ['color','backgroundColor','fontSize','fontWeight','padding','margin','border','width','height'];
-        var styles = {};
-        props.forEach(function(p){ styles[p] = cs[p]; });
-        window.webkit.messageHandlers.kouenDesignModeSelect.postMessage({
-          tag: el.tagName.toLowerCase(),
-          id: el.id || '',
-          className: (typeof el.className === 'string') ? el.className : (el.getAttribute('class') || ''),
-          styles: styles,
-          selectorPath: buildUniqueSelector(el),
-          textPreview: collapse(el.innerText || el.textContent, 120),
-          htmlSnippet: collapse(el.outerHTML, 240),
-          heading: nearestHeading(el),
-          url: window.location.href || ''
-        });
-      }
-      document.addEventListener('mousemove', onMove, true);
-      document.addEventListener('click', onClick, true);
-      window.__kouenDesignModeCleanup = function(){
-        document.removeEventListener('mousemove', onMove, true);
-        document.removeEventListener('click', onClick, true);
-        document.querySelectorAll('[data-kouen-design-ref]').forEach(function(n){n.removeAttribute('data-kouen-design-ref');});
-        overlay.remove();
-        window.__kouenDesignModeActive = false;
-        delete window.__kouenDesignModeCleanup;
-      };
-    })();
-    """#
-
+    /// Cross-frame Element Picker lives inside `commentJS` (`forMainFrameOnly: false`)
+    /// so hovering/picking works in both the main document and nested `srcdoc` / cross-origin iframes.
     private static let designModeStyleProps = [
         "color", "backgroundColor", "fontSize", "fontWeight", "padding", "margin", "border", "width", "height",
     ]
@@ -1509,8 +1540,15 @@ public final class BrowserPaneView: NSView {
         let url = resolvedPageURL(from: dict["url"] as? String)
         let heading = dict["heading"] as? String
         let selector = dict["selector"] as? String
+        let htmlSnippet = dict["htmlSnippet"] as? String
         let source = dict["source"] as? String
-        let selection = BrowserReviewSelection(url: url, quote: quote, heading: heading, selector: selector)
+        let selection = BrowserReviewSelection(
+            url: url,
+            quote: quote,
+            heading: heading,
+            selector: selector,
+            htmlSnippet: htmlSnippet
+        )
         // Accept direct floating-pill clicks anytime; for ⌥⌘M broadcasts, first reply wins.
         guard source == "pill" || awaitingCommentReply || onRequestCommentForTest != nil else { return }
         pendingCommentFallbackTask?.cancel()
@@ -1535,7 +1573,15 @@ public final class BrowserPaneView: NSView {
             paneID: paneID,
             draft: draft,
             isSending: isSendingReviewComment,
+            isElementPickerActive: isDesignModeActive,
             statusMessage: reviewStatusMessage,
+            onToggleElementPicker: { [weak self] in
+                self?.designModeClicked()
+            },
+            onEditDOMStyles: { [weak self] in
+                guard let self, let info = self.designModeCurrentInfo else { return }
+                self.showDesignModePopover(for: info)
+            },
             onAdd: { [weak self] body in
                 guard let self else { return }
                 if draft.addNote(body: body) {
@@ -1545,6 +1591,8 @@ public final class BrowserPaneView: NSView {
             },
             onCancelComposing: { [weak self] in
                 draft.cancelComposing()
+                self?.designModePopover?.close()
+                self?.designModePopover = nil
                 self?.refreshReviewDrawer()
             },
             onSend: { [weak self] target in
@@ -1612,7 +1660,7 @@ public final class BrowserPaneView: NSView {
         }
     }
 
-    // MARK: - Design Mode (M3)
+    // MARK: - Unified DOM Element Picker & Live CSS (C + B)
 
     @objc private func designModeClicked() {
         if isDesignModeActive {
@@ -1621,8 +1669,9 @@ public final class BrowserPaneView: NSView {
         }
         isDesignModeActive = true
         designModeButton.contentTintColor = KouenDesign.chrome.accent
+        refreshReviewDrawer()
         Task { @MainActor [weak self] in
-            _ = try? await self?.evaluateJS(Self.designModeEnableJS)
+            _ = try? await self?.evaluateJS("window.__kouenSetElementPickerEnabled && window.__kouenSetElementPickerEnabled(true, false)")
         }
     }
 
@@ -1633,8 +1682,9 @@ public final class BrowserPaneView: NSView {
         designModeButton.contentTintColor = KouenDesign.chrome.textSecondary
         designModePopover?.close()
         designModePopover = nil
+        refreshReviewDrawer()
         Task { @MainActor [weak self] in
-            _ = try? await self?.evaluateJS("window.__kouenDesignModeCleanup && window.__kouenDesignModeCleanup()")
+            _ = try? await self?.evaluateJS("window.__kouenSetElementPickerEnabled && window.__kouenSetElementPickerEnabled(false, true)")
         }
     }
 
@@ -1644,10 +1694,16 @@ public final class BrowserPaneView: NSView {
               let data = try? JSONSerialization.data(withJSONObject: body),
               let info = try? JSONDecoder().decode(DesignModeElementInfo.self, from: data)
         else { return }
-        showDesignModePopover(for: info)
+        isDesignModeActive = false
+        designModeButton.contentTintColor = KouenDesign.chrome.textSecondary
+        Task { @MainActor [weak self] in
+            // Turn off picker overlay across all frames while keeping data-kouen-design-ref for live CSS edits.
+            _ = try? await self?.evaluateJS("window.__kouenSetElementPickerEnabled && window.__kouenSetElementPickerEnabled(false, false)")
+        }
+        pinElementToComments(info)
     }
 
-    private func showDesignModePopover(for info: DesignModeElementInfo) {
+    private func pinElementToComments(_ info: DesignModeElementInfo) {
         designModeOriginalStyles = info.styles
         designModeCurrentStyles = info.styles
         designModeCurrentInfo = info
@@ -1666,7 +1722,35 @@ public final class BrowserPaneView: NSView {
             "styles": info.styles
         ]
         designModePopover?.close()
+        designModePopover = nil
 
+        let cssBlock = Self.formatDesignModeCSSBlock(
+            selector: designModeCurrentSelector,
+            originalStyles: designModeOriginalStyles,
+            currentStyles: designModeCurrentStyles,
+            includeOnlyChangedIfAny: true
+        )
+        let selection = BrowserReviewSelection(
+            url: designModeCurrentURL,
+            quote: info.textPreview ?? "",
+            heading: info.heading,
+            selector: designModeCurrentSelector,
+            htmlSnippet: info.htmlSnippet,
+            styles: info.styles,
+            cssDiff: cssBlock,
+            isElementPin: true
+        )
+        if let hook = onRequestCommentForTest {
+            hook(selection)
+            return
+        }
+        reviewStatusMessage = ""
+        activeReviewDraft.beginComment(selection: selection)
+        refreshReviewDrawer()
+    }
+
+    private func showDesignModePopover(for info: DesignModeElementInfo) {
+        designModePopover?.close()
         let targets = DocumentReviewTargetResolver.targets(
             in: SessionCoordinator.shared.snapshot,
             owner: .browserPane(paneID)
@@ -1680,7 +1764,7 @@ public final class BrowserPaneView: NSView {
             title: title,
             subtitle: subtitle,
             properties: Self.designModeStyleProps,
-            styles: info.styles,
+            styles: designModeCurrentStyles,
             targets: targets,
             onStyleChanged: { [weak self] prop, value in self?.applyLiveStyle(prop: prop, value: value) },
             onCopyCSS: { [weak self] in self?.copyDesignModeCSS() },
@@ -1719,13 +1803,21 @@ public final class BrowserPaneView: NSView {
 
     static func liveStyleScript(prop: String, value: String) -> String? {
         guard designModeStyleProps.contains(prop) else { return nil }
-        let literal = DaemonSyncService.jsStringLiteral(value)
-        return "var el=document.querySelector('[data-kouen-design-ref]'); if(el) el.style.\(prop) = \(literal);"
+        let propLiteral = DaemonSyncService.jsStringLiteral(prop)
+        let valueLiteral = DaemonSyncService.jsStringLiteral(value)
+        return "if (typeof window !== 'undefined' && window.__kouenApplyElementStyle) { window.__kouenApplyElementStyle(\(propLiteral), \(valueLiteral)); } else { var el=document.querySelector('[data-kouen-design-ref]'); if(el) el.style.\(prop) = \(valueLiteral); }"
     }
 
     func applyLiveStyle(prop: String, value: String) {
         guard let script = Self.liveStyleScript(prop: prop, value: value) else { return }
         designModeCurrentStyles[prop] = value
+        let cssDiff = Self.formatDesignModeCSSBlock(
+            selector: designModeCurrentSelector,
+            originalStyles: designModeOriginalStyles,
+            currentStyles: designModeCurrentStyles,
+            includeOnlyChangedIfAny: true
+        )
+        activeReviewDraft.updateComposerStyles(styles: designModeCurrentStyles, cssDiff: cssDiff)
         Task { @MainActor [weak self] in
             _ = try? await self?.evaluateJS(script)
         }
