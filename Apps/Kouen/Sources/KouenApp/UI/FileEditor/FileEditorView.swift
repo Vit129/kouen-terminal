@@ -361,12 +361,16 @@ final class FileEditorView: NSView {
         syntaxView.translatesAutoresizingMaskIntoConstraints = false
         syntaxView.onSave = { [weak self] text in
             guard let self, !self.filePath.isEmpty else { return }
-            FileEditorPersistence.save(text, to: self.filePath)
+            let name = (self.filePath as NSString).lastPathComponent
+            guard FileEditorPersistence.save(text, to: self.filePath) else {
+                DisplayMessage.show("Failed to save \(name)")
+                return
+            }
             self.currentMarkdownRaw = text
             self.savedRaw = text
             self.markdownPreviewView.update(markdown: text)
             self.refreshReviewDrawer()
-            DisplayMessage.show("Saved \((self.filePath as NSString).lastPathComponent)")
+            DisplayMessage.show("Saved \(name)")
         }
         // LSP hooks
         syntaxView.onHover = { [weak self] position in await self?.lspSession.hover(position: position) }

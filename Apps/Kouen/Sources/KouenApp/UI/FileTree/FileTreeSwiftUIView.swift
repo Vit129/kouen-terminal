@@ -327,12 +327,17 @@ struct FileTreeSwiftUIView: View {
         // different branches sharing the same rootPath.
         .task(id: taskID) { await loadRoot() }
         .task(id: "\(taskID)|search|\(trimmedSearchText)") { await loadSearchResults(query: trimmedSearchText) }
-        // FSEvents live watcher: starts alongside loadRoot, auto-cancelled on
-        // key change (session/path switch) or view disappearance.
+        // FSEvents live watcher: per-task instance so an outgoing task's stopWatching()
+        // can never cancel a newly-started session's watcher.
         .task(id: "\(taskID)|watcher") {
-            await watcher.startWatching(rootPath: rootPath) {
+            let liveWatcher = FileTreeWatcher()
+            await liveWatcher.startWatching(rootPath: rootPath) {
                 // Coalesce rapid filesystem changes via debounced load
                 scheduleLoadRoot()
+            }
+            if Task.isCancelled {
+                await liveWatcher.stopWatching()
+                return
             }
             // Task is cancelled when view disappears or taskID changes.
             // Await cancellation so we stay alive while the view is visible.
@@ -340,7 +345,7 @@ struct FileTreeSwiftUIView: View {
                 // Sleep indefinitely; the watcher fires onChange callbacks independently.
                 try? await Task.sleep(nanoseconds: .max)
             }, onCancel: {
-                Task { await watcher.stopWatching() }
+                Task { await liveWatcher.stopWatching() }
             })
         }
     }

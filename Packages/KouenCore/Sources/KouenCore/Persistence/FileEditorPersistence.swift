@@ -25,7 +25,17 @@ public enum FileEditorPersistence {
         try? Data(contentsOf: url)
     }
 
-    public static func save(_ text: String, to path: String) {
-        try? text.write(toFile: path, atomically: true, encoding: .utf8)
+    public static func saveThrowing(_ text: String, to path: String) throws {
+        try text.write(toFile: path, atomically: true, encoding: .utf8)
+    }
+
+    @discardableResult
+    public static func save(_ text: String, to path: String) -> Bool {
+        do {
+            try saveThrowing(text, to: path)
+            return true
+        } catch {
+            return false
+        }
     }
 }

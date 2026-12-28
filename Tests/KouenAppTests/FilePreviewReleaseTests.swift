@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import KouenCore
 import WebKit
 @testable import KouenApp
 
@@ -27,5 +28,18 @@ final class FilePreviewReleaseTests: XCTestCase {
         // Re-releasing after recreation must also cleanly remove the script message handler.
         view.releaseWebView()
         XCTAssertFalse(view.subviews.contains { $0 is WKWebView })
+    }
+
+    func testFileEditorPersistenceSaveReportsFailureAndSuccess() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("kouen-save-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let goodPath = dir.appendingPathComponent("ok.txt").path
+        XCTAssertTrue(FileEditorPersistence.save("saved", to: goodPath))
+        XCTAssertEqual(try String(contentsOfFile: goodPath, encoding: .utf8), "saved")
+
+        let badPath = dir.appendingPathComponent("missing-dir/fail.txt").path
+        XCTAssertFalse(FileEditorPersistence.save("nope", to: badPath))
     }
 }

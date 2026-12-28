@@ -92,6 +92,7 @@ final class FileViewerViewController: NSViewController {
 
         fileWatcher.start(path: expanded) { [weak self] in
             guard let self, self.pathLabel.toolTip == cleanPath else { return }
+            guard !self.syntaxView.isDirty else { return }
             self.reload(path: cleanPath)
         }
 
@@ -248,11 +249,15 @@ final class FileViewerViewController: NSViewController {
         syntaxView.onSave = { [weak self] text in
             guard let path = self?.pathLabel.toolTip, !path.isEmpty else { return }
             let expanded = (path as NSString).expandingTildeInPath
-            FileEditorPersistence.save(text, to: expanded)
+            let name = (path as NSString).lastPathComponent
+            guard FileEditorPersistence.save(text, to: expanded) else {
+                DisplayMessage.show("Failed to save \(name)")
+                return
+            }
             self?.currentMarkdownRaw = text
             self?.savedRaw = text
             self?.markdownPreviewView.update(markdown: text)
-            DisplayMessage.show("Saved \((path as NSString).lastPathComponent)")
+            DisplayMessage.show("Saved \(name)")
         }
         // LSP hooks
         syntaxView.onHover = { [weak self] position in await self?.lspSession.hover(position: position) }

@@ -26,7 +26,7 @@ public final class GitRunner: Sendable {
     public func execute(
         _ args: [String],
         in directory: String? = nil,
-        timeout: TimeInterval? = nil
+        timeout: TimeInterval? = 15
     ) -> GitResult {
         var finalArgs: [String] = []
         if let directory, !directory.isEmpty {
@@ -47,7 +47,7 @@ public final class GitRunner: Sendable {
     public func executeOutput(
         _ args: [String],
         in directory: String? = nil,
-        timeout: TimeInterval? = nil
+        timeout: TimeInterval? = 15
     ) -> String? {
         let res = execute(args, in: directory, timeout: timeout)
         guard res.isSuccess else { return nil }

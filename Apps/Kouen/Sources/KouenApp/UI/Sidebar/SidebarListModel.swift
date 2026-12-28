@@ -519,7 +519,8 @@ final class SidebarListModel {
             let tabBranch = tab?.gitBranch?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let branch = isPrimary ? primaryBranch : (tabBranch.isEmpty ? "main" : tabBranch)
             let title = isPrimary ? branch : (tab?.taskName ?? branch)
-            let isDirty = gitStatuses[sess.id.uuidString]?.isDirty ?? false
+            let statusDir = tab?.cwd ?? project.path
+            let isDirty = (gitStatuses[statusDir] ?? gitStatuses[project.path])?.isDirty ?? false
             let port = tab?.listeningPorts.first ?? sess.tabs.compactMap({ $0.listeningPorts.min() }).min()
             let isSelected = sess.id == activeSessionID
 

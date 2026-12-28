@@ -353,9 +353,14 @@ final class DaemonSyncService {
         return true
     }
 
+    private var snapshotFetchSeq: UInt64 = 0
+    private var lastAppliedFetchSeq: UInt64 = 0
+
     @discardableResult
     func sync(metadataOnly: Bool = false) async -> Bool {
         ensureSnapshotSubscription()
+        snapshotFetchSeq &+= 1
+        let seq = snapshotFetchSeq
         let remote: SessionSnapshot
         do {
             remote = try await daemon.fetchSnapshot()
@@ -364,6 +369,9 @@ final class DaemonSyncService {
             coord.noteDaemonError(error)
             return false
         }
+        // Drop responses from earlier async fetches that returned after a newer fetch already applied.
+        guard seq > lastAppliedFetchSeq else { return false }
+        lastAppliedFetchSeq = seq
         StartupMetrics.shared.mark(.firstSnapshot)
         applySnapshot(remote, metadataOnly: metadataOnly)
         return true
@@ -396,9 +404,10 @@ final class DaemonSyncService {
         coord.notificationCoordinator.pushVerificationFailureNotifications(from: remote)
         coord.notificationCoordinator.pushAgentActivityNotifications(from: remote)
         ActivityAssertionManager.shared.update(from: remote)
-        // Surface index only needs rebuild when pane tree changes.
+        // Surface index only needs rebuild when pane tree changes; index `merged` so
+        // locally-preserved browser panes remain discoverable by `kouenBrowserOpen`.
         if structureChanged {
-            coord.surfaceIndex = buildSurfaceIndex(remote)
+            coord.surfaceIndex = buildSurfaceIndex(merged)
         }
         if !metadataOnly {
             let themeKey = "\(remote.themeName)|\(coord.settings.backgroundOpacity)|\(coord.settings.backgroundBlur)|\(coord.settings.customBackgroundHex ?? "")|\(coord.settings.customForegroundHex ?? "")|\(coord.settings.customCursorHex ?? "")"
