@@ -20,7 +20,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Harden automation overlap/readiness, FTS batch, subfolder watch, and minCols ([`be7a1e9`](https://github.com/Vit129/kouen-terminal/commit/be7a1e94e85d5f3f11962cc40316efdbe5485a93))
 - Stop layout magnification bounce causing web-DOM jitter ([`5373c13`](https://github.com/Vit129/kouen-terminal/commit/5373c138615d5ad6ad7f5ce131086b31cd2b3809))
 
-
 ## [4.31.1] - 2026-12-28
 
 ### Added
