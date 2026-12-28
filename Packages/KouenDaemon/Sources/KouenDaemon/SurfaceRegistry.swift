@@ -706,7 +706,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         automationID: UUID,
         prompt: String,
         baselineGeneration: UInt64,
-        idleWindow: TimeInterval = 0.25,
+        idleWindow: TimeInterval = 0.6,
         pollInterval: TimeInterval = 0.05
     ) {
         let timeout = max(automationPromptDelay, 0.01)
@@ -4042,10 +4042,17 @@ public final class SurfaceRegistry: @unchecked Sendable {
     private func isAutomationActiveLocked(_ id: UUID) -> Bool {
         if inFlightAutomationIDs.contains(id) { return true }
         if let surfaceID = activeAutomationSurfaceByID[id] {
-            if sessions[surfaceID] != nil {
-                return true
+            if sessions[surfaceID] == nil {
+                activeAutomationSurfaceByID.removeValue(forKey: id)
+                return false
             }
-            activeAutomationSurfaceByID.removeValue(forKey: id)
+            // Release overlap lock once the agent finishes and returns to idle so
+            // subsequent scheduled runs aren't skipped indefinitely while the pane stays open.
+            if agentActivityString(forSurfaceKey: surfaceID) == "idle" {
+                activeAutomationSurfaceByID.removeValue(forKey: id)
+                return false
+            }
+            return true
         }
         return false
     }

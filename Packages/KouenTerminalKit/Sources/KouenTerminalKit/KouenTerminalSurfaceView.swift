@@ -1723,6 +1723,11 @@ public final class KouenTerminalSurfaceView: NSView {
         }
     }
 
+    /// Floors automatic layout-driven PTY resizes so transient narrow splits (1..9 cols)
+    /// never blast a destructive SIGWINCH that wraps TUI/agent output into vertical columns.
+    private static let minAutoResizeCols = 10
+    private static let minAutoResizeRows = 2
+
     /// Recompute columns/rows from the view size and resize the emulator + drawable.
     private func updateGridSize() {
         guard let renderer else { return }
@@ -1755,6 +1760,7 @@ public final class KouenTerminalSurfaceView: NSView {
         originOffsetY = geometry.originY
         let newCols = geometry.cols
         let newRows = geometry.rows
+        guard newCols >= Self.minAutoResizeCols, newRows >= Self.minAutoResizeRows else { return }
         guard newCols != columns || newRows != rows else { return }
         if !hasSizedGrid {
             // First real layout: size immediately so the terminal opens correct (no flash).
