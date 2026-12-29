@@ -37,9 +37,7 @@ final class BrowserIntegrationController {
 
     static func configureCallbacks(
         for bv: BrowserPaneView,
-        paneID: PaneID,
-        showsMoveToSidePanel: Bool = false,
-        onMoveToSidePanel: (() -> Void)? = nil
+        paneID: PaneID
     ) {
         bv.onClosePaneRequested = {
             SessionCoordinator.shared.splitPaneCoordinator.closeBrowserPane(paneID: paneID)
@@ -51,8 +49,6 @@ final class BrowserIntegrationController {
             // to where it started instead of ever reaching the file editor.
             NotificationCenter.default.post(name: Notification.Name("KouenOpenFilePreviewForceEdit"), object: nil, userInfo: ["path": url.path])
         }
-        bv.showsMoveToSidePanelButton = showsMoveToSidePanel
-        bv.onMoveToSidePanelRequested = onMoveToSidePanel
     }
 
     /// Dispose panes from the previous tree that were not claimed by a live browser leaf.

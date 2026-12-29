@@ -85,7 +85,7 @@ Source: `KouenDesign.swift`
 
 - Use the File Preview split beside the terminal. Review Changes has a close button in the tab bar and Refresh above the diff. ⌘L opens or closes the active review tab.
 - When an agent's turn changes files in the terminal tab on screen, the review opens by itself without taking keyboard focus. Closing it keeps it closed until that tab's next turn. While a file is being edited in the split, the review only adds its tab.
-- List every changed file with its added and removed line counts above the diff. The diff follows file changes live and jumps to the file that just changed until the user picks one; it holds still while a comment is being written.
+- List every changed file with its folder and its added and removed line counts to the left of the diff, or above it when the panel is narrower than 440 points. "N of M viewed" and Mark viewed sit above the diff; Mark viewed goes to the next file still to view, and a file that changes again counts as not viewed. Added and removed lines are tinted across the full width. The diff follows file changes live and jumps to the file that just changed until the user picks one; it holds still while a comment is being written.
 - Click a line or Shift-click within a hunk to select a range. Keep comments visible through refresh and expose Resolve and Reattach actions.
 
 ## Session-first layout (approved direction, built in steps)
@@ -114,10 +114,12 @@ Steps 4-6 sit behind one setting, `sessionFirstLayout` (Settings › Appearance,
 
 ### Side panel (steps 4-6)
 
-- Three sections: Files, Changes, Browser. Each lives in exactly one place at a time: the side panel (default), its own column, or full size over the terminals.
+- Four tabs, always all there: Changes, Checks, Files, Browser. One that is not open yet is dimmed and opens on a click. Each section lives in exactly one place at a time: the side panel (default), its own column, or full size over the terminals.
 - Row order, left to right: terminals, pulled-out columns, side panel. The side panel opens at 40% width, a pulled-out column takes the same width as the terminal area, and the terminals keep at least 320 pt.
 - When there is no room for all of them, the side panel gives way first and its sections stay one click away. Terminals never shrink below their minimum.
-- Every section header has the same buttons in the same order: pull out or put back, full size or restore, close. Escape does not leave full size, because terminals and vi editing use it.
+- Every section header has the same buttons in the same order: pull out (only in the side panel), full size or restore, then put away: an arrow into the right edge that hides the panel, or puts a pulled-out section back. Close is in the context menu of the section's tab. A button at the right end of the title bar hides the panel and brings it back as it was; opening a section also brings it back. Escape does not leave full size, because terminals and vi editing use it.
+- Changes, Files and Browser list what they hold on the left and show the chosen item on the right. Below 440 pt the list goes above the content (Browser uses its tab bar).
+- Files holds the file tree next to the open file, so choosing a session on the left shows its files on the right. The sidebar has no Files tab in this layout; Automations and History stay there. Closing the last file keeps the tree.
 - More than five open files, or a panel narrower than 420 pt, turns the file tabs into one drop-down that names the current file; files with the same name show their folder.
 - Placement and open items belong to the session. Switching sessions restores them; moving a section never reloads a page, loses unsaved text or drops a review comment.
 - Terminals keep running behind a full-size section; they are hidden, not closed.

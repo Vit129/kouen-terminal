@@ -3,7 +3,7 @@ import KouenCore
 import KouenIPC
 import SwiftUI
 
-/// Split and browser buttons of the title bar. They act on the active pane and never move or hide.
+/// Split, browser and side panel buttons of the title bar. They act on the active pane and never move or hide.
 @MainActor
 struct SessionTitleBarActions: View {
     /// Changes when the current session changes state, which is when its agent may have made something new.
@@ -36,6 +36,9 @@ struct SessionTitleBarActions: View {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
+            }
+            button("sidebar.right", "Show or Hide Side Panel", id: "btn_sidePanel_titleBar") {
+                (anchor.view?.window?.contentViewController as? MainSplitViewController)?.contentVC.toggleSidePanel()
             }
         }
         .disabled(tabID == nil)

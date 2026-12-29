@@ -230,13 +230,15 @@ final class SidePanelCoordinatorTests: XCTestCase {
 
         let pullOut = try XCTUnwrap(findButton(identifier: "side_panel_pull_out_files", in: sidePanel))
         let full = try XCTUnwrap(findButton(identifier: "side_panel_full_files", in: sidePanel))
-        let close = try XCTUnwrap(findButton(identifier: "side_panel_close_files", in: sidePanel))
+        let hide = try XCTUnwrap(findButton(identifier: "side_panel_hide", in: sidePanel))
+        let xs = [pullOut, full, hide].map { $0.convert($0.bounds, to: sidePanel).minX }
+        XCTAssertEqual(xs, xs.sorted(), "pull out, resize, then put away at the right edge")
         XCTAssertNotNil(pullOut.toolTip)
         XCTAssertNotNil(pullOut.accessibilityLabel())
         XCTAssertNotNil(full.toolTip)
         XCTAssertNotNil(full.accessibilityLabel())
-        XCTAssertNotNil(close.toolTip)
-        XCTAssertNotNil(close.accessibilityLabel())
+        XCTAssertNotNil(hide.toolTip)
+        XCTAssertNotNil(hide.accessibilityLabel())
 
         workbench.pullOut(.files)
         let column = try XCTUnwrap(workbench.columnContainerViewForTesting(for: .files))
@@ -261,16 +263,18 @@ final class SidePanelCoordinatorTests: XCTestCase {
 
         let pullOut = try XCTUnwrap(findButton(identifier: "side_panel_pull_out_browser", in: sidePanel))
         let full = try XCTUnwrap(findButton(identifier: "side_panel_full_browser", in: sidePanel))
-        let close = try XCTUnwrap(findButton(identifier: "side_panel_close_browser", in: sidePanel))
+        let tab = try XCTUnwrap(findButton(identifier: "side_panel_tab_browser", in: sidePanel))
+        let close = try XCTUnwrap(tab.menu?.items.first)
+        XCTAssertTrue(close.isEnabled)
         XCTAssertEqual(pullOut.toolTip, "Pull out as pane")
         XCTAssertNotNil(full.toolTip)
-        XCTAssertNotNil(close.toolTip)
+        XCTAssertEqual(close.title, "Close Browser")
 
         workbench.pullOut(.browser)
         XCTAssertTrue(pullOutCalled)
         XCTAssertNil(workbench.columnContainerViewForTesting(for: .browser))
 
-        close.performClick(nil)
+        tab.menu?.performActionForItem(at: 0)
         XCTAssertTrue(closeCalled)
     }
 

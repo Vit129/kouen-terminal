@@ -418,7 +418,7 @@ final class SideBrowserHost {
                 }
                 view = browserViewFactory(leaf)
             }
-            configureView(view, paneID: leaf.id, tabID: tabID, showsMoveToSide: false)
+            configureView(view, paneID: leaf.id, tabID: tabID, pulledOut: false)
             sideViewsByTabID[tabID] = view
             applyWorkbenchPlacement(sectionPlacement, view: view, tabID: tabID)
 
@@ -431,7 +431,7 @@ final class SideBrowserHost {
                 workbench.setContentView(nil, for: .browser, parkReplaced: false)
                 workbench.close(.browser, inTabID: tabID)
                 if viewInDisplayNode {
-                    configureView(sideView, paneID: leaf.id, tabID: tabID, showsMoveToSide: true)
+                    configureView(sideView, paneID: leaf.id, tabID: tabID, pulledOut: true)
                     remainingBrowsers[leaf.id] = sideView
                 } else {
                     // Terminal pane is zoomed over a pulled-out browser; keep it alive until unzoom.
@@ -441,7 +441,7 @@ final class SideBrowserHost {
             } else if viewInDisplayNode,
                       let parked = parkedForZoomByTabID.removeValue(forKey: tabID),
                       parked.paneID == leaf.id {
-                configureView(parked, paneID: leaf.id, tabID: tabID, showsMoveToSide: true)
+                configureView(parked, paneID: leaf.id, tabID: tabID, pulledOut: true)
                 remainingBrowsers[leaf.id] = parked
             } else if !viewInDisplayNode,
                       let harvested = remainingBrowsers.removeValue(forKey: leaf.id) {
@@ -476,7 +476,7 @@ final class SideBrowserHost {
         for (paneID, view) in containerBrowsers {
             // Closing the section or parking the view hid it; as a pane it is always shown.
             view.isHidden = false
-            configureView(view, paneID: paneID, tabID: tabID, showsMoveToSide: true)
+            configureView(view, paneID: paneID, tabID: tabID, pulledOut: true)
         }
     }
 
@@ -497,6 +497,13 @@ final class SideBrowserHost {
         placementState.moveToSide(tabID: tabID)
         workbench.open(.browser, inTabID: tabID, select: true)
         onRequestReload?()
+    }
+
+    /// Returns false when the active tab has no pulled-out browser.
+    func putBackPulledOutBrowser() -> Bool {
+        guard let tabID = activeTabID, placementState.placement(forTabID: tabID) == .pulledOut else { return false }
+        moveToSide(tabID: tabID)
+        return true
     }
 
     func toggleFull(tabID: String) {
@@ -579,16 +586,15 @@ final class SideBrowserHost {
         _ view: BrowserPaneView,
         paneID: PaneID,
         tabID: String,
-        showsMoveToSide: Bool
+        pulledOut: Bool
     ) {
-        BrowserIntegrationController.configureCallbacks(
-            for: view,
-            paneID: paneID,
-            showsMoveToSidePanel: showsMoveToSide,
-            onMoveToSidePanel: { [weak self] in
-                self?.moveToSide(tabID: tabID)
-            }
-        )
+        BrowserIntegrationController.configureCallbacks(for: view, paneID: paneID)
+        view.onTabsChanged = { [weak self] in self?.workbench.refreshCounts() }
+        view.showAsSection(pulledOut: pulledOut)
+        let header = view.sectionChrome.header
+        header.onPutBack = { [weak self] _ in self?.moveToSide(tabID: tabID) }
+        header.onToggleFull = { [weak self] _ in self?.toggleFull(tabID: tabID) }
+        header.onClose = { [weak view] _ in view?.closePaneClicked() }
     }
 
     private func park(_ view: BrowserPaneView) {

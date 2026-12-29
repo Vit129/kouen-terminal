@@ -6,6 +6,9 @@ import SwiftUI
 struct ReviewChangesView: View {
     let cwd: String
     @Bindable var draft: ReviewDraft
+    /// Off where pull request feedback has its own Checks section.
+    var showsPRFeedback = true
+    var filesCounted: (Int) -> Void = { _ in }
     let openFile: (String) -> Void
 
     @State private var changes: ReviewDiff?
@@ -26,49 +29,34 @@ struct ReviewChangesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Review Changes").font(.headline)
-                Spacer()
-                Button { Task { await refresh() } } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .help("Refresh diff")
-                .disabled(isLoading || isSending)
-            }
-            .buttonStyle(.borderless)
-            .padding(8)
-            Divider()
-
             if let changes {
                 if changes.files.isEmpty {
-                    Text("No working tree changes").foregroundStyle(.secondary).padding()
+                    HStack {
+                        Text("No working tree changes").foregroundStyle(.secondary)
+                        Spacer()
+                        refreshButton
+                    }
+                    .padding(KouenDesign.Spacing.md)
                 } else {
-                    ReviewFileList(files: changes.files, selectedID: selectedFileID) { file in
-                        followsLatestChange = false
-                        selectedFileID = file.id
-                    } open: { file in
-                        openFile(changes.root + "/" + file.path)
-                    }
-                    .disabled(isSending)
-                    .onChange(of: selectedFileID) { _, _ in
-                        selectedLine = nil
-                        selectedRangeEnd = nil
-                    }
-                    Divider()
-                    if let file = changes.files.first(where: { $0.id == selectedFileID }) {
-                        diffView(file).disabled(isSending)
-                        if selectedLine != nil {
-                            ReviewCommentComposer(
-                                isReattaching: reattaching != nil,
-                                isSending: isSending
-                            ) { body in
-                                saveComment(in: file, body: body)
-                            }
+                    filesAndDiff(changes)
+                        .disabled(isSending)
+                        .onChange(of: selectedFileID) { _, _ in
+                            selectedLine = nil
+                            selectedRangeEnd = nil
+                        }
+                    if selectedLine != nil, let file = selectedFile(in: changes) {
+                        ReviewCommentComposer(isReattaching: reattaching != nil, isSending: isSending) { body in
+                            saveComment(in: file, body: body)
                         }
                     }
                 }
                 if !draft.notes.isEmpty { commentsView(changes) }
-                PRFeedbackView(root: changes.root, model: draft.prFeedback, targets: liveTargets)
+                if showsPRFeedback {
+                    PRFeedbackView(root: changes.root, model: draft.prFeedback, targets: liveTargets)
+                }
+            }
+            if changes == nil {
+                refreshButton.padding(KouenDesign.Spacing.md)
             }
             if !status.isEmpty {
                 Text(status).font(.caption).foregroundStyle(.secondary)
@@ -82,6 +70,7 @@ struct ReviewChangesView: View {
             // The agent may have kept editing while the first diff loaded.
             if hasPendingChanges { await refreshLive() }
         }
+        .onChange(of: changes?.files.count) { _, count in filesCounted(count ?? 0) }
         .task(id: changes?.root) {
             guard let root = changes?.root else { return }
             for await _ in WorktreeChanges.stream(root: root) { await refreshLive() }
@@ -112,55 +101,99 @@ struct ReviewChangesView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NotificationBus.shared.snapshotChanged)) { _ in
             if let changes {
-                let updated = targets(in: changes.root)
+                let updated = ReviewAgentTarget.idle(in: changes.root)
                 if liveTargets != updated { liveTargets = updated }
             }
         }
     }
 
-    private func diffView(_ file: ReviewDiff.File) -> some View {
-        let lines = file.lines
-        return ScrollView {
-            if lines.isEmpty {
-                Text(file.patch.isEmpty ? "No textual diff" : file.patch)
-                    .font(.system(.caption, design: .monospaced))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .padding(8)
-            } else {
-                LazyVStack(alignment: .leading, spacing: 1) {
-                    ForEach(lines) { line in
-                        Button {
-                            if NSEvent.modifierFlags.contains(.shift), selectedLine?.hunk == line.hunk {
-                                selectedRangeEnd = line
-                            } else {
-                                // A second click clears the selection, which lets live updates resume.
-                                selectedLine = selectedLine == line && selectedRangeEnd == nil ? nil : line
-                                selectedRangeEnd = nil
-                            }
-                        } label: {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text("\(line.line)").foregroundStyle(.secondary)
-                                    .frame(width: 40, alignment: .trailing)
-                                Text(line.text)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .foregroundStyle(line.text.hasPrefix("+") ? Color.green
-                                        : line.text.hasPrefix("-") ? Color.red : Color.primary)
-                            }
-                            .font(.system(.caption, design: .monospaced))
-                            .padding(.trailing, 8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(isSelected(line) ? Color.accentColor.opacity(0.2) : .clear)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help("Click to comment. Shift-click to select a range.")
+    private func filesAndDiff(_ changes: ReviewDiff) -> some View {
+        GeometryReader { proxy in
+            if let listWidth = SectionListColumn.width(inSection: proxy.size.width) {
+                HStack(alignment: .top, spacing: 0) {
+                    fileList(changes).frame(width: listWidth)
+                    Divider()
+                    VStack(alignment: .leading, spacing: 0) {
+                        viewedHeader(changes)
+                        Divider()
+                        selectedDiff(changes)
                     }
                 }
-                .padding(.vertical, 4)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    viewedHeader(changes)
+                    Divider()
+                    fileList(changes)
+                        .frame(height: min(
+                            CGFloat(changes.files.count) * ReviewFileList.rowHeight + 2 * KouenDesign.Spacing.xs,
+                            proxy.size.height * 0.5
+                        ))
+                    Divider()
+                    selectedDiff(changes)
+                }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func fileList(_ changes: ReviewDiff) -> some View {
+        ReviewFileList(files: changes.files, viewed: draft.viewed, selectedID: selectedFileID) { file in
+            followsLatestChange = false
+            selectedFileID = file.id
+        } open: { file in
+            openFile(changes.root + "/" + file.path)
+        }
+    }
+
+    @ViewBuilder
+    private func selectedDiff(_ changes: ReviewDiff) -> some View {
+        if let file = selectedFile(in: changes) {
+            ReviewFileDiffView(
+                file: file, selectedLine: $selectedLine, selectedRangeEnd: $selectedRangeEnd,
+                isSelected: isSelected
+            ) { openFile(changes.root + "/" + file.path) }
+            // A new file starts from its first line, not where the last one was scrolled to.
+            .id(file.id)
+        }
+    }
+
+    private func viewedHeader(_ changes: ReviewDiff) -> some View {
+        let file = selectedFile(in: changes)
+        let isViewed = file.map(draft.viewed.contains) ?? false
+        return HStack(spacing: KouenDesign.Spacing.sm) {
+            Text("\(draft.viewed.count(in: changes.files)) of \(changes.files.count) viewed")
+                .font(KouenDesign.Typography.SUI.bodyStrong)
+                .monospacedDigit()
+                .lineLimit(1)
+                .help(changes.root)
+            Spacer(minLength: 0)
+            refreshButton
+            Button(isViewed ? "Mark not viewed" : "Mark viewed") {
+                guard let file else { return }
+                draft.viewed.set(!isViewed, for: file)
+                followsLatestChange = false
+                if !isViewed, let next = draft.viewed.next(after: file.id, in: changes.files) {
+                    selectedFileID = next.id
+                }
+            }
+            .controlSize(.small)
+            // A comment being written belongs to this file; moving on would drop it.
+            .disabled(file == nil || isComposing)
+            .accessibilityIdentifier("btn_markViewed_reviewChanges")
+        }
+        .padding(.horizontal, KouenDesign.Spacing.md)
+        .frame(height: 32)
+    }
+
+    private var refreshButton: some View {
+        Button { Task { await refresh() } } label: { Image(systemName: "arrow.clockwise") }
+            .buttonStyle(.borderless)
+            .help("Refresh diff")
+            .accessibilityLabel("Refresh diff")
+            .disabled(isLoading || isSending)
+    }
+
+    private func selectedFile(in changes: ReviewDiff) -> ReviewDiff.File? {
+        changes.files.first { $0.id == selectedFileID }
     }
 
     private func commentsView(_ changes: ReviewDiff) -> some View {
@@ -269,24 +302,11 @@ struct ReviewChangesView: View {
             }
             selectedLine = nil
             selectedRangeEnd = nil
-            liveTargets = targets(in: updated.root)
-            status = updated.root
+            liveTargets = ReviewAgentTarget.idle(in: updated.root)
+            status = ""
         } catch {
             changes = nil
             status = error.localizedDescription
-        }
-    }
-
-    private func targets(in root: String) -> [Target] {
-        let workspace = SessionCoordinator.shared.snapshot.activeWorkspace
-        return (workspace?.sessions ?? []).flatMap(\.tabs).flatMap { tab in
-            tab.rootPane.allLeaves().flatMap(\.surfaces).compactMap { surface in
-                guard let agent = tab.paneAgents?[surface.id.uuidString],
-                      agent.activity == .idle,
-                      let cwd = surface.cwd,
-                      cwd == root || cwd.hasPrefix(root + "/") else { return nil }
-                return Target(id: surface.id, title: "\(tab.title) · \(surface.label ?? surface.title) · \(agent.kind.displayName)", cwd: cwd, agentPID: agent.pid)
-            }
         }
     }
 
@@ -305,7 +325,7 @@ struct ReviewChangesView: View {
             status = "Could not refresh changes. The review draft is still available."
             return
         }
-        let live = targets(in: changes.root).first { $0.id == target.id && $0.cwd == target.cwd }
+        let live = ReviewAgentTarget.idle(in: changes.root).first { $0.id == target.id && $0.cwd == target.cwd }
         let allowed: Set<UUID> = targetRoot == changes.root && live != nil ? [target.id] : []
         let result = await draft.send(to: target.id, allowed: allowed, files: freshDiff.files) { id, text in
             await ReviewAgentDelivery.send(text, to: id)

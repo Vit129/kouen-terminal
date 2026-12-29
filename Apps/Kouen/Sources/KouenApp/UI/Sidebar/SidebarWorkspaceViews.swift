@@ -247,6 +247,8 @@ struct SidebarTabBarView: View {
     let model: SidebarSectionModel
     let external: ExternalSessionsModel
     let onTabChange: (Int) -> Void
+    /// The session-first layout has the file tree in the side panel.
+    private let showsFiles = !SidebarSessionRowMenu.sessionFirstAtLaunch
 
     var body: some View {
         HStack(spacing: 0) {
@@ -258,13 +260,13 @@ struct SidebarTabBarView: View {
                 }
             )) {
                 Image(systemName: "terminal").tag(0).help("Sessions")
-                Image(systemName: "folder").tag(1).help("Files")
+                if showsFiles { Image(systemName: "folder").tag(1).help("Files") }
                 Image(systemName: "bolt.badge.clock").tag(2).help("Automations")
                 Image(systemName: "clock.arrow.circlepath").tag(3).help("Session History")
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 172) // 4 icons (Sessions 0, Files 1, Jobs 2, History 3)
+            .frame(width: showsFiles ? 172 : 129) // 43 per icon (Sessions 0, Files 1, Jobs 2, History 3)
             .overlay(alignment: .topTrailing) { historyBadge }
             .accessibilityIdentifier("tab_sidebarTabs_sidebar")
 

@@ -3,15 +3,18 @@ import Foundation
 
 /// Sections that can live in the session-first side panel, a pulled-out column, or full size.
 /// `browser` is reserved here so step 6 can plug in a view without changing layout rules.
+/// The order is the order of the panel's tabs.
 enum WorkbenchSection: String, CaseIterable, Hashable, Sendable {
-    case files
     case changes
+    case checks
+    case files
     case browser
 
     var title: String {
         switch self {
-        case .files: return "Files"
         case .changes: return "Changes"
+        case .checks: return "Checks"
+        case .files: return "Files"
         case .browser: return "Browser"
         }
     }
@@ -30,7 +33,12 @@ enum SectionPlacement: Equatable, Hashable, Sendable {
 struct SessionWorkbenchState: Equatable, Sendable {
     private(set) var openSections: [WorkbenchSection] = []
     private(set) var placements: [WorkbenchSection: SectionPlacement] = [:]
-    private(set) var selectedSideSection: WorkbenchSection?
+    private(set) var selectedSideSection: WorkbenchSection? {
+        // Whatever picks a section wants it seen.
+        didSet { if selectedSideSection != nil { isSideHidden = false } }
+    }
+    /// The panel is put away with its sections still open.
+    private(set) var isSideHidden = false
     private(set) var sidePanelWidthFraction: Double = WorkbenchLayoutEngine.defaultSidePanelFraction
     private(set) var previousPlacementBeforeFull: [WorkbenchSection: SectionPlacement] = [:]
     private(set) var previousSelectedSideBeforeFull: WorkbenchSection?
@@ -108,7 +116,9 @@ struct SessionWorkbenchState: Equatable, Sendable {
             previousSelectedSideBeforeFull = nil
         }
         if selectedSideSection == section {
+            let wasHidden = isSideHidden
             selectedSideSection = sideSections.first
+            isSideHidden = wasHidden && !sideSections.isEmpty
         }
         if previousSelectedSideBeforeFull == section {
             previousSelectedSideBeforeFull = nil
@@ -119,6 +129,10 @@ struct SessionWorkbenchState: Equatable, Sendable {
         if placements[section] == .full {
             previousPlacementBeforeFull[section] = placement
         }
+    }
+
+    mutating func toggleSideHidden() {
+        isSideHidden.toggle()
     }
 
     mutating func selectSide(_ section: WorkbenchSection) {
@@ -285,7 +299,7 @@ enum WorkbenchLayoutEngine {
 
         let colSections = state.columnSections
         let colCount = colSections.count
-        let hasSide = !state.sideSections.isEmpty
+        let hasSide = !state.sideSections.isEmpty && !state.isSideHidden
 
         if colCount == 0 && !hasSide {
             return WorkbenchFramePlan(

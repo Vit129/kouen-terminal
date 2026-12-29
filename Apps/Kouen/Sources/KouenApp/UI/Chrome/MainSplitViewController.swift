@@ -109,6 +109,7 @@ final class MainSplitViewController: NSViewController {
         }
         addChild(sidebar)
         addChild(content)
+        if sidebar.isTreeInSidePanel { content.useFileTree(sidebar.fileTreeView) }
         split.translatesAutoresizingMaskIntoConstraints = false
         // Layer-back the split so the terminal's CAMetalLayer islands are contained within
         // split.layer rather than promoted to the window CA root as separate islands.
@@ -283,7 +284,7 @@ final class MainSplitViewController: NSViewController {
         else { return }
         // A folder has no preview: show it in the Files tree (re-rooted if it is in another project).
         if isDirectory.boolValue {
-            setSidebarVisible(true, animated: true)
+            if !sidebar.isTreeInSidePanel { setSidebarVisible(true, animated: true) }
             sidebar.selectFilesTab(revealPath: path)
             return
         }
@@ -297,7 +298,7 @@ final class MainSplitViewController: NSViewController {
             return
         }
         contentVC.openFileTab(path: path)
-        setSidebarVisible(true, animated: true)
+        if !sidebar.isTreeInSidePanel { setSidebarVisible(true, animated: true) }
         sidebar.selectFilesTab(revealPath: path)
     }
 
@@ -310,7 +311,7 @@ final class MainSplitViewController: NSViewController {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), !isDirectory.boolValue else { return }
         contentVC.openFileTab(path: path)
-        setSidebarVisible(true, animated: true)
+        if !sidebar.isTreeInSidePanel { setSidebarVisible(true, animated: true) }
         sidebar.selectFilesTab(revealPath: path)
     }
 

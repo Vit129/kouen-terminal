@@ -312,7 +312,7 @@ final class BrowserPlacementTests: XCTestCase {
 
         let tabID = tab.id.uuidString
         let browser = try XCTUnwrap(f.sideBrowserHost.sideHostedView(forTabID: tabID))
-        XCTAssertTrue(browser.moveToSidePanelButton.isHidden, "button must be hidden while hosted in side panel")
+        XCTAssertTrue(browser.sectionChrome.header.isHidden, "the panel draws the header while the browser is in it")
         XCTAssertNotNil(f.findButton(identifier: "side_panel_pull_out_browser", in: try XCTUnwrap(f.workbench.sidePanelViewForTesting)))
         let initialTabs = browser.tabCount
 
@@ -325,17 +325,18 @@ final class BrowserPlacementTests: XCTestCase {
         let pulledOut = try XCTUnwrap(f.lifecycle.paneContainer?.collectBrowserPanes()[bID])
         XCTAssertTrue(pulledOut === browser)
         XCTAssertEqual(pulledOut.tabCount, initialTabs)
-        XCTAssertFalse(pulledOut.moveToSidePanelButton.isHidden, "pulled-out pane must show Move to side panel button")
+        XCTAssertFalse(pulledOut.sectionChrome.header.isHidden, "a pulled-out browser carries its own section header")
+        XCTAssertNotNil(f.findButton(identifier: "side_panel_put_back_browser", in: pulledOut))
         XCTAssertFalse(pulledOut.isHiddenOrHasHiddenAncestor, "pulled-out browser must be visible")
         XCTAssertTrue(BrowserPaneRegistry.shared.get(bID) === browser)
 
         // Move back via the pane button callback -> returns exact same instance to side panel.
-        pulledOut.onMoveToSidePanelRequested?()
+        pulledOut.sectionChrome.header.onPutBack?(.browser)
         XCTAssertEqual(f.sideBrowserHost.placement(forTabID: tabID), .side)
         XCTAssertTrue(f.lifecycle.paneContainer?.collectBrowserPanes().isEmpty == true)
         let backInSide = try XCTUnwrap(f.sideBrowserHost.sideHostedView(forTabID: tabID))
         XCTAssertTrue(backInSide === browser)
-        XCTAssertTrue(backInSide.moveToSidePanelButton.isHidden)
+        XCTAssertTrue(backInSide.sectionChrome.header.isHidden)
         XCTAssertTrue(f.workbench.isSectionVisible(.browser))
         XCTAssertTrue(BrowserPaneRegistry.shared.get(bID) === browser)
     }
@@ -615,7 +616,7 @@ final class BrowserPlacementTests: XCTestCase {
 
     // MARK: - Behaviour 10
 
-    func testLegacyLayoutKeepsBrowserInPaneTreeAndHidesMoveToSideButton() throws {
+    func testLegacyLayoutKeepsBrowserInPaneTreeWithoutSectionChrome() throws {
         let f = Fixture(sessionFirst: false); defer { f.tearDown() }
         let (wsID, sID, surf, bID) = (UUID(), UUID(), UUID(), UUID())
         _ = f.makeHost(surf)
@@ -624,7 +625,10 @@ final class BrowserPlacementTests: XCTestCase {
         f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [ses], activeSessionID: sID)], activeWorkspaceID: wsID), structureChanged: true)
 
         let browser = try XCTUnwrap(f.lifecycle.paneContainer?.collectBrowserPanes()[bID])
-        XCTAssertTrue(browser.moveToSidePanelButton.isHidden)
+        XCTAssertTrue(browser.sectionChrome.header.isHidden)
+        XCTAssertFalse(browser.closePaneButton.isHidden)
+        browser.setFrameSize(NSSize(width: 1000, height: 600))
+        XCTAssertFalse(browser.sectionChrome.isListShown, "the old layout keeps its tab strip")
         XCTAssertFalse(f.workbench.isSectionOpen(.browser))
     }
 }

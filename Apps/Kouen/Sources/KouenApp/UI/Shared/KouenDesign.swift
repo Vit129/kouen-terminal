@@ -411,6 +411,8 @@ final class SoftIconButton: NSButton {
     private let iconView = NSImageView()
     private var trackingArea: NSTrackingArea?
     private var isHovered = false { didSet { applyChrome() } }
+    /// Shows only the icon until the pointer is over it.
+    var isPlain = false { didSet { applyChrome() } }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -482,6 +484,10 @@ final class SoftIconButton: NSButton {
 
     func applyChrome() {
         KouenDesign.applyIconButtonChrome(to: layer, bounds: bounds, isHovered: isHovered)
+        if isPlain {
+            layer?.borderWidth = 0
+            if !isHovered { layer?.backgroundColor = nil }
+        }
         let c = KouenDesign.chrome
         iconView.contentTintColor = isHovered ? c.textPrimary : c.textSecondary
     }

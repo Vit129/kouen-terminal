@@ -11,6 +11,10 @@ final class WorkbenchLayoutController {
 
     var onRequestCloseSection: ((WorkbenchSection) -> Void)?
     var onSectionSelectionChanged: ((WorkbenchSection?) -> Void)?
+    /// A tab of a section that is not open was clicked.
+    var onRequestOpenSection: ((WorkbenchSection) -> Void)?
+    /// How many items Changes or Files holds; the browser is counted here.
+    var countOfSection: ((WorkbenchSection) -> Int?)?
     var onParkBrowserView: ((BrowserPaneView) -> Void)?
     var onBrowserPresented: ((NSView) -> Void)?
     var onRequestPullOutBrowser: (() -> Void)?
@@ -107,7 +111,7 @@ final class WorkbenchLayoutController {
         if let full = s.fullSection { return full == section }
         switch s.placement(of: section) {
         case .column: return true
-        case .side: return s.effectiveSelectedSideSection == section
+        case .side: return !s.isSideHidden && s.effectiveSelectedSideSection == section
         case .full: return true
         case nil: return false
         }
@@ -146,6 +150,49 @@ final class WorkbenchLayoutController {
 
     func close(_ section: WorkbenchSection, inTabID tabID: String, restorePreviousSide: Bool = false) {
         updateState(forTabID: tabID) { $0.close(section, restorePreviousSide: restorePreviousSide) }
+    }
+
+    /// Hides the side panel or brings it back as it was. Full size goes back to normal first.
+    func toggleSidePanel() {
+        if let full = currentState.fullSection {
+            toggleFull(full)
+        } else if currentState.sideSections.isEmpty {
+            onRequestOpenSection?(.files)
+        } else {
+            updateState { $0.toggleSideHidden() }
+        }
+    }
+
+    func hideSidePanel() {
+        updateState { state in
+            if let full = state.fullSection { state.toggleFull(full) }
+            if !state.isSideHidden { state.toggleSideHidden() }
+        }
+    }
+
+    /// A click on one of the panel's tabs, which are always all there.
+    func activateTab(_ section: WorkbenchSection) {
+        switch currentState.placement(of: section) {
+        case .side: selectSide(section)
+        case .column: putBack(section)
+        case .full: break
+        case nil: onRequestOpenSection?(section)
+        }
+    }
+
+    private var sectionCounts: [WorkbenchSection: Int] {
+        var counts: [WorkbenchSection: Int] = [:]
+        for section in WorkbenchSection.allCases {
+            let count = section == .browser
+                ? (contentViews[.browser] as? BrowserPaneView)?.tabCount
+                : countOfSection?(section)
+            if let count, count > 0 { counts[section] = count }
+        }
+        return counts
+    }
+
+    func refreshCounts() {
+        sidePanelContainer?.header.setCounts(sectionCounts)
     }
 
     func selectSide(_ section: WorkbenchSection) {
@@ -331,10 +378,12 @@ final class WorkbenchLayoutController {
             let panel = ensureSidePanelContainer()
             panel.isHidden = false
             panel.header.configure(
-                tabs: state.sideSections,
+                tabs: WorkbenchSection.allCases,
                 activeSection: visibleSection,
                 placement: .side,
-                restoredPlacement: .side
+                restoredPlacement: .side,
+                open: Set(state.sideSections),
+                counts: sectionCounts
             )
             mountContentView(for: visibleSection, into: panel)
             if visibleSection == .browser, let browserView = contentViews[.browser] {
@@ -445,8 +494,9 @@ final class WorkbenchLayoutController {
     private func makeSectionContainer() -> SectionContainerView {
         let container = SectionContainerView()
         container.header.onSelectSection = { [weak self] section in
-            self?.selectSide(section)
+            self?.activateTab(section)
         }
+        container.header.onHidePanel = { [weak self] in self?.hideSidePanel() }
         container.header.onPullOut = { [weak self] section in
             self?.pullOut(section)
         }

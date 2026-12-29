@@ -17,7 +17,7 @@ final class FilePreviewCoordinator {
     var onRequestCloseBrowserSection: (() -> Void)?
 
     // One FileTabManager per terminal tab so file previews opened in one tab never appear in another.
-    private var fileTabManager = FileTabManager()
+    private(set) var fileTabManager = FileTabManager()
     private var fileTabManagers: [String: FileTabManager] = [:]
     private var currentTabID: String?
     private var loadedFileTabID: String?
@@ -29,6 +29,10 @@ final class FilePreviewCoordinator {
     private var fileEditorView: FileEditorView?
     private var reviewView: NSHostingView<ReviewChangesView>?
     private var reviewViewsByTab: [String: NSHostingView<ReviewChangesView>] = [:]
+    private var checksViewsByTab: [String: NSHostingView<ReviewChecksView>] = [:]
+    private var changedFileCounts: [String: Int] = [:]
+    /// The sidebar's file tree, shown in the Files section of the session-first layout.
+    var fileTreeView: NSView?
     private let reviewTabID = UUID()
     private var reviewDrafts: [String: [String: ReviewDraft]] = [:]
     private var documentReviewDrafts: [String: [String: DocumentReviewDraft]] = [:]
@@ -53,11 +57,12 @@ final class FilePreviewCoordinator {
         workbench?.isSectionOpen(.files) ?? legacySplit?.isVisible ?? false
     }
     var activeDiagnostics: [LSPDiagnostic] {
-        guard isFileEditorVisible else { return [] }
+        guard isFileEditorVisible, workbench == nil || fileTabManager.hasOpenTabs else { return [] }
         return fileEditorView?.activeDiagnostics ?? []
     }
     var currentFilePath: String? {
-        guard isFileEditorVisible else { return nil }
+        // The Files section can be open with no file in it.
+        guard isFileEditorVisible, workbench == nil || fileTabManager.hasOpenTabs else { return nil }
         return fileEditorView?.filePath
     }
     var dirtyTabIDs: Set<FileTabID> { fileEditorTabBar?.dirtyTabIDs ?? [] }
@@ -87,6 +92,14 @@ final class FilePreviewCoordinator {
             }
             controller.onSectionSelectionChanged = { [weak self] selected in
                 if selected == .files { self?.refreshTabBarDirtyState() }
+            }
+            controller.countOfSection = { [weak self] section in
+                guard let self else { return nil }
+                switch section {
+                case .files: return self.fileTabManager.openTabs.count
+                case .changes: return self.currentTabID.flatMap { self.changedFileCounts[$0] }
+                case .checks, .browser: return nil
+                }
             }
         } else {
             self.workbench = nil
@@ -185,6 +198,35 @@ final class FilePreviewCoordinator {
         openReviewChanges(tabID: tabID, cwd: cwd, activate: true)
     }
 
+    /// Shows the file tree and whatever files are open, also when none is.
+    func openFilesSection() {
+        guard let workbench else { return }
+        ensureFilesContentView()
+        workbench.setContentView(filesContentView, for: .files)
+        workbench.open(.files, select: true)
+        updateFilesPlaceholder()
+    }
+
+    private func updateFilesPlaceholder() {
+        (filesContentView as? FilesSectionView)?.showsEditor = fileTabManager.hasOpenTabs
+    }
+
+    func openChecks(tabID: String, cwd: String) {
+        guard let workbench else { return }
+        let host = checksViewsByTab[tabID]
+            ?? NSHostingView(rootView: ReviewChecksView(cwd: cwd, draft: reviewDraft(forTabID: tabID, cwd: cwd)))
+        host.sizingOptions = []
+        checksViewsByTab[tabID] = host
+        workbench.setContentView(host, for: .checks)
+        workbench.open(.checks, select: true)
+    }
+
+    private func closeChecks() {
+        if let currentTabID { checksViewsByTab.removeValue(forKey: currentTabID) }
+        workbench?.setContentView(nil, for: .checks)
+        workbench?.close(.checks)
+    }
+
     /// Feeds agent activity to the controller that opens Review Changes when a turn edits files.
     func updateReviewAutoShow(tabs: [ReviewAutoShowController.TabState]) {
         reviewAutoShow.update(tabs: tabs, activeTabID: currentTabID)
@@ -225,7 +267,13 @@ final class FilePreviewCoordinator {
 
     private func makeReviewHostingView(tabID: String, cwd: String) -> NSHostingView<ReviewChangesView> {
         let draft = reviewDraft(forTabID: tabID, cwd: cwd)
-        let host = NSHostingView(rootView: ReviewChangesView(cwd: cwd, draft: draft) { [weak self] path in
+        let host = NSHostingView(rootView: ReviewChangesView(
+            cwd: cwd, draft: draft, showsPRFeedback: workbench == nil,
+            filesCounted: { [weak self] count in
+                self?.changedFileCounts[tabID] = count
+                self?.workbench?.refreshCounts()
+            }
+        ) { [weak self] path in
             guard FileManager.default.fileExists(atPath: path) else {
                 DisplayMessage.show("File no longer exists")
                 return
@@ -268,6 +316,7 @@ final class FilePreviewCoordinator {
         if let workbench {
             if let currentTabID {
                 reviewViewsByTab.removeValue(forKey: currentTabID)
+                changedFileCounts.removeValue(forKey: currentTabID)
             }
             workbench.setContentView(nil, for: .changes)
             workbench.close(.changes)
@@ -292,6 +341,8 @@ final class FilePreviewCoordinator {
             closeFilesSection()
         case .changes:
             closeReviewChanges()
+        case .checks:
+            closeChecks()
         case .browser:
             if let onRequestCloseBrowserSection {
                 onRequestCloseBrowserSection()
@@ -330,7 +381,8 @@ final class FilePreviewCoordinator {
         } else if let workbench {
             loadedFileTabID = nil
             loadedFilePath = nil
-            workbench.close(.files)
+            // The section still has the tree to pick the next file from.
+            if fileTreeView == nil { workbench.close(.files) }
             refreshTabBarDirtyState()
         } else if reviewView != nil {
             showReviewView(true)
@@ -428,6 +480,8 @@ final class FilePreviewCoordinator {
         if let workbench {
             let cachedReview = tabID.flatMap { reviewViewsByTab[$0] }
             workbench.setContentView(cachedReview, for: .changes)
+            workbench.setContentView(tabID.flatMap { checksViewsByTab[$0] }, for: .checks)
+            updateFilesPlaceholder()
             workbench.switchToTab(tabID: tabID)
             if manager.hasOpenTabs {
                 ensureFilesContentView()
@@ -462,6 +516,8 @@ final class FilePreviewCoordinator {
         reviewDrafts = reviewDrafts.filter { liveTabIDs.contains($0.key) }
         documentReviewDrafts = documentReviewDrafts.filter { liveTabIDs.contains($0.key) }
         reviewViewsByTab = reviewViewsByTab.filter { liveTabIDs.contains($0.key) }
+        checksViewsByTab = checksViewsByTab.filter { (tabID, _) in liveTabIDs.contains(tabID) }
+        changedFileCounts = changedFileCounts.filter { (tabID, _) in liveTabIDs.contains(tabID) }
         workbench?.pruneStates(keepingTabIDs: liveTabIDs)
     }
 
@@ -527,21 +583,27 @@ final class FilePreviewCoordinator {
         }
 
         NSLayoutConstraint.activate([
-            tabBarView.topAnchor.constraint(equalTo: host.topAnchor),
-            tabBarView.leadingAnchor.constraint(equalTo: host.leadingAnchor),
-            tabBarView.trailingAnchor.constraint(equalTo: host.trailingAnchor),
             tabBarView.heightAnchor.constraint(equalToConstant: 34),
             editor.topAnchor.constraint(equalTo: tabBarView.bottomAnchor),
-            editor.leadingAnchor.constraint(equalTo: host.leadingAnchor),
             editor.trailingAnchor.constraint(equalTo: host.trailingAnchor),
             editor.bottomAnchor.constraint(equalTo: host.bottomAnchor),
         ])
+        if let section = host as? FilesSectionView {
+            section.arrange(tabBar: tabBarView, editor: editor)
+        } else {
+            NSLayoutConstraint.activate([
+                tabBarView.topAnchor.constraint(equalTo: host.topAnchor),
+                tabBarView.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+                tabBarView.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+                editor.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            ])
+        }
         return (tabBarView, editor)
     }
 
     private func ensureFilesContentView() {
         if filesContentView != nil { return }
-        let wrapper = NSView()
+        let wrapper = fileTreeView.map { FilesSectionView(tree: $0) } ?? NSView()
         wrapper.translatesAutoresizingMaskIntoConstraints = false
         let (tabBarView, editor) = buildEditorStack(into: wrapper, useSidePanelPicker: true)
         fileEditorTabBar = tabBarView
@@ -594,6 +656,8 @@ final class FilePreviewCoordinator {
     // MARK: - Persistence
 
     func persistEditorState() {
+        workbench?.refreshCounts()
+        updateFilesPlaceholder()
         let visible = isFileEditorVisible && fileTabManager.hasOpenTabs
         let paths = fileTabManager.openTabs.map { $0.path }
         let activePath = fileTabManager.activeTab()?.path

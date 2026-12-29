@@ -25,10 +25,33 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
 
     func openFileTab(path: String) { filePreview.openFileTab(path: path) }
     func toggleReviewChanges() {
-        guard let tab = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab else { return }
+        guard let active = activeTabAndCWD() else { return }
+        filePreview.toggleReviewChanges(tabID: active.tabID, cwd: active.cwd)
+    }
+    func openFilesSection() { filePreview.openFilesSection() }
+    func toggleSidePanel() { filePreview.workbench?.toggleSidePanel() }
+    func useFileTree(_ tree: NSView) { filePreview.fileTreeView = tree }
+    private func activeTabAndCWD() -> (tabID: String, cwd: String)? {
+        guard let tab = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab else { return nil }
         let pane = tab.rootPane.allLeaves().first { $0.id == tab.activePaneID }
-        let cwd = pane?.surfaces.first { $0.id == pane?.activeSurfaceID }?.cwd ?? tab.cwd
-        filePreview.toggleReviewChanges(tabID: tab.id.uuidString, cwd: cwd)
+        return (tab.id.uuidString, pane?.surfaces.first { $0.id == pane?.activeSurfaceID }?.cwd ?? tab.cwd)
+    }
+    /// Opens a section whose tab was clicked in the side panel.
+    private func openSection(_ section: WorkbenchSection) {
+        switch section {
+        case .changes: toggleReviewChanges()
+        case .checks:
+            guard let active = activeTabAndCWD() else { return }
+            filePreview.openChecks(tabID: active.tabID, cwd: active.cwd)
+        case .files: filePreview.openFilesSection()
+        case .browser:
+            // Pulled out as a pane it has no place in the panel; its tab brings it back.
+            if sideBrowserHost?.putBackPulledOutBrowser() == true { return }
+            let home = SessionCoordinator.shared.settings.browserHomePage
+            SessionCoordinator.shared.splitPaneCoordinator.openBrowserPane(
+                url: URL(string: home) ?? URL(string: "https://www.google.com")!, direction: .horizontal
+            )
+        }
     }
     func resolveTerminalLinkPath(_ path: String) -> String? { filePreview.resolveTerminalLinkPath(path) }
     func closeFileTab(id: FileTabID) { filePreview.closeFileTab(id: id) }
@@ -93,6 +116,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
                 }
             )
             sideBrowserHost = host
+            workbench.onRequestOpenSection = { [weak self] in self?.openSection($0) }
             paneLifecycle.sideBrowserHost = host
             filePreview.onRequestCloseBrowserSection = { [weak host] in
                 host?.requestCloseActiveBrowser()

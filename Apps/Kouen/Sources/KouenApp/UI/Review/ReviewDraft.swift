@@ -38,6 +38,7 @@ final class ReviewDraft {
 
     let prFeedback = PRFeedbackModel()
     var notes: [ReviewNote] = []
+    var viewed = ReviewViewedFiles()
 
     func send(
         to target: UUID, allowed: Set<UUID>, files: [ReviewDiff.File],
