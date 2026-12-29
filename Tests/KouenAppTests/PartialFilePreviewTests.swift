@@ -66,7 +66,7 @@ final class PartialFilePreviewTests: XCTestCase {
     func testEditingIsBlockedOnlyWhileAPartIsLoaded() {
         let view = SyntaxTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
         var saved: String?
-        view.onSave = { saved = $0 }
+        view.onSave = { saved = $0; return true }
         view.load(text: "one\ntwo", fileExtension: "txt")
         view.isReadOnly = true
         view.enterInsertMode()

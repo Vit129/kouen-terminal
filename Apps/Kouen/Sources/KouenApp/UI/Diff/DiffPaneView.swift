@@ -198,11 +198,15 @@ public struct DiffPaneView: View {
             }
         }
         .background(Color(nsColor: c.terminalBackground))
-        .onAppear {
-            analysis = DiffParser.parse(text: diffText)
-            if let first = analysis.files.first {
-                selectedFileID = first.id
-                selectedFileForAnnotation = first.fullPath
+        .onChange(of: diffText, initial: true) { _, newText in
+            let parsed = DiffParser.parse(text: newText)
+            analysis = parsed
+            if let current = selectedFileID,
+               let matching = parsed.files.first(where: { $0.id == current }) {
+                selectedFileForAnnotation = matching.fullPath
+            } else {
+                selectedFileID = parsed.files.first?.id
+                selectedFileForAnnotation = parsed.files.first?.fullPath ?? ""
             }
         }
         .sheet(isPresented: $showAnnotateSheet) {
@@ -420,6 +424,29 @@ public struct DiffPaneView: View {
         .frame(width: 480, height: 380)
     }
 
+    enum AnnotationSendOutcome: Equatable {
+        case sent(toast: String)
+        case failed(toast: String)
+
+        var shouldClearAndDismiss: Bool {
+            if case .sent = self { return true }
+            return false
+        }
+
+        var toastMessage: String {
+            switch self {
+            case .sent(let toast), .failed(let toast): return toast
+            }
+        }
+    }
+
+    static func annotationOutcome(for response: IPCResponse?) -> AnnotationSendOutcome {
+        if case .ok? = response {
+            return .sent(toast: "✓ Sent feedback to active agent")
+        }
+        return .failed(toast: "Failed to send feedback to active agent")
+    }
+
     private func sendAnnotationToAgent() {
         let trimmed = annotationInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -436,10 +463,15 @@ public struct DiffPaneView: View {
         }
 
         Task {
-            await SessionCoordinator.shared.requestDaemon(.sendData(surfaceID: surfaceID.uuidString, data: Data(prompt.utf8), origin: .automation))
-            showToast("✓ Sent feedback to active agent")
-            annotationInstruction = ""
-            showAnnotateSheet = false
+            let response = await SessionCoordinator.shared.requestDaemon(
+                .sendData(surfaceID: surfaceID.uuidString, data: Data(prompt.utf8), origin: .automation)
+            )
+            let outcome = Self.annotationOutcome(for: response)
+            showToast(outcome.toastMessage)
+            if outcome.shouldClearAndDismiss {
+                annotationInstruction = ""
+                showAnnotateSheet = false
+            }
         }
     }
 

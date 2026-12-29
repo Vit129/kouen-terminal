@@ -170,22 +170,27 @@ final class SyntaxTextView: NSView {
         onDirtyChange?()
     }
 
-    /// Writes the current text out via `onSave` and re-snapshots `savedContent` so
-    /// `isDirty` immediately reports clean again — shared by ⌘S, `:w`/`:wq`/`ZZ`, and any
-    /// host-triggered "Save" action (e.g. a close-tab confirmation's Save button).
-    private func performSave() {
+    /// Writes the current text out via `onSave` and re-snapshots `savedContent` only when
+    /// `onSave` reports success — shared by ⌘S, `:w`/`:wq`/`ZZ`, and any host-triggered
+    /// "Save" action (e.g. a close-tab confirmation's Save button).
+    @discardableResult
+    private func performSave() -> Bool {
         guard !isReadOnly else {
             DisplayMessage.show(Self.readOnlyMessage)
-            return
+            return false
         }
-        onSave?(textView.string)
+        guard let onSave, onSave(textView.string) else {
+            return false
+        }
         savedContent = textView.string
         onDirtyChange?()
+        return true
     }
 
     /// Public entry point for a host-triggered save outside the vi keybindings (e.g. the
     /// "Save" button on a close-tab confirmation alert).
-    func saveNow() {
+    @discardableResult
+    func saveNow() -> Bool {
         performSave()
     }
 
@@ -238,8 +243,8 @@ final class SyntaxTextView: NSView {
 
     /// Vi-like mode: read-only by default, press `i` to edit, `Esc` to return.
     var isEditMode: Bool { if case .insert = vi.mode { return true }; return false }
-    /// Callback to save the current text content to disk.
-    var onSave: ((String) -> Void)?
+    /// Callback to save the current text content to disk; returns `true` only on success.
+    var onSave: ((String) -> Bool)?
 
     var isFindBarVisible: Bool { scrollView.isFindBarVisible }
 
@@ -283,8 +288,8 @@ final class SyntaxTextView: NSView {
         let key = event.charactersIgnoringModifiers ?? ""
         // ⌘S: save (any mode)
         if cmd && key == "s" {
+            performSave()
             if case .insert = vi.mode {
-                performSave()
                 vi.enter(mode: .normal)
             }
             return true
@@ -488,8 +493,7 @@ final class SyntaxTextView: NSView {
             self.onEditModeChange?(isInsert)
         }
         vi.onSave = { [weak self] in
-            guard let self else { return }
-            self.performSave()
+            self?.performSave() ?? false
         }
         vi.onQuit = { [weak self] in
             // bubble up — ContentAreaViewController listens for this notification
@@ -590,11 +594,14 @@ final class SyntaxTextView: NSView {
     }
 
     private func lspPosition(characterOffset: Int) -> LSPPosition {
-        let ns = textView.string as NSString
-        let limit = min(max(0, characterOffset), ns.length)
+        Self.lspPosition(in: textView.string as NSString, characterOffset: characterOffset)
+    }
+
+    static func lspPosition(in text: NSString, characterOffset: Int) -> LSPPosition {
+        let limit = min(max(0, characterOffset), text.length)
         var line = 0
         var lineStart = 0
-        for index in 0..<limit where ns.character(at: index) == 0x0A {
+        for index in 0..<limit where text.character(at: index) == 0x0A {
             line += 1
             lineStart = index + 1
         }

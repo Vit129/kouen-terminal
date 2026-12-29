@@ -31,12 +31,24 @@ final class FilePreviewCoordinator {
         self?.autoShowReviewChanges(tabID: tabID, cwd: cwd)
     }
 
+    enum DirtyCloseChoice { case save, discard, cancel }
+
+    /// Prompts when closing a dirty tab (active or background). Override in tests to avoid modals.
+    var confirmCloseDirtyTab: @MainActor (String) -> DirtyCloseChoice = FilePreviewCoordinator.defaultConfirmCloseDirtyTab
+    /// Prompts before overwriting a file that changed on disk. Override in tests to avoid modals.
+    var confirmOverwriteExternalChange: @MainActor (String) -> Bool = { FileEditorView.defaultConfirmOverwriteExternalChange(fileName: $0) }
+    /// Guard so `onDirtyChange` fired during tab switch loading does not overwrite stored state.
+    private var isLoadingTab = false
+
     // Owned here; ContentAreaVC calls setupInitialLeadingConstraint() in viewDidLoad.
     var terminalHostLeading: NSLayoutConstraint?
 
     var isFileEditorVisible: Bool { fileEditorPanel != nil }
     var activeDiagnostics: [LSPDiagnostic] { fileEditorView?.activeDiagnostics ?? [] }
     var currentFilePath: String? { fileEditorView?.filePath }
+    var dirtyTabIDs: Set<FileTabID> { fileEditorTabBar?.dirtyTabIDs ?? [] }
+    func fileTabID(forPath path: String) -> FileTabID? { fileTabManager.openTabs.first(where: { $0.path == path })?.id }
+    func hasUnsavedBuffer(for id: FileTabID) -> Bool { fileTabManager.unsavedBuffer(for: id) != nil }
 
     init(containerView: NSView, terminalHost: NSView, tabBarDivider: NSView) {
         self.containerView = containerView
@@ -55,6 +67,16 @@ final class FilePreviewCoordinator {
     // MARK: - File Tab API
 
     func openFileTab(path: String) {
+        // A clean file is read again: it may have been unreadable, or missing, the first time.
+        let holdsActiveEdits = fileTabManager.activeTab()?.path == path
+            && fileEditorView?.filePath == path
+            && fileEditorView?.isDirty == true
+        if holdsActiveEdits {
+            showReviewView(false)
+            fileEditorView?.focusActiveView()
+            return
+        }
+        captureActiveTabBuffer()
         showReviewView(false)
         fileTabManager.open(path: path)
         showFileEditorSplit()
@@ -71,13 +93,15 @@ final class FilePreviewCoordinator {
             closeReviewChanges()
             return
         }
-        // Only the active tab's content is actually loaded (the editor swaps a single
-        // shared buffer on tab switch — see FileEditorTabBarModel.dirtyTabID), so a
-        // background tab's dirty state isn't knowable here and always closes immediately,
-        // same as before this confirmation existed.
-        if id == fileTabManager.activeFileTabID, fileEditorView?.isDirty == true,
-           let path = fileTabManager.activeTab()?.path {
-            resolveDirtyBeforeClose(displayName: (path as NSString).lastPathComponent)
+        guard let tab = fileTabManager.openTabs.first(where: { $0.id == id }) else { return }
+        let displayName = (tab.path as NSString).lastPathComponent
+        if id == fileTabManager.activeFileTabID {
+            if fileEditorView?.isDirty == true {
+                resolveDirtyBeforeClose(id: id, displayName: displayName, isActive: true)
+                return
+            }
+        } else if fileTabManager.unsavedBuffer(for: id) != nil {
+            resolveDirtyBeforeClose(id: id, displayName: displayName, isActive: false)
             return
         }
         performCloseFileTab(id: id)
@@ -189,7 +213,50 @@ final class FilePreviewCoordinator {
     /// click once it's clean. Content-diff dirty check (see `SyntaxTextView.isDirty`) means
     /// editing then undoing back to the on-disk content already reports clean before this
     /// even fires, so this only shows for a genuine, still-pending change.
-    private func resolveDirtyBeforeClose(displayName: String) {
+    private func resolveDirtyBeforeClose(id: FileTabID, displayName: String, isActive: Bool) {
+        switch confirmCloseDirtyTab(displayName) {
+        case .save:
+            if isActive {
+                if fileEditorView?.save() == true {
+                    fileTabManager.removeUnsavedBuffer(for: id)
+                }
+            } else {
+                saveBackgroundTab(id: id)
+            }
+        case .discard:
+            if isActive {
+                fileEditorView?.discardChanges()
+            }
+            fileTabManager.removeUnsavedBuffer(for: id)
+        case .cancel:
+            break
+        }
+        refreshTabBarDirtyState()
+    }
+
+    private func saveBackgroundTab(id: FileTabID) {
+        guard let tab = fileTabManager.openTabs.first(where: { $0.id == id }),
+              var buffer = fileTabManager.unsavedBuffer(for: id) else { return }
+        let name = (tab.path as NSString).lastPathComponent
+        let expanded = (tab.path as NSString).expandingTildeInPath
+        let url = URL(fileURLWithPath: expanded).resolvingSymlinksInPath()
+        let diskText = FileEditorPersistence.load(from: url).flatMap { String(data: $0, encoding: .utf8) }
+        if buffer.hasExternalDiskChange || diskText == nil || diskText != buffer.savedBaseline {
+            guard confirmOverwriteExternalChange(name) else {
+                buffer.hasExternalDiskChange = true
+                fileTabManager.setUnsavedBuffer(buffer, for: id)
+                return
+            }
+        }
+        guard FileEditorPersistence.save(buffer.text, to: expanded) else {
+            DisplayMessage.show("Failed to save \(name)")
+            return
+        }
+        fileTabManager.removeUnsavedBuffer(for: id)
+        DisplayMessage.show("Saved \(name)")
+    }
+
+    private static func defaultConfirmCloseDirtyTab(displayName: String) -> DirtyCloseChoice {
         let alert = NSAlert()
         alert.messageText = "Save changes to \"\(displayName)\"?"
         alert.informativeText = "This tab has unsaved changes. Save or Discard to resolve them, then close again."
@@ -198,18 +265,24 @@ final class FilePreviewCoordinator {
         alert.addButton(withTitle: "Discard")
         alert.addButton(withTitle: "Cancel")
         switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            fileEditorView?.save()
-        case .alertSecondButtonReturn:
-            fileEditorView?.discardChanges()
-        default:
-            break
+        case .alertFirstButtonReturn: return .save
+        case .alertSecondButtonReturn: return .discard
+        default: return .cancel
         }
-        refreshTabBarDirtyState()
+    }
+
+    private func captureActiveTabBuffer() {
+        guard let activeID = fileTabManager.activeFileTabID, let editor = fileEditorView else { return }
+        if let buffer = editor.captureUnsavedBuffer() {
+            fileTabManager.setUnsavedBuffer(buffer, for: activeID)
+        } else {
+            fileTabManager.removeUnsavedBuffer(for: activeID)
+        }
     }
 
     func selectFileTab(id: FileTabID) {
         if id == reviewTabID {
+            captureActiveTabBuffer()
             showReviewView(true)
             return
         }
@@ -219,6 +292,11 @@ final class FilePreviewCoordinator {
             fileEditorView?.focusActiveView()
             return
         }
+        if id == fileTabManager.activeFileTabID && fileEditorView?.isDirty == true {
+            fileEditorView?.focusActiveView()
+            return
+        }
+        captureActiveTabBuffer()
         fileTabManager.activate(id: id)
         loadActiveFileTab()
         persistEditorState()
@@ -235,6 +313,7 @@ final class FilePreviewCoordinator {
     /// previews of its own never shows another tab's file.
     func switchToTab(tabID: String?) {
         guard tabID != currentTabID else { return }
+        captureActiveTabBuffer()
         removeReviewView()
         currentTabID = tabID
         guard let tabID else {
@@ -267,23 +346,33 @@ final class FilePreviewCoordinator {
 
     private func loadActiveFileTab() {
         guard let tab = fileTabManager.activeTab() else { return }
-        fileEditorView?.load(path: tab.path)
+        isLoadingTab = true
+        defer { isLoadingTab = false }
+        let unsaved = fileTabManager.unsavedBuffer(for: tab.id)
+        fileEditorView?.load(path: tab.path, restoring: unsaved)
         refreshTabBarDirtyState()
         if let fileEditorView, !fileEditorView.isHidden {
             fileEditorView.focusActiveView()
         }
     }
 
-    /// Re-renders the tab bar against the active tab's current dirty state — called right
-    /// after load (always clean at that point) and on every keystroke via
-    /// `FileEditorView.onDirtyChange`.
+    /// Re-renders the tab bar with both background and active dirty tabs — called right
+    /// after load and on every keystroke via `FileEditorView.onDirtyChange`.
     private func refreshTabBarDirtyState() {
-        let dirtyID = fileEditorView?.isDirty == true ? fileTabManager.activeFileTabID : nil
+        var dirtyIDs = fileTabManager.dirtyTabIDs
+        if !isLoadingTab, let activeID = fileTabManager.activeFileTabID, let editor = fileEditorView {
+            if editor.isDirty {
+                dirtyIDs.insert(activeID)
+            } else {
+                dirtyIDs.remove(activeID)
+                fileTabManager.removeUnsavedBuffer(for: activeID)
+            }
+        }
         let reviewIsActive = reviewView?.isHidden == false
         fileEditorTabBar?.reload(
             tabs: fileTabManager.openTabs,
             activeID: reviewIsActive ? reviewTabID : fileTabManager.activeFileTabID,
-            dirtyTabID: dirtyID,
+            dirtyTabIDs: dirtyIDs,
             reviewID: reviewView == nil ? nil : reviewTabID
         )
     }
@@ -313,6 +402,9 @@ final class FilePreviewCoordinator {
         panel.addSubview(editor)
         fileEditorView = editor
         editor.onDirtyChange = { [weak self] in self?.refreshTabBarDirtyState() }
+        editor.confirmOverwriteExternalChange = { [weak self] name in
+            self?.confirmOverwriteExternalChange(name) ?? FileEditorView.defaultConfirmOverwriteExternalChange(fileName: name)
+        }
         editor.reviewDraftProvider = { [weak self] path in
             guard let self else { return DocumentReviewDraft() }
             let tabKey = self.currentTabID ?? "default"

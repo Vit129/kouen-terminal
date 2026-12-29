@@ -247,17 +247,18 @@ final class FileViewerViewController: NSViewController {
     private func setupPreviewViews() {
         syntaxView.translatesAutoresizingMaskIntoConstraints = false
         syntaxView.onSave = { [weak self] text in
-            guard let path = self?.pathLabel.toolTip, !path.isEmpty else { return }
+            guard let path = self?.pathLabel.toolTip, !path.isEmpty else { return false }
             let expanded = (path as NSString).expandingTildeInPath
             let name = (path as NSString).lastPathComponent
             guard FileEditorPersistence.save(text, to: expanded) else {
                 DisplayMessage.show("Failed to save \(name)")
-                return
+                return false
             }
             self?.currentMarkdownRaw = text
             self?.savedRaw = text
             self?.markdownPreviewView.update(markdown: text)
             DisplayMessage.show("Saved \(name)")
+            return true
         }
         // LSP hooks
         syntaxView.onHover = { [weak self] position in await self?.lspSession.hover(position: position) }

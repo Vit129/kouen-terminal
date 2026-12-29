@@ -7,10 +7,8 @@ private final class FileEditorTabBarModel {
     var tabs: [FileTabManager.FileTab] = []
     var activeID: FileTabID?
     var reviewID: FileTabID?
-    /// The tab currently showing unsaved edits, if any. Only the active tab's dirty state
-    /// is ever knowable — the editor swaps a single shared buffer on tab switch, so a
-    /// background tab's content isn't loaded and can't be diffed.
-    var dirtyTabID: FileTabID?
+    /// Tabs currently holding unsaved edits (active and background).
+    var dirtyTabIDs: Set<FileTabID> = []
     var onSelect: ((FileTabID) -> Void)?
     var onClose: ((FileTabID) -> Void)?
 }
@@ -37,10 +35,12 @@ final class FileEditorTabBarView: NSView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    func reload(tabs: [FileTabManager.FileTab], activeID: FileTabID?, dirtyTabID: FileTabID? = nil, reviewID: FileTabID? = nil) {
+    var dirtyTabIDs: Set<FileTabID> { model.dirtyTabIDs }
+
+    func reload(tabs: [FileTabManager.FileTab], activeID: FileTabID?, dirtyTabIDs: Set<FileTabID> = [], reviewID: FileTabID? = nil) {
         if model.tabs != tabs { model.tabs = tabs }
         if model.activeID != activeID { model.activeID = activeID }
-        if model.dirtyTabID != dirtyTabID { model.dirtyTabID = dirtyTabID }
+        if model.dirtyTabIDs != dirtyTabIDs { model.dirtyTabIDs = dirtyTabIDs }
         if model.reviewID != reviewID { model.reviewID = reviewID }
     }
 }
@@ -57,7 +57,7 @@ private struct FileEditorTabBarBody: View {
                             id: tab.id,
                             title: tab.title,
                             isActive: tab.id == model.activeID,
-                            isDirty: tab.id == model.dirtyTabID,
+                            isDirty: model.dirtyTabIDs.contains(tab.id),
                             onSelect: { model.onSelect?($0) },
                             onClose: { model.onClose?($0) }
                         )
