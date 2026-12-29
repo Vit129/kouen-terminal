@@ -17,6 +17,10 @@ int kouen_pty_get_winsize(int fd, unsigned short *rows, unsigned short *cols);
 int kouen_pty_make_controlling(int fd);
 int kouen_open_rdwr(const char *path);
 int kouen_set_nonblocking(int fd);
+int kouen_set_cloexec(int fd);
+// Async-signal-safe close loop for forked children before exec. Pass -1 to disable `keep_fd` or
+// `already_closed_fd`. `upper_bound` is computed parent-side before fork.
+void kouen_close_fds_from(int min_fd, int upper_bound, int keep_fd, int already_closed_fd);
 
 // Peer UID of a connected AF_UNIX stream socket (getpeereid on Darwin, SO_PEERCRED on Linux), or -1.
 long kouen_peer_uid(int fd);

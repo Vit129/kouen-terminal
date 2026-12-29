@@ -222,6 +222,8 @@ public final class DaemonServer: @unchecked Sendable {
     private func acceptConnection(listenerFD: Int32) {
         let clientFD = accept(listenerFD, nil, nil)
         guard clientFD >= 0 else { return }
+        // Keep accepted client sockets out of forked/spawned children (e.g. PTY shells, hooks).
+        _ = kouen_set_cloexec(clientFD)
         // Defence in depth alongside the 0o600 socket mode: only accept peers running as our own
         // euid. The kernel records the peer's credentials at connect time (Darwin `getpeereid`,
         // Linux `SO_PEERCRED`), so a process can't spoof them. Reject anything else outright. This
