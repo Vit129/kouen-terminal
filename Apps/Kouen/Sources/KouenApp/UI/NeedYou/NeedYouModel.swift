@@ -109,11 +109,13 @@ final class NeedYouModel {
             }
         }
 
+        let hadItems = !items.isEmpty
         if items != newItems {
             items = newItems
         }
 
-        if newItems.isEmpty && isPopoverPresented {
+        // Closes after the last answer; a panel the user opened while empty stays open.
+        if hadItems && newItems.isEmpty && isPopoverPresented {
             isPopoverPresented = false
         }
 

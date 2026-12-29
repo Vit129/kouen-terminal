@@ -146,7 +146,7 @@ final class SidePanelHeaderView: NSView {
 
         if effectivePlacement == .column {
             moveButton.configure(
-                symbol: "rectangle.portrait.and.arrow.backward",
+                image: SidePanelIcons.putBack("Put back \(section.title)"),
                 tooltip: "Put back in side panel",
                 accessibilityLabel: "Put back \(section.title)",
                 identifier: "side_panel_put_back_\(seg)"
@@ -154,7 +154,7 @@ final class SidePanelHeaderView: NSView {
         } else {
             let pullOutTooltip = section == .browser ? "Pull out as pane" : "Pull out as column"
             moveButton.configure(
-                symbol: "rectangle.portrait.and.arrow.right",
+                image: SidePanelIcons.pullOut("Pull out \(section.title)"),
                 tooltip: pullOutTooltip,
                 accessibilityLabel: "Pull out \(section.title)",
                 identifier: "side_panel_pull_out_\(seg)"
@@ -163,14 +163,14 @@ final class SidePanelHeaderView: NSView {
 
         if placement == .full {
             fullButton.configure(
-                symbol: "arrow.down.right.and.arrow.up.left",
+                symbol: SidePanelIcons.restoreSymbol,
                 tooltip: "Restore \(section.title) size",
                 accessibilityLabel: "Restore \(section.title) size",
                 identifier: "side_panel_restore_\(seg)"
             )
         } else {
             fullButton.configure(
-                symbol: "arrow.up.left.and.arrow.down.right",
+                symbol: SidePanelIcons.fullSizeSymbol,
                 tooltip: "Show \(section.title) full size",
                 accessibilityLabel: "Show \(section.title) full size",
                 identifier: "side_panel_full_\(seg)"
@@ -386,14 +386,18 @@ private final class SidePanelHeaderIconButton: NSButton {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(
-        symbol: String,
-        tooltip: String,
-        accessibilityLabel: String,
-        identifier: String
-    ) {
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: accessibilityLabel)?
-            .withSymbolConfiguration(KouenDesign.symbolConfig(pointSize: KouenDesign.IconSize.small, weight: .medium))
+    func configure(symbol: String, tooltip: String, accessibilityLabel: String, identifier: String) {
+        configure(
+            image: NSImage(systemSymbolName: symbol, accessibilityDescription: accessibilityLabel)?
+                .withSymbolConfiguration(KouenDesign.symbolConfig(pointSize: KouenDesign.IconSize.small, weight: .medium)),
+            tooltip: tooltip,
+            accessibilityLabel: accessibilityLabel,
+            identifier: identifier
+        )
+    }
+
+    func configure(image: NSImage?, tooltip: String, accessibilityLabel: String, identifier: String) {
+        self.image = image
         toolTip = tooltip
         setAccessibilityLabel(accessibilityLabel)
         setAccessibilityIdentifier(identifier)

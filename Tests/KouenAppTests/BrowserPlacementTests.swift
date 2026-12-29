@@ -326,6 +326,7 @@ final class BrowserPlacementTests: XCTestCase {
         XCTAssertTrue(pulledOut === browser)
         XCTAssertEqual(pulledOut.tabCount, initialTabs)
         XCTAssertFalse(pulledOut.moveToSidePanelButton.isHidden, "pulled-out pane must show Move to side panel button")
+        XCTAssertFalse(pulledOut.isHiddenOrHasHiddenAncestor, "pulled-out browser must be visible")
         XCTAssertTrue(BrowserPaneRegistry.shared.get(bID) === browser)
 
         // Move back via the pane button callback -> returns exact same instance to side panel.

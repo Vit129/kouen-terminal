@@ -69,7 +69,10 @@ struct SessionTitleBarBody: View {
                 SidebarSessionResourceView(summary: summary, textTertiary: c.textTertiary)
             }
 
-            NeedYouPanelView(model: model.needYouModel)
+            // Always there, and before the buttons: a longer count must not push them.
+            NeedYouPanelView(model: model.needYouModel, isAlwaysShown: true)
+
+            SessionTitleBarActions(tabID: content?.tabID, status: content?.status)
 
             Color.clear
                 .frame(width: max(0, edgeInset + model.trailingInset))

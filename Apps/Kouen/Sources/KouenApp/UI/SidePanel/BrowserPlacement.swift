@@ -474,6 +474,8 @@ final class SideBrowserHost {
     func didBuildPaneContainer(tab: Tab, containerBrowsers: [PaneID: BrowserPaneView]) {
         let tabID = tab.id.uuidString
         for (paneID, view) in containerBrowsers {
+            // Closing the section or parking the view hid it; as a pane it is always shown.
+            view.isHidden = false
             configureView(view, paneID: paneID, tabID: tabID, showsMoveToSide: true)
         }
     }

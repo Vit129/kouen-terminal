@@ -79,6 +79,7 @@ Source: `KouenDesign.swift`
 ### Pane artifacts menu
 
 - The pane toolbar's artifacts button shows how many artifacts the pane's Claude session published or documents its agy session wrote. Its menu lists them, then All Artifacts and Changes. Web pages open in the browser, Markdown in the file preview. Do not repeat panels that already have a button, such as Browser, Split or Files.
+- In the session-first layout, Split Right, Split Down and one button for the browser and artifacts sit at the right end of the title bar. They act on the active pane and never move or hide: the artifact count is drawn over the icon, and "N need you" comes before them. The menu starts with Browser. The pane toolbar keeps only the drag grip and Close.
 
 ### Review Changes
 
@@ -95,7 +96,7 @@ Rules:
 - **Left chooses, centre is the terminal, right shows the work.** The session list lives in one place only: the sidebar.
 - **A session is named by its task.** Order: the name the user set, then the worktree's task name, then the first prompt given to the agent in that pane, then the project name. The project and branch move to the second line when the first line is a task. The prompt is read from the local transcript and never leaves the Mac.
 - In the sidebar a session row shows its task name, then its branch; a waiting or failed session shows its question or error there instead. A session without a task is named by its branch and takes one line. A project with no open session takes one dimmed header row that opens a session when clicked; its worktree list stays available.
-- "N need you" appears at the right end of the top bar only when an agent waits or fails, oldest first. Each entry shows the end of that pane's screen, so nothing is approved unseen. Allow and Deny appear only when that screen shows a permission prompt Kouen recognises, and the screen is read again right before the key is sent. Everything else offers Open terminal only.
+- "N need you" lists agents that wait or failed, oldest first. In the session-first layout it always stays in the title bar, dimmed at 0, and replaces the sidebar's All, Agents and Waiting filters; in the old layout it appears only when there is something to answer. Each entry shows the end of that pane's screen, so nothing is approved unseen. Allow and Deny appear only when that screen shows a permission prompt Kouen recognises, and the screen is read again right before the key is sent. Everything else offers Open terminal only.
 - Colour marks status only.
 
 Steps, each usable alone and shipped alone:

@@ -584,10 +584,10 @@ private final class PaneSplitButtonsView: NSView {
         let closeBtn = makeButton("xmark", tooltip: "Close Pane (⌥⇧⌘W)", action: #selector(closePane))
 
         stack.addArrangedSubview(dragGrip)
-        stack.addArrangedSubview(splitRight)
-        stack.addArrangedSubview(splitDown)
-        stack.addArrangedSubview(openBrowser)
-        stack.addArrangedSubview(openPanel)
+        // The title bar of the session-first layout has these; only what belongs to one pane stays here.
+        if !SidebarSessionRowMenu.sessionFirstAtLaunch {
+            [splitRight, splitDown, openBrowser, openPanel].forEach(stack.addArrangedSubview)
+        }
         stack.addArrangedSubview(closeBtn)
 
         NSLayoutConstraint.activate([
@@ -639,7 +639,7 @@ private final class PaneSplitButtonsView: NSView {
         print("[DBG-BTN] mouseEntered — setting opacity=1")
         #endif
         guard window != nil else { return }
-        refreshArtifactCount()
+        if panelButton?.superview != nil { refreshArtifactCount() }
         // Read on each hover: the cell size changes with the font, zoom and display scale.
         if let host { trailingInset?.constant = -host.surfaceView.overlayTrailingInset }
         let anim = CABasicAnimation(keyPath: "opacity")

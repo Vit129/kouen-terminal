@@ -2,9 +2,9 @@ import AppKit
 import KouenCore
 import KouenIPC
 
-/// The pane toolbar's menu for what this pane's agent made: the artifacts Claude published or the
-/// documents agy wrote, the gallery, and its changes. Everything here opens with a click, without asking the agent. Browser,
-/// Files and Terminal are left out on purpose: they have their own buttons.
+/// The menu for what a pane's agent made: the artifacts Claude published or the documents agy
+/// wrote, the gallery, and its changes. Everything here opens with a click, without asking the
+/// agent. The title bar's button also stands for the browser, so there the menu starts with it.
 @MainActor
 final class SessionPanelMenu: NSObject {
     static let shared = SessionPanelMenu()
@@ -37,6 +37,18 @@ final class SessionPanelMenu: NSObject {
             .first { $0.surfaceID == surfaceID && $0.recovery.agentKind == .antigravity }?.recovery.agentSessionID
     }
 
+    /// The pane that split acts on: the active terminal, or the last one when a browser is active.
+    static var activePaneID: PaneID? {
+        let coordinator = SessionCoordinator.shared
+        guard let tab = coordinator.snapshot.activeWorkspace?.activeTab else { return nil }
+        return coordinator.activeSurfaceID.flatMap { coordinator.paneID(for: $0, in: tab.rootPane) }
+            ?? tab.rootPane.allLeaves().last?.id
+    }
+
+    static func made(paneID: PaneID) async -> (artifacts: [ClaudeArtifact], documents: [AntigravityArtifact]) {
+        (await artifacts(paneID: paneID), await documents(paneID: paneID))
+    }
+
     static func documents(paneID: PaneID) async -> [AntigravityArtifact] {
         guard let tab = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab,
               let sessionID = antigravitySessionID(paneID: paneID, in: tab) else { return [] }
@@ -54,9 +66,13 @@ final class SessionPanelMenu: NSObject {
         }.value
     }
 
-    func makeMenu(artifacts: [ClaudeArtifact], documents: [AntigravityArtifact] = []) -> NSMenu {
+    func makeMenu(artifacts: [ClaudeArtifact], documents: [AntigravityArtifact] = [], includesBrowser: Bool = false) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
+        if includesBrowser {
+            add("Browser", "safari", #selector(MenuTarget.openBrowserPane), binding: BannerShortcutRegistry.browserPane, to: menu)
+            menu.addItem(.separator())
+        }
         if !artifacts.isEmpty {
             menu.addItem(.sectionHeader(title: "Artifacts in this session (\(artifacts.count))"))
         }

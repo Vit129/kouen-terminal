@@ -231,6 +231,20 @@ final class NeedYouModelTests: XCTestCase {
         XCTAssertEqual(opened, [item])
     }
 
+    // The title bar keeps the button at 0, so the panel can be open with nothing in it.
+    func testPanelOpenedWhileEmptyStaysOpenAndClosesAfterTheLastAnswer() {
+        let model = NeedYouModel(readScreen: { _ in nil }, sendData: { _, _, _ in true }, openTerminal: { _ in },
+                                 nameForTab: { SessionName(title: $0.title, subtitle: nil) })
+        model.setPopoverPresented(true)
+        model.update(from: SessionSnapshot(workspaces: []))
+        XCTAssertTrue(model.isPopoverPresented)
+
+        model.update(from: makeSnapshot())
+        XCTAssertFalse(model.items.isEmpty)
+        model.update(from: SessionSnapshot(workspaces: []))
+        XCTAssertFalse(model.isPopoverPresented)
+    }
+
     // Behaviour 8: unreadable screen shows unreadable state and no Allow/Deny prompt
     func testUnreadableScreenShowsUnreadableStateWithoutPrompt() async {
         let model = NeedYouModel(

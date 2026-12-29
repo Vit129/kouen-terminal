@@ -7,12 +7,15 @@ struct NeedYouPanelView: View {
     static let estimatedWidth: CGFloat = 112
 
     var model: NeedYouModel
+    /// Keeps the button in place, dimmed, when nothing needs the user.
+    var isAlwaysShown = false
 
     var body: some View {
-        if !model.items.isEmpty {
+        if isAlwaysShown || !model.items.isEmpty {
             let count = model.items.count
             let hasError = model.items.contains { $0.status == .error }
-            let accentColor = Color(nsColor: hasError ? KouenDesign.chrome.danger : KouenDesign.chrome.waiting)
+            let accentColor = Color(nsColor: count == 0 ? KouenDesign.chrome.textTertiary
+                : hasError ? KouenDesign.chrome.danger : KouenDesign.chrome.waiting)
             let label = "\(count) need you"
 
             Button {
@@ -24,6 +27,7 @@ struct NeedYouPanelView: View {
                         .frame(width: KouenDesign.Spacing.sm, height: KouenDesign.Spacing.sm)
                     Text(label)
                         .font(KouenDesign.Typography.SUI.badge)
+                        .monospacedDigit()
                         .lineLimit(1)
                 }
                 .foregroundStyle(accentColor)
@@ -79,30 +83,37 @@ private struct NeedYouPopoverContent: View {
                 .fill(Color(nsColor: c.border))
                 .frame(height: 1)
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: KouenDesign.Spacing.md) {
-                    ForEach(model.items) { item in
-                        NeedYouRowView(
-                            item: item,
-                            state: model.state(for: item),
-                            ageText: NeedYouLogic.formatAge(since: item.lastActivityAt, now: model.now()),
-                            onOpen: { model.open(item) },
-                            onAllow: {
-                                Task { @MainActor in
-                                    await model.respond(to: item, allow: true)
+            if model.items.isEmpty {
+                Text("No agent is waiting or has failed.")
+                    .font(KouenDesign.Typography.SUI.caption)
+                    .foregroundStyle(Color(nsColor: c.textSecondary))
+                    .padding(KouenDesign.Spacing.lg)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: KouenDesign.Spacing.md) {
+                        ForEach(model.items) { item in
+                            NeedYouRowView(
+                                item: item,
+                                state: model.state(for: item),
+                                ageText: NeedYouLogic.formatAge(since: item.lastActivityAt, now: model.now()),
+                                onOpen: { model.open(item) },
+                                onAllow: {
+                                    Task { @MainActor in
+                                        await model.respond(to: item, allow: true)
+                                    }
+                                },
+                                onDeny: {
+                                    Task { @MainActor in
+                                        await model.respond(to: item, allow: false)
+                                    }
                                 }
-                            },
-                            onDeny: {
-                                Task { @MainActor in
-                                    await model.respond(to: item, allow: false)
-                                }
-                            }
-                        )
+                            )
+                        }
                     }
+                    .padding(KouenDesign.Spacing.lg)
                 }
-                .padding(KouenDesign.Spacing.lg)
+                .frame(maxHeight: 420)
             }
-            .frame(maxHeight: 420)
         }
         .frame(width: 380)
         .background(Color(nsColor: c.terminalBackground))

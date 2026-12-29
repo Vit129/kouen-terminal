@@ -28,6 +28,14 @@ final class SessionPanelMenuTests: XCTestCase {
         XCTAssertEqual(menu.items.map(\.title), ["All Artifacts…", "", "Changes"])
     }
 
+    func testTitleBarMenuStartsWithTheBrowser() {
+        let menu = SessionPanelMenu.shared.makeMenu(artifacts: [artifact("A", "Board")], includesBrowser: true)
+        XCTAssertEqual(menu.items.map(\.title), [
+            "Browser", "", "Artifacts in this session (1)", "Board", "All Artifacts…", "", "Changes",
+        ])
+        XCTAssertTrue((menu.items[0].target as? NSObject)?.responds(to: menu.items[0].action) == true)
+    }
+
     func testMenuListsWhatAgyWrote() {
         let page = AntigravityArtifact(url: URL(fileURLWithPath: "/tmp/preview.html"), title: "Preview", summary: "Mock")
         let menu = SessionPanelMenu.shared.makeMenu(artifacts: [], documents: [page])

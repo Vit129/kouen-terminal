@@ -373,6 +373,7 @@ public final class BrowserPaneView: NSView {
         designModeButton.toolTip = "Pick Element (DOM) — click any element (including iframes) to comment (select text or ⌥⌘M)"
 
         configureNavigationButton(moveToSidePanelButton, symbolName: "rectangle.portrait.and.arrow.backward", action: #selector(moveToSidePanelClicked))
+        moveToSidePanelButton.image = SidePanelIcons.putBack("Move to side panel")
         moveToSidePanelButton.setAccessibilityIdentifier("browser-move-to-side-panel-button")
         moveToSidePanelButton.toolTip = "Move to side panel"
         moveToSidePanelButton.isHidden = true

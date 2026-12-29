@@ -872,7 +872,7 @@ private struct TabBarLayoutMetrics {
 }
 
 @MainActor
-private struct TabBarIconButtonStyle: ButtonStyle {
+struct TabBarIconButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(Color(KouenDesign.chrome.textSecondary))
