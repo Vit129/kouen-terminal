@@ -32,16 +32,19 @@ extension CommandPaletteController {
             workspace.sessions.flatMap { session in
                 session.tabs.enumerated().map { index, tab in
                     let name = name(tab)
-                    var details = [name.subtitle, KouenDesign.shortenPath(tab.cwd)]
+                    let isWorking = tab.agent != nil && tab.status == .running
+                    let status = tab.status == .waiting ? "Waiting for you" : (isWorking ? "Working" : nil)
+                    var details = [status, name.subtitle, KouenDesign.shortenPath(tab.cwd)]
                     if snapshot.workspaces.count > 1 { details.append(workspace.name) }
                     return PaletteAction(
                         id: "tab.\(tab.id.uuidString)",
-                        title: name.title,
+                        title: readable(name.title),
                         subtitle: details.compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · "),
                         symbol: tab.status == .waiting ? "bell.fill" : (tab.agent != nil ? "sparkles" : "terminal"),
                         // ⌘N reaches only the tabs of the active session.
                         shortcut: session.id == activeSessionID && index < 9 ? "⌘\(index + 1)" : "",
-                        section: .tabs
+                        section: .tabs,
+                        urgency: tab.status == .waiting ? 0 : (isWorking ? 1 : 2)
                     ) {
                         select(tabID: tab.id, in: workspace.id)
                     }
@@ -49,6 +52,9 @@ extension CommandPaletteController {
             }
         }
     }
+
+    /// A row that says only "~" says nothing.
+    private static func readable(_ title: String) -> String { title == "~" ? "Home folder" : title }
 
     private static func select(tabID: TabID, in workspaceID: WorkspaceID) {
         let coordinator = SessionCoordinator.shared
@@ -86,7 +92,7 @@ extension CommandPaletteController {
             guard !path.isEmpty, seen.insert(path).inserted else { return nil }
             return PaletteAction(
                 id: "project.\(path)",
-                title: KouenDesign.pathDisplayName(path),
+                title: readable(KouenDesign.pathDisplayName(path)),
                 subtitle: KouenDesign.shortenPath(path),
                 symbol: "clock.arrow.trianglehead.counterclockwise.rotate.90",
                 shortcut: "",
@@ -197,30 +203,6 @@ extension CommandPaletteController {
                 guard let content = split(of: parent)?.contentVC else { return }
                 content.openFileTab(path: match.absolutePath)
                 content.navigateCurrentFile(line: match.line, column: match.column)
-            }
-        }
-    }
-
-    private static func historyActions(query: String, parent: NSWindow?) async -> [PaletteAction] {
-        let limit = PaletteSearchLogic.limit(for: .history)
-        let hits = await Task.detached(priority: .userInitiated) {
-            let records = await AgentHistoryScanner.shared.getOrScan(force: false)
-            // Results by meaning only are guesses; History itself still offers them.
-            return Array(AgentHistorySearch.rank(query: query, records: records).filter { !$0.isSemanticMatch }.prefix(limit))
-        }.value
-        return hits.map { hit in
-            let record = hit.record
-            let details = [record.agentKind.displayName, record.projectName, hit.snippet]
-            return PaletteAction(
-                id: "history.\(record.id)",
-                title: record.title,
-                subtitle: details.compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
-                    .replacingOccurrences(of: "\n", with: " "),
-                symbol: "clock.arrow.circlepath",
-                shortcut: "",
-                section: .history
-            ) { [weak parent] in
-                split(of: parent)?.showSessionHistory(record, query: query)
             }
         }
     }

@@ -158,8 +158,8 @@ final class SectionListTests: XCTestCase {
         workbench.onRequestOpenSection = { requested.append($0) }
 
         let ids = buttons(in: container).map { $0.accessibilityIdentifier() }.filter { $0.hasPrefix("side_panel_tab_") }
-        XCTAssertEqual(ids, ["files", "changes", "checks", "browser", "history", "automations"].map { "side_panel_tab_" + $0 })
-        XCTAssertEqual(WorkbenchSection.allCases.map(\.title), ["Files", "Changes", "Checks", "Browser", "History", "Automations"])
+        XCTAssertEqual(ids, ["files", "changes", "checks", "browser", "automations"].map { "side_panel_tab_" + $0 })
+        XCTAssertEqual(WorkbenchSection.allCases.map(\.title), ["Files", "Changes", "Checks", "Browser", "Automations"])
 
         workbench.activateTab(.checks)
         XCTAssertEqual(requested, [.checks])
@@ -188,7 +188,7 @@ final class SectionListTests: XCTestCase {
         for width in [WorkbenchLayoutEngine.minSidePanelWidth, 320, 480, 900] {
             let header = SidePanelHeaderView(frame: NSRect(x: 0, y: 0, width: width, height: 32))
             header.translatesAutoresizingMaskIntoConstraints = true
-            header.configure(selected: .files, isFull: false, open: [.files], counts: [.changes: 12, .history: 3])
+            header.configure(selected: .files, isFull: false, open: [.files], counts: [.changes: 12, .checks: 3])
             header.layoutSubtreeIfNeeded()
             let frames = buttons(in: header).map { $0.convert($0.bounds, to: header) }
             XCTAssertEqual(frames.count, WorkbenchSection.allCases.count + 1)
@@ -202,33 +202,33 @@ final class SectionListTests: XCTestCase {
         }
     }
 
-    func testHistoryOpensWithoutASessionAndStaysAliveBehindAnotherSection() {
+    func testAutomationsOpenWithoutASessionAndStaysAliveBehindAnotherSection() {
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 1200, height: 800))
         let (terminal, divider) = (NSView(), NSView())
         container.addSubview(terminal)
         container.addSubview(divider)
         let workbench = WorkbenchLayoutController(containerView: container, terminalHost: terminal, topAnchorView: divider)
         workbench.setupTerminalConstraints()
-        let (history, files) = (NSView(), NSView())
-        workbench.setContentView(history, for: .history)
+        let (automations, files) = (NSView(), NSView())
+        workbench.setContentView(automations, for: .automations)
         workbench.setContentView(files, for: .files)
         var shown: [WorkbenchSection?] = []
         workbench.onShownSectionChanged = { shown.append($0) }
 
-        workbench.open(.history)
-        XCTAssertFalse(history.isHiddenOrHasHiddenAncestor)
-        let slot = history.superview
+        workbench.open(.automations)
+        XCTAssertFalse(automations.isHiddenOrHasHiddenAncestor)
+        let slot = automations.superview
 
         workbench.switchToTab(tabID: "t")
-        XCTAssertTrue(workbench.isSectionVisible(.history), "the panel stays when a session is chosen")
+        XCTAssertTrue(workbench.isSectionVisible(.automations), "the panel stays when a session is chosen")
         workbench.open(.files)
-        XCTAssertTrue(history.isHidden)
-        XCTAssertTrue(history.superview === slot, "it keeps running while another section shows")
+        XCTAssertTrue(automations.isHidden)
+        XCTAssertTrue(automations.superview === slot, "it keeps running while another section shows")
         XCTAssertFalse(files.isHiddenOrHasHiddenAncestor)
-        workbench.open(.history)
-        XCTAssertFalse(history.isHiddenOrHasHiddenAncestor)
+        workbench.open(.automations)
+        XCTAssertFalse(automations.isHiddenOrHasHiddenAncestor)
         XCTAssertNil(files.superview)
-        XCTAssertEqual(shown, [.history, .files, .history])
+        XCTAssertEqual(shown, [.automations, .files, .automations])
     }
 
     private func buttons(in view: NSView) -> [NSButton] {

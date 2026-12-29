@@ -25,8 +25,9 @@ enum PaletteSearchLogic {
     }
 
     /// One kind of result must not push the others off the screen.
-    static func limit(for section: PaletteAction.Section) -> Int {
-        switch section {
+    static func limit(for section: PaletteAction.Section, filter: PaletteFilter = .all) -> Int {
+        if filter != .all { return section == .history ? .max : 50 }
+        return switch section {
         case .tabs, .files, .grep: 8
         case .errors: .max
         case .themes: 3

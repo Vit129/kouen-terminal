@@ -113,7 +113,6 @@ public final class AgentSessionHistoryModel: ObservableObject {
         }
     }
 
-    private var revealedRecordID: String?
     private var hiddenRuns: [String: [AgentSessionRecord]] = [:]
     private var unfoldedRunIDs: Set<String> = []
     private var cachedGroupedRecords: [Section] = []
@@ -335,14 +334,6 @@ public final class AgentSessionHistoryModel: ObservableObject {
         selectedIndex = max(0, min(total - 1, next))
     }
 
-    /// Searches every project and agent for `query` and selects `record` once it is listed.
-    func reveal(_ record: AgentSessionRecord, query: String) {
-        revealedRecordID = record.id
-        selectedAgents = []
-        selectedScope = .all
-        searchQuery = query
-    }
-
     /// Other runs of the same job behind this row; 0 when there are none.
     func foldedRunCount(for record: AgentSessionRecord) -> Int { hiddenRuns[record.id]?.count ?? 0 }
 
@@ -378,18 +369,12 @@ public final class AgentSessionHistoryModel: ObservableObject {
 
         hiddenRuns = [:]
         cachedGroupedRecords = cachedGroupedRecords.map { section in
-            var folded = HistoryRunFolding.fold(section.records, unfolded: unfoldedRunIDs)
-            if let revealedRecordID, let leader = folded.leader(ofHidden: revealedRecordID) {
-                unfoldedRunIDs.insert(leader)
-                folded = HistoryRunFolding.fold(section.records, unfolded: unfoldedRunIDs)
-            }
+            let folded = HistoryRunFolding.fold(section.records, unfolded: unfoldedRunIDs)
             hiddenRuns.merge(folded.hidden) { $1 }
             return Section(id: section.id, title: section.title, records: folded.visible, projectRoot: section.projectRoot)
         }
         cachedDisplayRecords = cachedGroupedRecords.flatMap(\.records)
-        let revealed = cachedDisplayRecords.contains { $0.id == revealedRecordID } ? revealedRecordID : nil
-        if revealed != nil { revealedRecordID = nil }
-        let previousID = revealed ?? selectedRecordID
+        let previousID = selectedRecordID
         let restoredIndex = cachedDisplayRecords.firstIndex { $0.id == previousID }
         let index = restoredIndex ?? min(selectedIndex, max(0, cachedDisplayRecords.count - 1))
         if selectedIndex != index {

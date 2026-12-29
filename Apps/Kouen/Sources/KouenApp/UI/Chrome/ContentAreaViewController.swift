@@ -32,7 +32,6 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
     func toggleSidePanel() { filePreview.workbench?.toggleSidePanel() }
     func useFileTree(_ tree: NSView) { filePreview.fileTreeView = tree }
     var workbench: WorkbenchLayoutController? { filePreview.workbench }
-    func countHistory(_ count: @escaping () -> Int) { filePreview.historyCount = count }
     private func activeTabAndCWD() -> (tabID: String, cwd: String)? {
         guard let tab = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab else { return nil }
         let pane = tab.rootPane.allLeaves().first { $0.id == tab.activePaneID }
@@ -46,7 +45,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
             guard let active = activeTabAndCWD() else { return }
             filePreview.openChecks(tabID: active.tabID, cwd: active.cwd)
         case .files: filePreview.openFilesSection()
-        case .history, .automations: filePreview.workbench?.open(section)
+        case .automations: filePreview.workbench?.open(section)
         case .browser:
             let home = SessionCoordinator.shared.settings.browserHomePage
             SessionCoordinator.shared.splitPaneCoordinator.openBrowserPane(

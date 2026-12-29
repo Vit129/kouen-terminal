@@ -238,8 +238,6 @@ final class SidebarSectionModel {
     var isRepoHeader: Bool = true
     var chromeEpoch: Int = 0
     var selectedTab: Int = 0
-    /// History is on screen in the side panel of the session-first layout.
-    var isHistoryInPanel = false
     var onAddProject: ((ProjectAddAction) -> Void)? = nil
     var onRefreshProjects: (() async -> Void)? = nil
     var onAddJob: (() -> Void)? = nil

@@ -7,7 +7,6 @@ enum WorkbenchSection: String, CaseIterable, Hashable, Sendable {
     case changes
     case checks
     case browser
-    case history
     case automations
 
     var title: String {
@@ -15,7 +14,6 @@ enum WorkbenchSection: String, CaseIterable, Hashable, Sendable {
         case .files: return "Files"
         case .changes: return "Changes"
         case .browser: return "Browser"
-        case .history: return "History"
         case .checks: return "Checks"
         case .automations: return "Automations"
         }
@@ -27,14 +25,13 @@ enum WorkbenchSection: String, CaseIterable, Hashable, Sendable {
         case .files: return "folder"
         case .changes: return "plusminus"
         case .browser: return "globe"
-        case .history: return "clock.arrow.circlepath"
         case .checks: return "checkmark.circle"
         case .automations: return "bolt.badge.clock"
         }
     }
 
     /// Shows the same view in every session, so it is kept alive instead of taken down.
-    var isShared: Bool { self == .history || self == .automations }
+    var isShared: Bool { self == .automations }
 
     var identifierSegment: String { rawValue }
 }

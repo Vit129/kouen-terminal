@@ -16,8 +16,6 @@ final class HistoryRunFoldingTests: XCTestCase {
         let result = HistoryRunFolding.fold(list, unfolded: [])
         XCTAssertEqual(result.visible.map(\.id), ["a", "x"])
         XCTAssertEqual(result.hidden["a"]?.map(\.id), ["b", "c"])
-        XCTAssertEqual(result.leader(ofHidden: "c"), "a")
-        XCTAssertNil(result.leader(ofHidden: "x"))
 
         let open = HistoryRunFolding.fold(list, unfolded: ["a"])
         XCTAssertEqual(open.visible.map(\.id), ["a", "b", "c", "x"])
@@ -33,7 +31,7 @@ final class HistoryRunFoldingTests: XCTestCase {
     }
 
     @MainActor
-    func testModelFoldsTheListAndRevealsAFoldedRun() throws {
+    func testModelFoldsTheListAndOpensARowOfRuns() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
         let model = AgentSessionHistoryModel(repoRootResolver: { $0 }, activeCWDProvider: { "/tmp/p" }, workspaceCWDsProvider: { [] },
                                              userDefaults: defaults, historyScanner: { _ in [] })
@@ -45,11 +43,8 @@ final class HistoryRunFoldingTests: XCTestCase {
         let leader = model.displayRecords[0]
         XCTAssertEqual(model.foldedRunCount(for: leader), 2)
 
-        let hidden = try XCTUnwrap(model.records.first { $0.id != leader.id })
-        model.reveal(hidden, query: "")
-        model.applyFilterNow()
-        XCTAssertEqual(model.selectedRecordID, hidden.id)
-
+        model.toggleRuns(of: leader)
+        XCTAssertEqual(model.displayRecords.count, 3)
         model.toggleRuns(of: leader)
         XCTAssertEqual(model.displayRecords.count, 1)
     }

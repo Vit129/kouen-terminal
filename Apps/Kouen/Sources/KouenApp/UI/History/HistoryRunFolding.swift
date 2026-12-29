@@ -9,12 +9,6 @@ enum HistoryRunFolding {
         var visible: [AgentSessionRecord]
         /// Runs hidden behind a visible row, by that row's session id.
         var hidden: [String: [AgentSessionRecord]]
-
-        /// The visible row that stands for a hidden run.
-        func leader(ofHidden id: String) -> String? {
-            for (leader, runs) in hidden where runs.contains(where: { $0.id == id }) { return leader }
-            return nil
-        }
     }
 
     /// Short prompts ("continue", "ทำต่อ") are typed in unrelated sessions, so they never fold.

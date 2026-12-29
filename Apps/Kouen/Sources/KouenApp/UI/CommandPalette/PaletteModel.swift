@@ -3,7 +3,7 @@ import KouenCore
 import KouenIPC
 
 enum PaletteRow {
-    case header(PaletteAction.Section)
+    case header(String)
     case item(PaletteAction)
 }
 
@@ -17,6 +17,15 @@ final class PaletteModel {
     /// File contents or history are still being searched.
     private(set) var isSearching = false
 
+    private(set) var filter: PaletteFilter
+    private(set) var history = PaletteHistory()
+    /// Narrow past work only; nil shows all.
+    private(set) var projectFilter: String?
+    private(set) var agentFilter: AgentKind?
+    /// Repeated runs behind a row, by its session id.
+    private(set) var similarRuns: [String: Int] = [:]
+    private(set) var unfoldedRuns: Set<String> = []
+
     let mode: CommandPaletteController.PaletteMode
     let allActions: [PaletteAction]
     let recentIDs: [String]
@@ -24,9 +33,13 @@ final class PaletteModel {
     weak var panel: NSPanel?
 
     typealias DeferredSearch = @MainActor (_ query: String) async -> [PaletteAction]
+    /// `isFresh` waits for a new scan; without it the sessions found last are returned at once.
+    typealias HistoryLoader = @MainActor (_ isFresh: Bool) async -> PaletteHistory
 
     @ObservationIgnored private var files: (rootPath: String, entries: [PaletteFileEntry]) = ("", [])
     @ObservationIgnored private var fileScanTask: Task<Void, Never>?
+    @ObservationIgnored private var historyTask: Task<Void, Never>?
+    @ObservationIgnored private var showsAllOpen = false
     @ObservationIgnored private var deferredTasks: [Task<Void, Never>] = []
     @ObservationIgnored private var deferredResults: [PaletteAction.Section: [PaletteAction]] = [:]
     @ObservationIgnored private let deferredSearches: [PaletteAction.Section: DeferredSearch]
@@ -35,7 +48,8 @@ final class PaletteModel {
 
     var placeholder: String {
         switch mode {
-        case .normal: "Search sessions, files, history and commands…"
+        case .normal where filter == .sessions: "Search every session, open or past…"
+        case .normal: "Search sessions, files and commands…"
         case .errors: "Search compiler errors…"
         case .grep: "Search text in files…"
         }
@@ -46,6 +60,7 @@ final class PaletteModel {
         recentIDs: [String],
         parentWindow: NSWindow?,
         mode: CommandPaletteController.PaletteMode = .normal,
+        filter: PaletteFilter = .all,
         deferredSearches: [PaletteAction.Section: DeferredSearch] = [:],
         deferredDelay: Duration = .milliseconds(200)
     ) {
@@ -53,6 +68,7 @@ final class PaletteModel {
         self.recentIDs = recentIDs
         self.parentWindow = parentWindow
         self.mode = mode
+        self.filter = filter
         self.deferredSearches = deferredSearches
         self.deferredDelay = deferredDelay
         if case let .grep(initialQuery, _) = mode { query = initialQuery }
@@ -61,6 +77,7 @@ final class PaletteModel {
 
     deinit {
         fileScanTask?.cancel()
+        historyTask?.cancel()
         deferredTasks.forEach { $0.cancel() }
     }
 
@@ -77,6 +94,36 @@ final class PaletteModel {
             files = (rootPath, entries)
             rebuildRows(keepsSelection: true)
         }
+    }
+
+    func loadHistory(_ load: @escaping HistoryLoader) {
+        guard mode == .normal else { return }
+        historyTask = Task { [weak self] in
+            for isFresh in [false, true] {
+                let loaded = await load(isFresh)
+                guard !Task.isCancelled, let self else { return }
+                history = loaded
+                rebuildRows(keepsSelection: true)
+            }
+        }
+    }
+
+    func select(filter: PaletteFilter) {
+        self.filter = filter
+        projectFilter = nil
+        agentFilter = nil
+        rebuildRows(keepsSelection: false)
+    }
+
+    func narrow(project: String?, agent: AgentKind?) {
+        projectFilter = project
+        agentFilter = agent
+        rebuildRows(keepsSelection: false)
+    }
+
+    func toggleSimilarRuns(of id: String) {
+        if unfoldedRuns.remove(id) == nil { unfoldedRuns.insert(id) }
+        rebuildRows(keepsSelection: true)
     }
 
     func updateQuery(_ newValue: String) {
@@ -98,7 +145,23 @@ final class PaletteModel {
 
     func activate(rowIndex: Int, alternate: Bool = false) {
         guard rows.indices.contains(rowIndex), case let .item(action) = rows[rowIndex] else { return }
-        CommandPaletteController.recordUsage(action.id)
+        switch action.stays {
+        case let .filter(filter)?: return select(filter: filter)
+        case .openSessions?:
+            showsAllOpen = true
+            return rebuildRows(keepsSelection: false)
+        case nil: break
+        }
+        if let entry = action.history {
+            guard PaletteHistoryCommands.canOpen(entry) else { return NSSound.beep() }
+            if alternate, let view = panel?.contentView {
+                return PaletteHistoryCommands.showHandoffMenu(entry, in: view) { [weak self] in self?.close() }
+            }
+        }
+        // Sessions have their own list on opening; Recent is for commands and folders.
+        if action.section != .tabs, allActions.contains(where: { $0.id == action.id }) {
+            CommandPaletteController.recordUsage(action.id)
+        }
         panel?.close()
         if alternate, let run = action.alternate { run() } else { action.handler() }
     }
@@ -143,9 +206,10 @@ final class PaletteModel {
         let query = trimmedQuery
         var newRows: [PaletteRow] = []
         var selectable: [Int] = []
-        func append(_ section: PaletteAction.Section, _ entries: some Collection<PaletteAction>) {
+        similarRuns = [:]
+        func append(_ title: String, _ entries: some Collection<PaletteAction>) {
             guard !entries.isEmpty else { return }
-            newRows.append(.header(section))
+            newRows.append(.header(title))
             for action in entries {
                 selectable.append(newRows.count)
                 newRows.append(.item(action))
@@ -153,19 +217,34 @@ final class PaletteModel {
         }
 
         if mode == .normal, query.isEmpty {
-            append(.recent, recentActions())
-            for section in [PaletteAction.Section.tabs, .actions, .navigation, .recipes, .projects, .themes] {
-                append(section, allActions.filter { $0.section == section })
+            switch filter {
+            case .sessions:
+                let past = history.browse(project: projectFilter, agent: agentFilter, unfolded: unfoldedRuns)
+                similarRuns = past.similarRuns
+                for group in past.groups { append(group.title, group.entries.map { historyAction($0) }) }
+            case .files:
+                append(PaletteAction.Section.recent.title, recentFileActions())
+                append(PaletteAction.Section.projects.title, allActions.filter { $0.section == .projects })
+            case .all, .commands:
+                if filter == .all {
+                    append(PaletteAction.Section.tabs.title, openSessionActions())
+                    append(PaletteAction.Section.recent.title, recentActions())
+                    append("Past Work", pastWorkActions())
+                }
+                for section in [PaletteAction.Section.actions, .navigation, .recipes, .projects, .themes] where filter.includes(section) {
+                    append(section.title, allActions.filter { $0.section == section })
+                }
             }
         } else {
             let matches = query.isEmpty
                 ? [PaletteAction.Section.errors: allActions.map { ($0, 0) }]
                 : self.matches(query: query)
             for section in PaletteSearchLogic.order(bestScores: matches.compactMapValues { $0.first?.score }) {
-                append(section, (matches[section] ?? []).prefix(PaletteSearchLogic.limit(for: section)).map(\.action))
+                guard isListed(section) else { continue }
+                append(section.title, (matches[section] ?? []).prefix(PaletteSearchLogic.limit(for: section, filter: filter)).map(\.action))
             }
-            for section in PaletteSearchLogic.deferredSections {
-                append(section, deferredResults[section] ?? [])
+            for section in PaletteSearchLogic.deferredSections where isListed(section) {
+                append(section.title, section == .history ? foundHistory() : deferredResults[section] ?? [])
             }
         }
 
@@ -177,7 +256,7 @@ final class PaletteModel {
         } ?? selectable.first ?? 0
     }
 
-    private var selectedAction: PaletteAction? {
+    var selectedAction: PaletteAction? {
         guard rows.indices.contains(selectedIndex), case let .item(action) = rows[selectedIndex] else { return nil }
         return action
     }
@@ -187,15 +266,65 @@ final class PaletteModel {
             guard let score = PaletteSearchLogic.score(query: query, title: action.title, subtitle: action.subtitle) else { return nil }
             return (action, score + (recentIDs.firstIndex(of: action.id).map { 15 - $0 } ?? 0))
         }
-        if mode == .normal { found += fileMatches(query: query) + symbolMatches(query: query) }
+        if mode == .normal, filter == .all || filter == .files { found += fileMatches(query: query) + symbolMatches(query: query) }
         return Dictionary(grouping: found, by: \.action.section).mapValues { $0.sorted { $0.score > $1.score } }
     }
 
+    private func isListed(_ section: PaletteAction.Section) -> Bool {
+        guard mode == .normal else { return true }
+        // A project or an agent narrows past work; open sessions have neither to go by.
+        if section == .tabs, projectFilter != nil || agentFilter != nil { return false }
+        return filter.includes(section)
+    }
+
+    private func openSessionActions() -> [PaletteAction] {
+        let open = allActions.filter { $0.section == .tabs }
+        let ranked = open.enumerated().sorted { ($0.element.urgency, $0.offset) < ($1.element.urgency, $1.offset) }.map(\.element)
+        let limit = 5
+        guard !showsAllOpen, ranked.count > limit + 1 else { return ranked }
+        return ranked.prefix(limit) + [PaletteAction(
+            id: "tabs.all", title: "Show \(ranked.count - limit) more open sessions", subtitle: "Waiting and working ones come first",
+            symbol: "ellipsis", shortcut: "", section: .tabs, stays: .openSessions
+        ) {}]
+    }
+
+    private func pastWorkActions() -> [PaletteAction] {
+        guard !history.records.isEmpty || !history.external.isEmpty else { return [] }
+        return history.overview().map { historyAction($0) } + [PaletteAction(
+            id: "history.all", title: "All past work", subtitle: "By day, with filters for project and agent",
+            symbol: "clock.arrow.circlepath", shortcut: "›", section: .history, stays: .filter(.sessions)
+        ) {}]
+    }
+
+    private func historyAction(_ entry: PaletteHistoryEntry) -> PaletteAction {
+        CommandPaletteController.historyAction(entry, projectName: history.projectName(of: entry.projectPath), parent: parentWindow)
+    }
+
+    /// Found sessions with the runs of one job folded, as many as the filter shows.
+    private func foundHistory() -> [PaletteAction] {
+        let found = (deferredResults[.history] ?? []).filter { action in
+            action.history.map { history.matches($0, project: projectFilter, agent: agentFilter) } ?? true
+        }
+        let folded = HistoryRunFolding.fold(found.compactMap(\.history?.record), unfolded: unfoldedRuns)
+        similarRuns = folded.hidden.mapValues(\.count)
+        let byID = Dictionary(found.map { ($0.id, $0) }) { first, _ in first }
+        let rows = folded.visible.compactMap { byID["history.\($0.id)"] } + found.filter { $0.history == nil }
+        let limit = PaletteSearchLogic.limit(for: .history, filter: filter)
+        guard rows.count > limit else { return rows }
+        return rows.prefix(limit) + [PaletteAction(
+            id: "history.all", title: "All matching sessions", subtitle: trimmedQuery,
+            symbol: "ellipsis", shortcut: "›", section: .history, stays: .filter(.sessions)
+        ) {}]
+    }
+
     private func recentActions() -> [PaletteAction] {
-        let actions = recentIDs.compactMap { id in allActions.first { $0.id == id } }
+        recentIDs.compactMap { id in allActions.first { $0.id == id && $0.section != .tabs } } + recentFileActions()
+    }
+
+    private func recentFileActions() -> [PaletteAction] {
         let scope = SessionCoordinator.shared.activeTabCWD
         let recentFiles = WorkbenchMRU.shared.entries.filter { path in scope.map(path.hasPrefix) ?? true }
-        return actions + recentFiles.prefix(5).map { path in
+        return recentFiles.prefix(5).map { path in
             fileAction(id: "recent-file.\(path)", path: path, subtitle: KouenDesign.shortenPath(path), section: .recent)
         }
     }
@@ -207,7 +336,7 @@ final class PaletteModel {
             }
             // Among equal matches the shortest path is the closest one.
             .sorted { ($0.1, -$0.0.relativePath.utf8.count) > ($1.1, -$1.0.relativePath.utf8.count) }
-            .prefix(PaletteSearchLogic.limit(for: .files))
+            .prefix(PaletteSearchLogic.limit(for: .files, filter: filter))
             .map { entry, score in
                 (fileAction(id: "file.\(entry.path)", path: entry.path, subtitle: entry.relativePath, section: .files), score)
             }

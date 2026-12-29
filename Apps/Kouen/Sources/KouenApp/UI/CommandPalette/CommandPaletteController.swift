@@ -37,6 +37,13 @@ struct PaletteAction: Identifiable {
     let symbol: String
     let shortcut: String
     let section: Section
+    /// The past session this row opens, shown beside the list.
+    var history: PaletteHistoryEntry?
+    /// Choosing the row changes the list instead of closing the window.
+    enum Stays { case filter(PaletteFilter), openSessions }
+    var stays: Stays?
+    /// Open sessions are listed by it: 0 waits for the user, 1 is working.
+    var urgency = 2
     /// What ⌘↩ does; nil runs `handler`.
     var alternate: (() -> Void)?
     let handler: () -> Void
@@ -85,7 +92,7 @@ enum CommandPaletteController {
         case grep(query: String, isRegex: Bool = false)
     }
 
-    static func present(relativeTo parent: NSWindow?, mode: PaletteMode = .normal) {
+    static func present(relativeTo parent: NSWindow?, mode: PaletteMode = .normal, filter: PaletteFilter = .all) {
         // ⌘P in the open window: the window it belongs to, not itself.
         let parent = parent is PalettePanel ? NSApp.mainWindow : parent
         panel?.close()
@@ -116,12 +123,12 @@ enum CommandPaletteController {
             actions = mode == .normal ? buildActions(parent: parent) : []
         }
         let model = PaletteModel(
-            actions: actions, recentIDs: loadRecents(), parentWindow: parent, mode: mode,
+            actions: actions, recentIDs: loadRecents(), parentWindow: parent, mode: mode, filter: filter,
             deferredSearches: deferredSearches(for: mode, parent: parent)
         )
         let controller = NSHostingController(rootView: PaletteView(model: model))
         let panel = PalettePanel(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 440),
+            contentRect: NSRect(origin: .zero, size: PaletteView.size),
             styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: false
@@ -134,7 +141,7 @@ enum CommandPaletteController {
         panel.isOpaque = false
         panel.hasShadow = true
         panel.contentViewController = controller
-        panel.setContentSize(NSSize(width: 620, height: 440))
+        panel.setContentSize(PaletteView.size)
         let delegate = PaletteWindowDelegate()
         delegate.panel = panel
         panel.delegate = delegate
@@ -173,6 +180,7 @@ enum CommandPaletteController {
             panel.animator().alphaValue = 1
         }
         model.startFileScan()
+        model.loadHistory { [weak parent] in await split(of: parent)?.pastSessions(isFresh: $0) ?? PaletteHistory() }
     }
 
     @MainActor
@@ -234,7 +242,9 @@ enum CommandPaletteController {
         // Handler registry — keyed by action ID. Display metadata comes from config or defaults.
         let handlers: [String: () -> Void] = [
             "action.newSession": { if let id = coordinator.snapshot.activeWorkspaceID { coordinator.addSession(to: id) } },
-            "action.newTab": { if let id = coordinator.snapshot.activeWorkspaceID { coordinator.addTab(to: id) } },
+            // What ⌘T does: the tab bar shows sessions, so a tab inside one would hide what is open.
+            "action.newTab": { if let id = coordinator.snapshot.activeWorkspaceID { coordinator.addSession(to: id) } },
+            "action.teleport": { split(of: parent)?.teleportCloudSession() },
             "action.newAgentTask": {
                 guard let id = coordinator.snapshot.activeWorkspaceID else { return }
                 let alert = NSAlert()
@@ -305,7 +315,8 @@ enum CommandPaletteController {
 
         let defaultConfigs: [PaletteCommandConfig] = [
             .init(id: "action.newSession",    title: "New Session",               subtitle: "Create a fresh session",                         symbol: "rectangle.stack.badge.plus",         shortcut: "⇧⌘N",      section: "actions"),
-            .init(id: "action.newTab",        title: "New Tab",                   subtitle: "Open a new shell in the active session",         symbol: "plus.rectangle.on.rectangle",        shortcut: "",          section: "actions"),
+            .init(id: "action.newTab",        title: "New Tab",                   subtitle: "Open a new session with a shell",                symbol: "plus.rectangle.on.rectangle",        shortcut: "",          section: "actions"),
+            .init(id: "action.teleport",      title: "Teleport Cloud Session",    subtitle: "claude --teleport: continue a cloud session on this Mac", symbol: "icloud.and.arrow.down", shortcut: "", section: "actions"),
             .init(id: "action.newAgentTask",  title: "New Agent Task",            subtitle: "Create an isolated worktree + branch for a named task", symbol: "shippingbox",                  shortcut: "",          section: "actions"),
             .init(id: "action.splitH",        title: "Split Right",               subtitle: "Split the active pane to the right",             symbol: "square.split.2x1",                   shortcut: "⌘D",       section: "actions"),
             .init(id: "action.splitV",        title: "Split Down",                subtitle: "Split the active pane down",                     symbol: "square.split.1x2",                   shortcut: "⌘⇧D",      section: "actions"),
@@ -389,6 +400,7 @@ private struct PaletteView: View {
     @FocusState private var searchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isShown = false
+    static let size = NSSize(width: 780, height: 520)
 
     var body: some View {
         let c = KouenChrome.current
@@ -435,54 +447,81 @@ private struct PaletteView: View {
                 model.updateQuery(newValue)
             }
 
+            if model.mode == .normal { PaletteFilterBar(model: model) }
+
             Divider()
                 .overlay(Color(nsColor: c.border))
 
-            ScrollViewReader { proxy in
-                ScrollView(.vertical, showsIndicators: true) {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(model.rows.enumerated()), id: \.offset) { index, row in
-                            switch row {
-                            case let .header(section):
-                                PaletteSectionHeader(title: section.title.uppercased())
-                                    .frame(height: 26)
+            HStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: true) {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(model.rows.enumerated()), id: \.offset) { index, row in
+                                switch row {
+                                case let .header(title):
+                                    PaletteSectionHeader(title: title.uppercased())
+                                        .frame(height: 26)
+                                        .id(index)
+                                case let .item(action):
+                                    PaletteItemRow(
+                                        action: action,
+                                        query: model.query,
+                                        isSelected: index == model.selectedIndex
+                                    )
+                                    .frame(height: 48)
                                     .id(index)
-                            case let .item(action):
-                                PaletteItemRow(
-                                    action: action,
-                                    query: model.query,
-                                    isSelected: index == model.selectedIndex
-                                )
-                                .frame(height: 48)
-                                .id(index)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    model.selectedIndex = index
-                                    model.activate(rowIndex: index)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        let wasSelected = model.selectedIndex == index
+                                        model.selectedIndex = index
+                                        // A past session is read beside the list first; a click must not start an agent.
+                                        if action.history == nil || wasSelected { model.activate(rowIndex: index) }
+                                    }
+                                    .contextMenu {
+                                        if let entry = action.history { PaletteHistoryMenu(entry: entry) { model.close() } }
+                                    }
+                                    if let id = action.history?.id, let count = model.similarRuns[id] {
+                                        HistoryRunsButton(count: count, isShown: model.unfoldedRuns.contains(id)) {
+                                            model.toggleSimilarRuns(of: id)
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.leading, 62)
+                                        .padding(.bottom, KouenDesign.Spacing.sm)
+                                    }
                                 }
                             }
                         }
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
+                    .overlay {
+                        if model.selectableIndexes.isEmpty {
+                            Text(model.isSearching ? "Searching…" : "No results")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Color(nsColor: c.textTertiary))
+                        }
+                    }
+                    .onChange(of: model.selectedIndex) { _, newValue in
+                        withAnimation(.easeOut(duration: KouenDesign.Motion.fast)) {
+                            proxy.scrollTo(newValue, anchor: .center)
+                        }
+                    }
                 }
-                .overlay {
-                    if model.selectableIndexes.isEmpty {
-                        Text(model.isSearching ? "Searching…" : "No results")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color(nsColor: c.textTertiary))
-                    }
-                }
-                .onChange(of: model.selectedIndex) { _, newValue in
-                    withAnimation(.easeOut(duration: KouenDesign.Motion.fast)) {
-                        proxy.scrollTo(newValue, anchor: .center)
-                    }
+
+                if let entry = model.selectedAction?.history {
+                    Divider().overlay(Color(nsColor: c.border))
+                    PaletteHistoryPreview(
+                        entry: entry, projectName: model.history.projectName(of: entry.projectPath),
+                        open: { model.activateSelected() }, close: { model.close() }
+                    )
+                    .frame(width: 330)
+                    .id(entry.id)
                 }
             }
 
-            PaletteFooter()
+            PaletteFooter(alternate: model.selectedAction?.history != nil ? "Hand off" : "Folder in new session")
                 .frame(height: 40)
         }
-        .frame(width: 620, height: 440)
+        .frame(width: Self.size.width, height: Self.size.height)
         .background(OverlayBackground())
         .clipShape(RoundedRectangle(cornerRadius: KouenDesign.Radius.overlay, style: .continuous))
         .scaleEffect(isShown || reduceMotion ? 1 : 0.92, anchor: .top)
@@ -498,6 +537,11 @@ private struct PaletteView: View {
         .onKeyPress(.return, phases: .down) { press in
             guard press.modifiers.contains(.command) else { return .ignored }
             model.activateSelected(alternate: true)
+            return .handled
+        }
+        .onKeyPress(.tab) {
+            guard model.mode == .normal else { return .ignored }
+            model.select(filter: model.filter.next)
             return .handled
         }
         .onKeyPress(.upArrow) {
@@ -610,12 +654,14 @@ private struct PaletteItemRow: View {
 
 @MainActor
 private struct PaletteFooter: View {
+    let alternate: String
+
     var body: some View {
         let c = KouenChrome.current
         HStack(spacing: KouenDesign.Spacing.lg) {
             hint(keys: "↑↓", label: "Navigate")
             hint(keys: "↩", label: "Open")
-            hint(keys: "⌘↩", label: "Folder in new session")
+            hint(keys: "⌘↩", label: alternate)
             hint(keys: "esc", label: "Close")
         }
         .frame(maxWidth: .infinity)

@@ -23,7 +23,7 @@ final class WorkbenchLayoutController {
     /// Whether the session just created was opened by choosing a project, like going to any session.
     var newSessionKeepsPanel: (() -> Bool)?
 
-    /// History and Automations also open while no session exists.
+    /// Automations also opens while no session exists.
     private static let noTab = ""
     private var statesByTabID: [String: SessionWorkbenchState] = [:]
     private var currentTabID: String?

@@ -580,7 +580,7 @@ final class KouenSidebarPanelViewController: NSViewController {
             },
             isVisible: { [weak self] in
                 guard let self else { return false }
-                if isTreeInSidePanel { return sidebarSectionModel.isHistoryInPanel }
+                if isTreeInSidePanel { return false }
                 return sidebarSectionModel.selectedTab == 3 && sidebarListModel.isSidebarVisible
             }
         )
@@ -657,7 +657,7 @@ final class KouenSidebarPanelViewController: NSViewController {
 
     /// Navigates to the active tab matching a live session if one uniquely exists in the window.
     /// Falls back to resumeAgentSession if no live tab matches or if multiple tabs match ambiguously.
-    private func goToTabForAgentSession(_ record: AgentSessionRecord) {
+    func goToTabForAgentSession(_ record: AgentSessionRecord) {
         let coord = SessionCoordinator.shared
         if let target = Self.resolveTargetTab(for: record, in: coord.snapshot) {
             coord.selectWorkspace(target.workspaceID)
@@ -696,7 +696,7 @@ final class KouenSidebarPanelViewController: NSViewController {
     }
 
     /// Resumes in a new session, the same as ⌘T, so it gets its own entry in the tab bar.
-    private func resumeAgentSession(_ record: AgentSessionRecord) {
+    func resumeAgentSession(_ record: AgentSessionRecord) {
         var isDirectory: ObjCBool = false
         guard record.worktreeAvailable,
               FileManager.default.fileExists(atPath: record.projectPath, isDirectory: &isDirectory),
@@ -767,7 +767,7 @@ final class KouenSidebarPanelViewController: NSViewController {
 
     /// Launches a new tab with the target agent, polls until the CLI is ready,
     /// and injects a structured Handoff Brief formatted from the previous session using bracketed paste.
-    private func handoffAgentSession(_ record: AgentSessionRecord, targetKind: AgentKind) {
+    func handoffAgentSession(_ record: AgentSessionRecord, targetKind: AgentKind) {
         guard let workspaceID = SessionCoordinator.shared.snapshot.activeWorkspace?.id ?? SessionCoordinator.shared.snapshot.workspaces.first?.id else { return }
         let settings = KouenSettings.load()
         let mode = settings.sessionMode(for: targetKind)

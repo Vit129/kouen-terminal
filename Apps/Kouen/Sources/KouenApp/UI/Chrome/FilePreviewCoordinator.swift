@@ -18,7 +18,6 @@ final class FilePreviewCoordinator {
     var activeTabAndCWD: (() -> (tabID: String, cwd: String)?)?
     private var contentLoad: Task<Void, Never>?
     /// Sessions from mobile and Desktop that were not opened yet.
-    var historyCount: (() -> Int)?
     var onRequestCloseBrowserSection: (() -> Void)?
 
     // One FileTabManager per terminal tab so file previews opened in one tab never appear in another.
@@ -105,7 +104,6 @@ final class FilePreviewCoordinator {
                 switch section {
                 case .files: return self.fileTabManager.openTabs.count
                 case .changes: return self.currentTabID.flatMap { self.changedFileCounts[$0] }
-                case .history: return self.historyCount?()
                 case .checks, .browser, .automations: return nil
                 }
             }
@@ -384,7 +382,7 @@ final class FilePreviewCoordinator {
             closeReviewChanges()
         case .checks:
             closeChecks()
-        case .history, .automations:
+        case .automations:
             workbench?.close(section)
         case .browser:
             if let onRequestCloseBrowserSection {

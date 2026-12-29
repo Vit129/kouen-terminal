@@ -817,11 +817,13 @@ final class MainSplitViewController: NSViewController {
         toggleSidebar()
     }
 
-    /// Shows `record` selected in History, searched for `query`.
-    func showSessionHistory(_ record: AgentSessionRecord, query: String) {
-        sidebar.sessionHistoryModel.reveal(record, query: query)
-        showSessionHistory()
-    }
+    func openPastSession(_ entry: PaletteHistoryEntry) { sidebar.openPastSession(entry) }
+
+    func handOff(_ record: AgentSessionRecord, to agent: AgentKind) { sidebar.handoffAgentSession(record, targetKind: agent) }
+
+    func pastSessions(isFresh: Bool) async -> PaletteHistory { await sidebar.pastSessions(isFresh: isFresh) }
+
+    func teleportCloudSession() { sidebar.teleportCloudSession() }
 
     func searchableProjects() -> [CommandPaletteController.ProjectCandidate] { sidebar.searchableProjects() }
 
@@ -831,7 +833,7 @@ final class MainSplitViewController: NSViewController {
 
     func showSessionHistory() {
         if sidebar.isTreeInSidePanel {
-            content.openSection(.history)
+            CommandPaletteController.present(relativeTo: view.window, filter: .sessions)
             return
         }
         if sidebarContainerView?.isHidden == true || !SessionCoordinator.shared.settings.sidebarVisible {
