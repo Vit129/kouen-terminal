@@ -18,7 +18,8 @@ kouen-terminal/
       Services/                        App-level coordinators (DaemonClient, SSHTunnelManager, etc.)
       Settings/                        Settings window views and controllers
       UI/                              Chrome, Sidebar, Terminal, Diff, Review, FileTree, FileEditor,
-                                       Agents, Automations, CommandPalette, History, Notifications, Shared
+                                       Agents, Automations, CommandPalette, History, NeedYou, Notifications,
+                                       SidePanel, Shared
   Packages/
     CKouenSys/                         C shim for variadic ioctl and POSIX PTY helpers
     KouenIPC/                          Wire contracts (ipcProtocolVersion), agent registry, launch commands

@@ -151,6 +151,8 @@ Workflow plans and agent-specific state are external to Kouen.
 - **Write-origin Guard:** Every PTY write is tagged `human` or `automation`; an automation write is refused when a human typed there within 1.5 s, or the tab sits on a protected branch or a dirty checkout without worktree isolation. (_Avoid_: Permission prompt, Lock)
 - **History / Handoff:** History lists past Claude Code, Codex, Antigravity, Copilot and VS Code Copilot Chat sessions in one view. Resume reopens one in a new tab; Handoff has the source agent write a note, then continues the work in another agent. (_Avoid_: Session restore, Fork Conversation (that splits a live pane))
 - **Origin:** Where a Claude session was started: Kouen, Mobile/Web or Desktop. It never changes, and a copy keeps its original's. (_Avoid_: Placement (where a session runs now))
+- **Session-first layout:** The opt-in window layout (`sessionFirstLayout`, read once at launch): the sidebar lists only sessions, a title bar replaces the tab strip, and `UI/SidePanel` shows the current session's files, changes, checks, browser and automations. (_Avoid_: IDE mode, New UI)
+- **Need you:** The sessions whose agent waits for the user or failed (`UI/NeedYou`), oldest first. (_Avoid_: Inbox, Fleet)
 - **Fleet:** Sidebar tab flattening every live session across every workspace, needs-attention first. (_Avoid_: Task Dashboard, Notification inbox (⌘⌃I))
 - **Review Changes:** The worktree diff and its draft comments, shown beside the terminal. Review feedback is sent to a selected agent pane in the same checkout.
 - **Shader Preset:** A pre-built, Kouen-authored GPU visual effect (e.g. CRT/scanline/bloom) toggled on/off in Settings. (_Avoid_: Custom shader, User shader script)

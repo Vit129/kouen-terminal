@@ -499,6 +499,17 @@ Or configure a single agent via **Settings ▸ Agents** — each supported agent
 > not wired into the UI; `WorkspacePillButton` / `WorkspaceSwitcherPanelView` stay in
 > `KouenSidebarPanelViewController` for easy re-enable).
 
+**Session-first layout** (`KouenSettings.sessionFirstLayout`, default off; `SidebarSessionRowMenu.sessionFirstAtLaunch` holds the value read at launch, so a change needs a restart). What the diagram above calls the tab bar is then the title bar, and the side panel sits right of the terminal. Behaviour and rules: [DESIGN.md](../DESIGN.md). Both layouts must keep working.
+
+| Part | Files |
+|------|-------|
+| Title bar | `UI/Terminal/SessionTitleBarView`, `SessionTitleBarActions` |
+| Session names and marks | `SidebarSessionRowText`, `AgentTaskTitle` (KouenCore), `NeedsUserMark` |
+| Need you | `UI/NeedYou/` |
+| Side panel and its browser | `UI/SidePanel/` (`BrowserPlacement`, `SideBrowserHost`, `FilesSectionView`) |
+| Text search in the file tree | `UI/FileTree/FileTreeTextMatches` |
+| Past sessions in `Cmd+P` | `PaletteHistoryLogic`, `PaletteHistoryCommands`, `PaletteHistoryPreview` |
+
 | Component | File | Notes |
 |-----------|------|-------|
 | Window shell | `MainWindowController` | Root window, chrome palette |
