@@ -101,44 +101,58 @@ final class NotificationCoordinator {
         }
     }
 
+    static func trackedAgents(in tab: Tab) -> [(SurfaceID, AgentSnapshot)] {
+        let liveSurfaces = Set(tab.rootPane.allSurfaceIDs())
+        if let paneAgents = tab.paneAgents, !paneAgents.isEmpty {
+            let entries = paneAgents.sorted(by: { $0.key < $1.key }).compactMap { key, agent -> (SurfaceID, AgentSnapshot)? in
+                guard let sid = UUID(uuidString: key), liveSurfaces.contains(sid) else { return nil }
+                return (sid, agent)
+            }
+            if !entries.isEmpty { return entries }
+        }
+        guard let agent = tab.agent,
+              let surfaceID = tab.rootPane.allSurfaceIDs().first
+        else { return [] }
+        return [(surfaceID, agent)]
+    }
+
     func pushAgentActivityNotifications(from snapshot: SessionSnapshot) {
         var live: Set<String> = []
         for workspace in snapshot.workspaces {
             for session in workspace.sessions {
                 for tab in session.tabs {
-                    guard let agent = tab.agent,
-                          let surfaceID = tab.rootPane.allSurfaceIDs().first
-                    else { continue }
-                    let key = surfaceID.uuidString
-                    live.insert(key)
-                    let previous = lastAgentActivity[key]
-                    lastAgentActivity[key] = agent.activity
+                    for (surfaceID, agent) in Self.trackedAgents(in: tab) {
+                        let key = surfaceID.uuidString
+                        live.insert(key)
+                        let previous = lastAgentActivity[key]
+                        lastAgentActivity[key] = agent.activity
 
-                    // Broadcast any activity change to kouen.events.
-                    if previous != agent.activity {
-                        NotificationBus.shared.postAgentStateChanged(
-                            surfaceID: key, activity: agent.activity.rawValue
-                        )
+                        // Broadcast any activity change to kouen.events.
+                        if previous != agent.activity {
+                            NotificationBus.shared.postAgentStateChanged(
+                                surfaceID: key, activity: agent.activity.rawValue
+                            )
+                        }
+
+                        // `.awaiting` is excluded: the agent is blocked on the user mid-task and may
+                        // still need the browser pane it opened to verify its work.
+                        if previous == .working && agent.activity == .idle {
+                            coord.splitPaneCoordinator.closeAgentBrowserPanes(origin: surfaceID)
+                        }
+
+                        let stopped = previous == .working
+                            && (agent.activity == .idle || agent.activity == .awaiting)
+                        guard stopped else { continue }
+                        if tab.status == .waiting { continue }
+                        if NSApp.isActive, surfaceID == coord.activeSurfaceID { continue }
+                        guard coord.settings.isEventEnabled(.agentFinished) else { continue }
+                        if let last = lastStopNotifyAt[key], Date().timeIntervalSince(last) < 30 { continue }
+                        lastStopNotifyAt[key] = Date()
+
+                        let folder = KouenDesign.pathDisplayName(tab.cwd)
+                        let title = "\(agent.kind.displayName) · \(folder)"
+                        deliverAgentAlert(event: .agentFinished, title: title, body: "Finished — waiting for you", surfaceID: surfaceID)
                     }
-
-                    // `.awaiting` is excluded: the agent is blocked on the user mid-task and may
-                    // still need the browser pane it opened to verify its work.
-                    if previous == .working && agent.activity == .idle {
-                        coord.splitPaneCoordinator.closeAgentBrowserPanes(origin: surfaceID)
-                    }
-
-                    let stopped = previous == .working
-                        && (agent.activity == .idle || agent.activity == .awaiting)
-                    guard stopped else { continue }
-                    if tab.status == .waiting { continue }
-                    if NSApp.isActive, surfaceID == coord.activeSurfaceID { continue }
-                    guard coord.settings.isEventEnabled(.agentFinished) else { continue }
-                    if let last = lastStopNotifyAt[key], Date().timeIntervalSince(last) < 30 { continue }
-                    lastStopNotifyAt[key] = Date()
-
-                    let folder = KouenDesign.pathDisplayName(tab.cwd)
-                    let title = "\(agent.kind.displayName) · \(folder)"
-                    deliverAgentAlert(event: .agentFinished, title: title, body: "Finished — waiting for you", surfaceID: surfaceID)
                 }
             }
         }
