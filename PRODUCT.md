@@ -22,7 +22,7 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - **Daemon-persisted sessions/panes** — survive window close, remote/headless SSH
 - **kouen-mcp** — embedded browser with MCP control, scriptable via JavaScriptCore
 - **Multi-agent awareness** — Agents/Tasks/Board UI, per-agent status/color tinting
-- **Session-first layout (opt-in)** — the left list holds only sessions, named after their task; `N need you` lists the ones that wait or failed with the reason; Files, Changes, Checks, Browser and Automations of the current session sit in one side panel; `⌘P` searches everything, past sessions included. Settings → Appearance, after a restart
+- **Session-first layout (default)** — the left list holds only sessions, named after their task; `N need you` lists the ones that wait or failed with the reason; Files, Changes, Checks, Browser and Automations of the current session sit in one side panel; `⌘P` searches everything, past sessions included. The old layout with tabs is a switch in Settings → Appearance
 - Built-in code editor + LSP (21 languages)
 - Sidebar Git workflows, Recipes/Composer/zoxide picker, hint mode
 - One behavior, no modes: sessions persist across quit; optional command prefix (off by default) with panes, copy mode and status line

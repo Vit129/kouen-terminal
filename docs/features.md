@@ -40,8 +40,8 @@ None of this is a knock on the original — it's a different, more actively-main
 
 ## Session-first layout
 
-One place to see which agent needs you, for many sessions at once. It is off by default: turn on
-**Settings -> Appearance -> Session-first layout** and restart Kouen. The terminal itself is the same in both layouts.
+One place to see which agent needs you, for many sessions at once. It is the default. The old layout
+with tabs is still there: turn off **Settings -> Appearance -> Session-first layout** and restart Kouen. The terminal itself is the same in both.
 
 - **Left: sessions only.** Each row is named after its task: your own name, else the first prompt you typed. Agent icons
   are dimmed while the agent rests; a yellow dot means it waits for you, a red dot that it failed. `⌘\` hides the list.

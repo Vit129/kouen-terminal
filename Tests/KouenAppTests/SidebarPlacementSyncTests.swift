@@ -135,9 +135,11 @@ final class SidebarPlacementSyncTests: XCTestCase {
             vc.setSidebarVisible(true, animated: false)
 
             // Bug reproduced would leave content pane at the full 1000pt (sidebar
-            // effectively still 0-width/invisible). Fixed behavior clamps to the same
-            // 200pt floor `SplitChromeDelegate` enforces on manual drags.
-            XCTAssertEqual(vc.contentVC.view.frame.width, 1000 - 200, accuracy: 1)
+            // effectively still 0-width/invisible). The old layout clamps to the same 200pt
+            // floor `SplitChromeDelegate` enforces on manual drags; the session-first
+            // sidebar has a fixed width and never reads the saved one.
+            let expected = SidebarSessionRowMenu.sessionFirstAtLaunch ? KouenDesign.sidebarWidth : 200
+            XCTAssertEqual(vc.contentVC.view.frame.width, 1000 - expected, accuracy: 1)
         }
     }
 

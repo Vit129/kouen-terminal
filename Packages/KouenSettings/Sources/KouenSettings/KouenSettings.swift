@@ -366,7 +366,7 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         transparentTitlebar: Bool = true,
         sidebarVisible: Bool = true,
         sidebarOnRight: Bool = false,
-        sessionFirstLayout: Bool = false,
+        sessionFirstLayout: Bool = true,
         sidebarCollapsedOnLaunch: Bool = false,
         sidebarWidth: Float? = nil,
         restoreWindowSize: Bool = false,

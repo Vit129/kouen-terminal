@@ -499,7 +499,7 @@ Or configure a single agent via **Settings ▸ Agents** — each supported agent
 > not wired into the UI; `WorkspacePillButton` / `WorkspaceSwitcherPanelView` stay in
 > `KouenSidebarPanelViewController` for easy re-enable).
 
-**Session-first layout** (`KouenSettings.sessionFirstLayout`, default off; `SidebarSessionRowMenu.sessionFirstAtLaunch` holds the value read at launch, so a change needs a restart). What the diagram above calls the tab bar is then the title bar, and the side panel sits right of the terminal. Behaviour and rules: [DESIGN.md](../DESIGN.md). Both layouts must keep working.
+**Session-first layout** (`KouenSettings.sessionFirstLayout`, on by default; `SidebarSessionRowMenu.sessionFirstAtLaunch` holds the value read at launch, so a change needs a restart). The diagram above shows the old layout; with this one the tab bar is a title bar, the sidebar holds only sessions, and the side panel sits right of the terminal. Behaviour and rules: [DESIGN.md](../DESIGN.md). Both layouts must keep working.
 
 | Part | Files |
 |------|-------|

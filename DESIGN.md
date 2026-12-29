@@ -91,7 +91,7 @@ Source: `KouenDesign.swift`
 - List every changed file with its folder and its added and removed line counts to the left of the diff, or above it when the panel is narrower than 440 points. "N of M viewed" and Mark viewed sit above the diff; Mark viewed goes to the next file still to view, and a file that changes again counts as not viewed. Added and removed lines are tinted across the full width. The diff follows file changes live and jumps to the file that just changed until the user picks one; it holds still while a comment is being written.
 - Click a line or Shift-click within a hunk to select a range. Keep comments visible through refresh and expose Resolve and Reattach actions.
 
-## Session-first layout (approved direction, built in steps)
+## Session-first layout (the default)
 
 Problem: with many tabs open, tabs and sidebar say where a session is, not what it is doing, so finding the agent that waits means cycling through tabs. Kouen stays a terminal; this changes how sessions are named, listed and answered. Mock: https://claude.ai/artifact/5b5HWLmvtjsj5T2NaBiQ9t (private).
 
@@ -114,7 +114,7 @@ Steps, each usable alone and shipped alone:
 | 5 | Files and Changes show the old and the new lines, of the whole file or only around the changes | Built, not yet seen on screen |
 | 6 | Browser and Automations join the side panel, History joins the search window; the sidebar lists only sessions | Built, not yet seen on screen |
 
-Steps 4-6 sit behind one setting, `sessionFirstLayout` (Settings › Appearance, off by default, read once at launch), so the old layout stays one click away while the new one is tried.
+Steps 4-6 sit behind one setting, `sessionFirstLayout` (Settings › Appearance, on by default, read once at launch), so the old layout stays one click away.
 
 ### Side panel (steps 4-6)
 

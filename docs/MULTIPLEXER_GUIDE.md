@@ -98,8 +98,8 @@ readable without manual renaming.
 
 ## 5. Sessions and workspaces
 
-Sessions are the sidebar rows; each has its own tab strip. The session-first layout
-([features.md](features.md#session-first-layout)) shows a title bar instead of the strip: one session, split into panes. **Sessions are always visible** in the
+Sessions are the sidebar rows. The default layout ([features.md](features.md#session-first-layout)) shows a
+title bar with the current session, split into panes; the old layout gives each session its own tab strip. **Sessions are always visible** in the
 sidebar rather than something you "attach" to one at a time.
 
 - New session / workspace from the sidebar `+`, the palette, or `kouen-cli new-session` /

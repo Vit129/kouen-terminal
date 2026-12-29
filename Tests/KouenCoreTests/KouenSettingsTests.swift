@@ -34,15 +34,15 @@ final class KouenSettingsTests: XCTestCase {
         }
     }
 
-    func testSessionFirstLayoutIsOffUntilTurnedOn() throws {
-        XCTAssertFalse(KouenSettings().sessionFirstLayout)
+    func testSessionFirstLayoutIsOnUnlessTurnedOff() throws {
+        XCTAssertTrue(KouenSettings().sessionFirstLayout)
         try withTemporaryKouenHome { root in
             try KouenPaths.ensureDirectories()
             let file = root.appendingPathComponent("settings.json")
             try Data(#"{ "fontSize": 14 }"#.utf8).write(to: file)
-            XCTAssertFalse(KouenSettings.load().sessionFirstLayout)
-            try Data(#"{ "fontSize": 14, "sessionFirstLayout": true }"#.utf8).write(to: file)
             XCTAssertTrue(KouenSettings.load().sessionFirstLayout)
+            try Data(#"{ "fontSize": 14, "sessionFirstLayout": false }"#.utf8).write(to: file)
+            XCTAssertFalse(KouenSettings.load().sessionFirstLayout, "the old layout stays available")
         }
     }
 
