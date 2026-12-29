@@ -398,18 +398,48 @@ final class SessionLifecycleService {
         coord.syncFromDaemon()
     }
 
+    /// Asks before closing `count` other tabs, like the sidebar's "Close other sessions".
+    /// Override in tests to avoid the modal.
+    var confirmCloseOtherTabs: (_ count: Int) -> Bool = { count in
+        let alert = NSAlert()
+        alert.messageText = "Close \(count) other tab\(count == 1 ? "" : "s")?"
+        alert.informativeText = "Their running shells will be closed, pinned tabs too. This can't be undone."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Close Others")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons[0].keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = ""
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     func closeOtherTabs(keeping keepID: TabID) {
-        guard let workspace = coord.snapshot.activeWorkspace, let session = workspace.activeSession else { return }
-        let others = session.tabs.filter { $0.id != keepID }
-        guard !others.isEmpty else { return }
-        coord.splitPaneCoordinator.disposeBrowserPanes(in: others)
-        for tab in others {
+        guard let workspace = coord.snapshot.activeWorkspace,
+              let keptSession = workspace.sessions.first(where: { $0.tabs.contains(where: { $0.id == keepID }) })
+        else { return }
+        let otherSessions = workspace.sessions.filter { $0.id != keptSession.id }
+        let otherTabs = keptSession.tabs.filter { $0.id != keepID }
+        guard !otherSessions.isEmpty || !otherTabs.isEmpty else { return }
+
+        let tabsToClose = otherSessions.flatMap(\.tabs) + otherTabs
+        guard confirmCloseOtherTabs(tabsToClose.count) else { return }
+        coord.splitPaneCoordinator.disposeBrowserPanes(in: tabsToClose)
+        for tab in tabsToClose {
             for surfaceID in tab.rootPane.allSurfaceIDs() {
                 coord.terminalHosts.removeHost(for: surfaceID)
             }
+        }
+        for session in otherSessions {
+            coord.requestDaemon(.closeSession(sessionID: session.id))
+        }
+        for tab in otherTabs {
             coord.requestDaemon(.closeTab(tabID: tab.id))
         }
-        coord.selectTab(workspaceID: workspace.id, tabID: keepID)
+        if workspace.activeSessionID != keptSession.id {
+            coord.selectSession(workspaceID: workspace.id, sessionID: keptSession.id)
+        }
+        if keptSession.activeTabID != keepID {
+            coord.selectTab(workspaceID: workspace.id, tabID: keepID)
+        }
         coord.syncFromDaemon()
     }
 

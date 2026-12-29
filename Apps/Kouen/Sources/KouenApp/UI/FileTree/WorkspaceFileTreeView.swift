@@ -74,13 +74,19 @@ final class WorkspaceFileTreeView: NSView {
             let coordinator = SessionCoordinator.shared
             let action = coordinator.settings.fileClickAction
             if action == "terminalOnly" {
+                guard let command = FileTreeShellCommand.openCommand(action: "open", path: path) else {
+                    DisplayMessage.show(FileTreeShellCommand.refusedMessage(for: path))
+                    return
+                }
                 coordinator.splitActivePane(direction: .horizontal)
                 guard let surfaceID = coordinator.activeSurfaceID else { return }
-                let command = "open \(path)\r"
                 coordinator.requestDaemon(.sendData(surfaceID: surfaceID.uuidString, data: Data(command.utf8), origin: .human))
             } else if action == "vi" || action == "cat" {
+                guard let cmd = FileTreeShellCommand.openCommand(action: action, path: path) else {
+                    DisplayMessage.show(FileTreeShellCommand.refusedMessage(for: path))
+                    return
+                }
                 guard let surfaceID = coordinator.activeSurfaceID else { return }
-                let cmd = action == "vi" ? "vi \(path)\r" : "cat \(path)\r"
                 coordinator.requestDaemon(.sendData(surfaceID: surfaceID.uuidString, data: Data(cmd.utf8), origin: .human))
             } else {
                 self.onFilePreview?(node)

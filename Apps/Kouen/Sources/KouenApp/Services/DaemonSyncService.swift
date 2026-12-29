@@ -342,6 +342,7 @@ final class DaemonSyncService {
     var noteDaemonErrorForTest: ((Error) -> Void)?
     var syncFetchSnapshotForTest: (() throws -> SessionSnapshot)?
     var asyncFetchSnapshotForTest: (() async throws -> SessionSnapshot)?
+    var requestForTest: ((IPCRequest) -> IPCResponse?)?
 
     @discardableResult
     func sync(metadataOnly: Bool = false) -> Bool {
@@ -591,6 +592,7 @@ final class DaemonSyncService {
 
     @discardableResult
     func request(_ request: IPCRequest) -> IPCResponse? {
+        if let hook = requestForTest { return hook(request) }
         do {
             return try daemon.request(request)
         } catch {

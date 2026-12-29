@@ -89,8 +89,7 @@ final class MainExecutor: CommandExecutor {
             }
         case .renameWindow(let newName):
             if let newName, let tabID = coordinator.snapshot.activeWorkspace?.activeTab?.id {
-                coordinator.requestDaemon(.renameTab(tabID: tabID, name: newName))
-                coordinator.syncFromDaemon()
+                coordinator.applyRenameTab(tabID: tabID, rawName: newName)
             } else {
                 coordinator.beginRenameActiveTab()
             }
@@ -473,20 +472,15 @@ final class MainExecutor: CommandExecutor {
                 return
             }
             let cwd = context?.cwd ?? FileManager.default.currentDirectoryPath
-            let expanded = (path as NSString).expandingTildeInPath
-            let resolved = expanded.hasPrefix("/") ? expanded : (cwd + "/" + expanded)
-            let url = URL(fileURLWithPath: resolved, isDirectory: true)
-            let canonical = url.standardized.path
-            // If the path exists on disk, cd directly. Otherwise ask zoxide.
-            let target: String
-            if FileManager.default.fileExists(atPath: canonical) {
-                target = canonical
-            } else if let zResult = Self.zoxideQuery(path) {
-                target = zResult
-            } else {
-                target = canonical
+            guard let cmd = FileTreeShellCommand.resolveCDCommand(
+                rawPath: path,
+                cwd: cwd,
+                zoxideQuery: Self.zoxideQuery
+            ) else {
+                DisplayMessage.show(FileTreeShellCommand.refusedMessage(for: path))
+                return
             }
-            coordinator.requestDaemon(.sendKeys(surfaceID: surfaceID.uuidString, keys: ["cd \(target)", "Enter"], origin: .human))
+            coordinator.requestDaemon(.sendKeys(surfaceID: surfaceID.uuidString, keys: [cmd, "Enter"], origin: .human))
         case let .mark(name, path):
             throw CommandExecutionError.unsupportedInThisContext("mark '\(name)' '\(path)' not supported in GUI context yet")
         case let .view(path):

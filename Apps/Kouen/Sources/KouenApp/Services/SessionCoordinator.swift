@@ -403,7 +403,11 @@ final class SessionCoordinator: NSObject {
     var markedSurfaceID: SurfaceID? { activePaneService.markedSurfaceID }
     func reassertMarkedPane() { activePaneService.reassertMarkedPane() }
     func setSynchronizePanes(_ on: Bool?) { activePaneService.setSynchronizePanes(on) }
+    var manuallyRenamedTabIDs: Set<TabID> { activePaneService.manuallyRenamedTabIDs }
     func adoptSynchronizeOptions() { activePaneService.adoptSynchronizeOptions() }
+    @discardableResult func applyRenameTab(tabID: TabID, rawName: String) -> Bool {
+        activePaneService.applyRenameTab(tabID: tabID, rawName: rawName)
+    }
     func refreshSyncSiblings() { activePaneService.refreshSyncSiblings() }
     func zoomActivePane() { activePaneService.zoomActivePane() }
     func cycleActivePane(forward: Bool) { activePaneService.cycleActivePane(forward: forward) }
@@ -673,7 +677,43 @@ final class SessionCoordinator: NSObject {
     }
 
     func beginRenameActiveTab() {
-        NotificationCenter.default.post(name: NotificationBus.shared.snapshotChanged, object: nil, userInfo: ["beginRenameActiveTab": true])
+        guard let tabID = snapshot.activeWorkspace?.activeTab?.id else { return }
+        beginRenameTab(tabID: tabID)
+    }
+
+    func beginRenameTab(tabID: TabID, prompt: ((String) -> String?)? = nil) {
+        guard let tab = snapshot.workspaces
+            .flatMap(\.sessions)
+            .flatMap(\.tabs)
+            .first(where: { $0.id == tabID })
+        else { return }
+        let current = tabDisplayTitle(tab, manuallyRenamedTabIDs: manuallyRenamedTabIDs)
+        if let prompt {
+            if let entered = prompt(current) {
+                _ = applyRenameTab(tabID: tabID, rawName: entered)
+            }
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Rename Tab"
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = current
+        field.selectText(nil)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        let handleResponse: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            _ = self?.applyRenameTab(tabID: tabID, rawName: field.stringValue)
+        }
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            alert.beginSheetModal(for: window) { response in
+                Task { @MainActor in handleResponse(response) }
+            }
+        } else {
+            handleResponse(alert.runModal())
+        }
     }
 
     private var preToggleBackgroundOpacity: Float?

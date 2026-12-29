@@ -394,7 +394,11 @@ enum CommandPaletteController {
             ) {
                 // cd active terminal to this directory (IDE-like Switch Project).
                 if let surfaceID = coordinator.activeSurfaceID {
-                    coordinator.requestDaemon(.sendKeys(surfaceID: surfaceID.uuidString, keys: ["cd \(capturedRoot.shellQuoted)", "Enter"], origin: .human))
+                    guard let cmd = FileTreeShellCommand.cdCommand(path: capturedRoot) else {
+                        DisplayMessage.show(FileTreeShellCommand.refusedMessage(for: capturedRoot))
+                        return
+                    }
+                    coordinator.requestDaemon(.sendKeys(surfaceID: surfaceID.uuidString, keys: [cmd, "Enter"], origin: .human))
                 } else if let wsID = coordinator.snapshot.activeWorkspaceID {
                     coordinator.addSession(to: wsID, cwd: capturedRoot)
                 }

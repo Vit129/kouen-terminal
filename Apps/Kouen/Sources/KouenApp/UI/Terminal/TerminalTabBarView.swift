@@ -692,10 +692,10 @@ private struct TabPillView: View {
             }
             Divider()
             Button("Split Right") {
-                model.delegate?.tabBarDidRequestSplit(tabID: tab.id, direction: .vertical)
+                model.delegate?.tabBarDidRequestSplit(tabID: tab.id, direction: TabMenuSplitAction.right.direction)
             }
             Button("Split Down") {
-                model.delegate?.tabBarDidRequestSplit(tabID: tab.id, direction: .horizontal)
+                model.delegate?.tabBarDidRequestSplit(tabID: tab.id, direction: TabMenuSplitAction.down.direction)
             }
             Divider()
             Button("Open Lazygit on Right (⌘G)") {
@@ -889,8 +889,25 @@ private struct TabBarInlineIconButtonStyle: ButtonStyle {
     }
 }
 
+enum TabMenuSplitAction {
+    case right
+    case down
+
+    var direction: SplitDirection {
+        switch self {
+        case .right: return .horizontal
+        case .down: return .vertical
+        }
+    }
+}
+
 @MainActor
-func tabDisplayTitle(_ tab: Tab) -> String {
+func tabDisplayTitle(_ tab: Tab, manuallyRenamedTabIDs: Set<TabID> = SessionCoordinator.shared.manuallyRenamedTabIDs) -> String {
+    let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    if manuallyRenamedTabIDs.contains(tab.id), !title.isEmpty {
+        return title
+    }
+
     if let parentRepo = tab.parentRepoPath?.trimmingCharacters(in: .whitespacesAndNewlines),
        !parentRepo.isEmpty {
         return ProjectGroupResolver.projectGroupDisplayName(forRootPath: parentRepo)
@@ -901,7 +918,6 @@ func tabDisplayTitle(_ tab: Tab) -> String {
         return ProjectGroupResolver.projectGroupDisplayName(forRootPath: cwd)
     }
 
-    let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
     return title.isEmpty ? "Shell" : title
 }
 

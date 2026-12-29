@@ -289,10 +289,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
     }
 
     func tabBarDidRequestRename(tabID: TabID) {
-        let coordinator = SessionCoordinator.shared
-        guard let workspaceID = coordinator.snapshot.activeWorkspaceID else { return }
-        coordinator.selectTab(workspaceID: workspaceID, tabID: tabID)
-        coordinator.beginRenameActiveTab()
+        SessionCoordinator.shared.beginRenameTab(tabID: tabID)
     }
 
     func tabBarDidRequestSplit(tabID: TabID, direction: SplitDirection) {

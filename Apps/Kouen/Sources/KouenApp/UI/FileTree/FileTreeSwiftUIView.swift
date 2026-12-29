@@ -19,6 +19,70 @@ final class FileTreeNode: Identifiable {
         self.children = node.isDirectory ? [] : nil
     }
 
+    static func handleExpansionChange(
+        expanded: Bool,
+        onTreeStructureChange: () -> Void,
+        loadChildren: () -> Void
+    ) {
+        onTreeStructureChange()
+        if expanded {
+            loadChildren()
+        }
+    }
+
+    static func applyLoadedChildren(
+        to node: FileTreeNode,
+        childNodes: [FileNode],
+        onTreeStructureChange: () -> Void
+    ) {
+        guard node.children?.isEmpty == true else { return }
+        node.children = childNodes.map { FileTreeNode(node: $0) }
+        onTreeStructureChange()
+    }
+
+    static func applyReconciledChildren(
+        to node: FileTreeNode,
+        fresh: [FileNode],
+        onTreeStructureChange: () -> Void
+    ) {
+        let existingByID = Dictionary(uniqueKeysWithValues: (node.children ?? []).map { ($0.id, $0) })
+        node.children = fresh.map { existingByID[$0.id] ?? FileTreeNode(node: $0) }
+        onTreeStructureChange()
+    }
+
+    /// Reconciles already-loaded subfolders (expanded or previously loaded and collapsed)
+    /// when `scanOptions` changes, preserving existing `FileTreeNode` identity (RL-040).
+    @discardableResult
+    static func reconcileLoadedSubtrees(
+        in nodes: [FileTreeNode],
+        expand: (FileNode, [String: GitStatusType], FileTreeScanOptions) async throws -> [FileNode],
+        gitStatus: [String: GitStatusType],
+        options: FileTreeScanOptions
+    ) async -> [FileTreeNode] {
+        var retired: [FileTreeNode] = []
+        for node in nodes where node.node.isDirectory {
+            guard !Task.isCancelled else { return retired }
+            let hasLoadedChildren = node.children?.isEmpty == false
+            guard node.isExpanded || hasLoadedChildren else { continue }
+            guard let fresh = try? await expand(node.node, gitStatus, options) else { continue }
+            let existingChildren = node.children ?? []
+            let existingByID = Dictionary(existingChildren.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let nextChildren = fresh.map { existingByID[$0.id] ?? FileTreeNode(node: $0) }
+            retired.append(contentsOf: existingChildren.filter { existing in
+                !nextChildren.contains { $0 === existing }
+            })
+            node.children = nextChildren
+            let nestedRetired = await reconcileLoadedSubtrees(
+                in: nextChildren,
+                expand: expand,
+                gitStatus: gitStatus,
+                options: options
+            )
+            retired.append(contentsOf: nestedRetired)
+        }
+        return retired
+    }
+
     static func buildSearchTree(
         from rawNodes: [FileNode],
         rootPath: String,
@@ -147,6 +211,7 @@ struct FileTreeSwiftUIView: View {
     @State private var retiredNodes: [FileTreeNode] = []
     /// Kept alive across expands so child nodes inherit the same status map.
     @State private var currentGitStatus: [String: GitStatusType] = [:]
+    @State private var lastLoadedScanOptions: FileTreeScanOptions?
     /// Coalesces bursts of `scheduleLoadRoot()` calls (e.g. rapid `.fileTreeDidChange`
     /// notifications) into a single `loadRoot()` — see its doc comment.
     @State private var pendingLoadTask: Task<Void, Never>?
@@ -279,7 +344,8 @@ struct FileTreeSwiftUIView: View {
                             gitStatus: currentGitStatus,
                             keyboard: keyboard,
                             onPreview: onPreview,
-                            isSearching: !trimmedSearchText.isEmpty
+                            isSearching: !trimmedSearchText.isEmpty,
+                            onTreeStructureChange: { updateVisiblePaths() }
                         )
                     }
                 }
@@ -531,9 +597,11 @@ struct FileTreeSwiftUIView: View {
     private func loadRoot() async {
         let taskRootPath = rootPath
         let taskSessionID = sessionID
+        let taskScanOptions = scanOptions
+        let scanOptionsChanged = lastLoadedScanOptions != nil && lastLoadedScanOptions != taskScanOptions
         let statusProvider = GitStatusProvider()
         async let gitStatusTask  = statusProvider.status(rootPath: rootPath)
-        async let rawNodesTask   = (try? watcher.scan(rootPath: rootPath, options: scanOptions)) ?? []
+        async let rawNodesTask   = (try? watcher.scan(rootPath: rootPath, options: taskScanOptions)) ?? []
         async let branchTask     = getCurrentBranch()
         let (status, rawNodes, branch) = await (gitStatusTask, rawNodesTask, branchTask)
 
@@ -569,11 +637,28 @@ struct FileTreeSwiftUIView: View {
             }
         }
         rootNodes = reconciled
+        var removedNodes = Array(existingByID.values.filter { existing in
+            !reconciled.contains { $0 === existing }
+        })
+        if scanOptionsChanged {
+            let subtreeRetired = await FileTreeNode.reconcileLoadedSubtrees(
+                in: reconciled,
+                expand: { node, status, opts in
+                    try await watcher.expand(node: node, gitStatus: status, options: opts)
+                },
+                gitStatus: status,
+                options: taskScanOptions
+            )
+            removedNodes.append(contentsOf: subtreeRetired)
+            guard rootPath == taskRootPath, sessionID == taskSessionID else { return }
+        }
+        // Remembered only after every loaded folder was refreshed: a cancelled load leaves the rest to the next one.
+        if !Task.isCancelled { lastLoadedScanOptions = taskScanOptions }
         // Auto-expand single top-level folder so the user isn't faced with a lone collapsed root folder
         if reconciled.count == 1, let singleFolder = reconciled.first, singleFolder.node.isDirectory, !singleFolder.isExpanded {
             if singleFolder.children == nil || singleFolder.children?.isEmpty == true {
                 singleFolder.isLoadingChildren = true
-                if let children = try? await watcher.expand(node: singleFolder.node, gitStatus: currentGitStatus, options: scanOptions),
+                if let children = try? await watcher.expand(node: singleFolder.node, gitStatus: currentGitStatus, options: taskScanOptions),
                    singleFolder.children == nil || singleFolder.children?.isEmpty == true {
                     singleFolder.children = children.map { FileTreeNode(node: $0) }
                 }
@@ -584,9 +669,7 @@ struct FileTreeSwiftUIView: View {
         updateVisiblePaths()
         // RL-040: Keep removed nodes alive until the next render cycle completes,
         // preventing SwiftUI closures from dereferencing freed @Observable objects.
-        retiredNodes = Array(existingByID.values.filter { existing in
-            !reconciled.contains { $0 === existing }
-        })
+        retiredNodes = removedNodes
         Task { @MainActor in retiredNodes = [] }
         if !trimmedSearchText.isEmpty {
             await loadSearchResults(query: trimmedSearchText)
@@ -853,6 +936,7 @@ private struct NodeRow: View {
     let keyboard: FileTreeKeyboardState
     let onPreview: (FileNode) -> Void
     let isSearching: Bool
+    let onTreeStructureChange: () -> Void
 
     /// Debounces `reconcileChildren()` the same way `FileTreeSwiftUIView.scheduleLoadRoot()`
     /// debounces the root scan — see `reconcileChildren()`'s doc comment for why this exists.
@@ -899,7 +983,8 @@ private struct NodeRow: View {
                         gitStatus: gitStatus,
                         keyboard: keyboard,
                         onPreview: onPreview,
-                        isSearching: false
+                        isSearching: false,
+                        onTreeStructureChange: onTreeStructureChange
                     )
                 }
             } label: {
@@ -911,7 +996,11 @@ private struct NodeRow: View {
                         // Double-click folder → cd terminal to this path
                         let coord = SessionCoordinator.shared
                         if let surfaceID = coord.activeSurfaceID {
-                            coord.requestDaemon(.sendKeys(surfaceID: surfaceID.uuidString, keys: ["cd \(node.node.path)", "Enter"], origin: .human))
+                            guard let cmd = FileTreeShellCommand.cdCommand(path: node.node.path) else {
+                                DisplayMessage.show(FileTreeShellCommand.refusedMessage(for: node.node.path))
+                                return
+                            }
+                            coord.requestDaemon(.sendKeys(surfaceID: surfaceID.uuidString, keys: [cmd, "Enter"], origin: .human))
                         }
                     }
                     .onTapGesture {
@@ -923,9 +1012,11 @@ private struct NodeRow: View {
                 // Keep loaded children in memory on collapse — DisclosureGroup already
                 // hides them visually. Wiping here used to reset any nested subfolder's
                 // own isExpanded state every time the parent was reopened.
-                if expanded {
-                    Task { await loadChildren() }
-                }
+                FileTreeNode.handleExpansionChange(
+                    expanded: expanded,
+                    onTreeStructureChange: onTreeStructureChange,
+                    loadChildren: { Task { await loadChildren() } }
+                )
             }
             // h/l expand/collapse via keyboard navigator
             .onChange(of: keyboard.focusedPath) { _, focused in
@@ -1163,8 +1254,7 @@ private struct NodeRow: View {
         defer { node.isLoadingChildren = false }
         do {
             let childNodes = try await watcher.expand(node: node.node, gitStatus: gitStatus, options: scanOptions)
-            guard node.children?.isEmpty == true else { return }
-            node.children = childNodes.map { FileTreeNode(node: $0) }
+            FileTreeNode.applyLoadedChildren(to: node, childNodes: childNodes, onTreeStructureChange: onTreeStructureChange)
         } catch {
             if node.children?.isEmpty == true {
                 node.children = []
@@ -1194,8 +1284,7 @@ private struct NodeRow: View {
         guard node.isExpanded,
               let fresh = try? await watcher.expand(node: node.node, gitStatus: gitStatus, options: scanOptions)
         else { return }
-        let existingByID = Dictionary(uniqueKeysWithValues: (node.children ?? []).map { ($0.id, $0) })
-        node.children = fresh.map { existingByID[$0.id] ?? FileTreeNode(node: $0) }
+        FileTreeNode.applyReconciledChildren(to: node, fresh: fresh, onTreeStructureChange: onTreeStructureChange)
     }
 
     private func openFile() {
@@ -1214,16 +1303,12 @@ private struct NodeRow: View {
                 ?? NSApp.mainWindow?.contentViewController as? MainSplitViewController else { return }
             split.contentVC.openFileTab(path: node.node.path)
         } else {
+            guard let cmd = FileTreeShellCommand.openCommand(action: action, path: node.node.path) else {
+                DisplayMessage.show(FileTreeShellCommand.refusedMessage(for: node.node.path))
+                return
+            }
             coordinator.splitActivePane(direction: .horizontal)
             guard let surfaceID = coordinator.activeSurfaceID else { return }
-            let cmd: String
-            if action == "vi" {
-                cmd = "vi \(node.node.path)\r"
-            } else if action == "cat" {
-                cmd = "cat \(node.node.path)\r"
-            } else {
-                cmd = "open \(node.node.path)\r"
-            }
             coordinator.requestDaemon(.sendData(surfaceID: surfaceID.uuidString, data: Data(cmd.utf8), origin: .human))
         }
     }
@@ -1258,7 +1343,10 @@ final class BranchSwitchHelper: NSObject {
             GitRunner.shared.execute(args, in: dir, timeout: timeout)
         },
         notify: @escaping @MainActor (String) -> Void = { DisplayMessage.show($0) },
-        onSuccess: @escaping @MainActor () -> Void = { SessionCoordinator.shared.syncFromDaemon() }
+        onSuccess: @escaping @MainActor () -> Void = {
+            NotificationCenter.default.post(name: .fileTreeDidChange, object: nil)
+            SessionCoordinator.shared.syncFromDaemon()
+        }
     ) {
         Task.detached(priority: .userInitiated) {
             let res = execute(["checkout", branch], rootPath, Self.checkoutTimeout)
