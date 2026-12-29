@@ -415,6 +415,17 @@ private struct PaletteView: View {
                             .accessibilityHidden(true)
                     }
                 }
+                Button { model.close() } label: {
+                    Image(systemName: "xmark")
+                        .font(KouenDesign.Typography.SUI.caption)
+                        .foregroundStyle(Color(nsColor: c.textSecondary))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Close (esc)")
+                .accessibilityLabel("Close search")
+                .accessibilityIdentifier("btn_close_commandPalette")
             }
             .font(.system(size: 15))
             .padding(.horizontal, 18)
