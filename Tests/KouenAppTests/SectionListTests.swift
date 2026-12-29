@@ -112,6 +112,34 @@ final class SectionListTests: XCTestCase {
         XCTAssertFalse(workbench.isSectionVisible(.files))
     }
 
+    /// The files of the last launch come back before the window hands over the tree.
+    func testTreeArrivingAfterRestoredFilesIsShownWithThem() throws {
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 1200, height: 800))
+        let (terminal, divider) = (NSView(), NSView())
+        container.addSubview(terminal)
+        container.addSubview(divider)
+        let files = FilePreviewCoordinator(
+            containerView: container, terminalHost: terminal, tabBarDivider: divider, sessionFirstLayout: true
+        )
+        files.setupInitialLeadingConstraint()
+        files.switchToTab(tabID: "t")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).txt")
+        try Data("a".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        files.openFileTab(path: url.path)
+
+        let tree = NSView()
+        files.fileTreeView = tree
+        let section = try XCTUnwrap(files.filesContentViewForTesting as? FilesSectionView)
+        XCTAssertTrue(tree.isDescendant(of: container) && !tree.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(section.showsEditor)
+        XCTAssertEqual(files.currentFilePath, url.path)
+
+        files.switchToTab(tabID: "other")
+        files.openFilesSection()
+        XCTAssertFalse(section.showsEditor, "a file of another session must not stay on screen")
+    }
+
     func testPanelAlwaysShowsAllTabsAndAsksToOpenAClosedOne() {
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 1200, height: 800))
         let (terminal, divider) = (NSView(), NSView())

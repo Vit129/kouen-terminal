@@ -37,7 +37,9 @@ final class FilePreviewCoordinator {
     private var checksViewsByTab: [String: NSHostingView<ReviewChecksView>] = [:]
     private var changedFileCounts: [String: Int] = [:]
     /// The sidebar's file tree, shown in the Files section of the session-first layout.
-    var fileTreeView: NSView?
+    var fileTreeView: NSView? {
+        didSet { rebuildFilesContentWithTree() }
+    }
     private let reviewTabID = UUID()
     private var reviewDrafts: [String: [String: ReviewDraft]] = [:]
     private var documentReviewDrafts: [String: [String: DocumentReviewDraft]] = [:]
@@ -652,6 +654,17 @@ final class FilePreviewCoordinator {
         fileEditorTabBar = tabBarView
         fileEditorView = editor
         filesContentView = wrapper
+    }
+
+    /// The files of the last launch are restored before the window hands over the tree.
+    private func rebuildFilesContentWithTree() {
+        guard workbench != nil, fileTreeView != nil,
+              let filesContentView, !(filesContentView is FilesSectionView) else { return }
+        captureActiveTabBuffer()
+        fileEditorView?.teardown()
+        self.filesContentView = nil
+        openFilesContent()
+        loadActiveFileTab()
     }
 
     func showFileEditorSplit() {
