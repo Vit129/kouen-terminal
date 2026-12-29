@@ -12,6 +12,7 @@ final class PaneLifecycleManager {
     private(set) var paneContainer: PaneContainerView?
     private var lastStructureKey = ""
     private var containerCache: [String: PaneContainerView] = [:] // tabID → cached container
+    private var containerStructureKeys: [String: String] = [:] // tabID → full per-tab pane structure key
     private var activeTabID: String?
     var pendingReload: Bool?
 
@@ -35,7 +36,8 @@ final class PaneLifecycleManager {
 
         let displayNode = zoomedNode(for: tab) ?? tab.rootPane
         let paneStructureKey = paneKey(displayNode)
-        let key = "\(coordinator.structureRevision)|\(workspace.id)|\(tab.id)|\(tab.zoomedPaneID?.uuidString ?? "all")|\(paneStructureKey)"
+        let tabStructureKey = "\(workspace.id)|\(tab.id)|\(tab.zoomedPaneID?.uuidString ?? "all")|\(paneStructureKey)"
+        let key = "\(coordinator.structureRevision)|\(tabStructureKey)"
         guard force || key != lastStructureKey else {
             paneContainer?.refreshChrome(snapshot: coordinator.snapshot)
             return
@@ -47,14 +49,24 @@ final class PaneLifecycleManager {
         // just swap visibility. Guard `cached !== paneContainer` ensures we only take
         // this path for tab-switch restores, not for in-place structural changes
         // (e.g. adding a browser pane) where a full rebuild is required.
+        var evictedBrowserPanes: [PaneID: BrowserPaneView] = [:]
         if !force, let cached = containerCache[tabID], cached !== paneContainer, cached.superview == terminalHost {
-            // Validate that every expected terminal surface is still present in the cached
-            // container. Hosts are shared single-instance per surfaceID — any other tab's
-            // build can silently steal a host via addSubview, leaving the cache empty.
-            // A stale structure (new split added while hidden) also fails this check.
+            // Require the full per-tab pane structure (terminals, browser panes, split
+            // layout, and zoom) plus exact surface/browser-pane sets to match. Hosts are
+            // shared single-instance per surfaceID, and browser/close/zoom changes can
+            // happen while a tab is hidden.
             let expectedSurfaces = Set(displayNode.allSurfaceIDs())
+            let expectedBrowserPanes = Set(displayNode.allBrowserLeaves().map(\.id))
             let cachedHosts = cached.collectTerminalHosts()
-            if expectedSurfaces.isSubset(of: Set(cachedHosts.keys)) {
+            let cachedBrowsers = cached.collectBrowserPanes()
+            if Self.canReuseCachedContainer(
+                cachedKey: containerStructureKeys[tabID],
+                expectedKey: tabStructureKey,
+                cachedSurfaces: Set(cachedHosts.keys),
+                expectedSurfaces: expectedSurfaces,
+                cachedBrowserPanes: Set(cachedBrowsers.keys),
+                expectedBrowserPanes: expectedBrowserPanes
+            ) {
                 paneContainer?.isHidden = true
                 cached.isHidden = false
                 paneContainer = cached
@@ -66,11 +78,15 @@ final class PaneLifecycleManager {
                 // WKWebView's remote layer can go stale/black across the isHidden
                 // toggle above just like the Metal-rendered terminal hosts — nudge it
                 // the same way (see BrowserPaneView.forceRepaint()).
-                cached.collectBrowserPanes().values.forEach { $0.forceRepaint() }
+                cachedBrowsers.values.forEach { $0.forceRepaint() }
                 return
             }
-            // Hosts were stolen or structure is stale — evict and fall through to rebuild.
+            // Hosts were stolen or structure is stale — evict and fall through to rebuild,
+            // handing surviving browser panes to the rebuilt container so their web views
+            // are reused rather than recreated (unclaimed ones are disposed by build).
+            evictedBrowserPanes = cachedBrowsers
             containerCache.removeValue(forKey: tabID)
+            containerStructureKeys.removeValue(forKey: tabID)
             cached.removeFromSuperview()
         }
 
@@ -109,7 +125,7 @@ final class PaneLifecycleManager {
             for host in existingHosts.values { ZombieHoldRegistry.shared.hold(host) }
         } else {
             existingHosts = [:]
-            existingBrowserPanes = [:]
+            existingBrowserPanes = evictedBrowserPanes
         }
 
         // Hide old container.
@@ -121,6 +137,7 @@ final class PaneLifecycleManager {
             if let prevTabID = activeTabID {
                 if isInPlaceRebuild {
                     containerCache.removeValue(forKey: prevTabID)
+                    containerStructureKeys.removeValue(forKey: prevTabID)
                     old.removeFromSuperview()
                 } else {
                     containerCache[prevTabID] = old
@@ -155,6 +172,7 @@ final class PaneLifecycleManager {
             orphan.removeFromSuperview()
         }
         containerCache[tabID] = container
+        containerStructureKeys[tabID] = tabStructureKey
         coordinator.ensureActivePane(for: tab)
 
         for h in container.collectTerminalHosts().values where !affectedHosts.contains(where: { $0 === h }) {
@@ -181,6 +199,7 @@ final class PaneLifecycleManager {
         let staleKeys = containerCache.keys.filter { !liveTabIDs.contains($0) }
         for key in staleKeys {
             let container = containerCache.removeValue(forKey: key)
+            containerStructureKeys.removeValue(forKey: key)
             container?.collectBrowserPanes().values.forEach { $0.prepareForDisposal() }
             container?.removeFromSuperview()
         }
@@ -195,10 +214,23 @@ final class PaneLifecycleManager {
 
     // MARK: - Helpers
 
+    static func canReuseCachedContainer(
+        cachedKey: String?,
+        expectedKey: String,
+        cachedSurfaces: Set<SurfaceID>,
+        expectedSurfaces: Set<SurfaceID>,
+        cachedBrowserPanes: Set<PaneID>,
+        expectedBrowserPanes: Set<PaneID>
+    ) -> Bool {
+        cachedKey == expectedKey
+            && cachedSurfaces == expectedSurfaces
+            && cachedBrowserPanes == expectedBrowserPanes
+    }
+
     private func paneKey(_ node: PaneNode) -> String {
         switch node {
         case let .leaf(leaf):
-            return "l:\((leaf.activeSurfaceID ?? leaf.surfaceID).uuidString)"
+            return "l:\(leaf.id.uuidString):\((leaf.activeSurfaceID ?? leaf.surfaceID).uuidString)"
         case let .browser(leaf):
             return "br:\(leaf.id.uuidString)"
         case let .branch(direction, _, first, second):
