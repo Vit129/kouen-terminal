@@ -611,6 +611,7 @@ final class DaemonSyncService {
 
     @discardableResult
     func request(_ request: IPCRequest) async -> IPCResponse? {
+        if let hook = requestForTest { return hook(request) }
         do {
             return try await daemon.request(request)
         } catch {

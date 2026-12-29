@@ -478,20 +478,24 @@ final class SessionLifecycleService {
         _ = await coord.syncFromDaemon()
     }
 
-    func reopenLastClosedTab() {
-        lastNewSessionKeepsSidePanel = false
-        guard let workspace = coord.snapshot.activeWorkspace, let closed = coord.lastClosedTab else { return }
-        let cwd = closed.cwd.isEmpty ? coord.settings.defaultCWD : closed.cwd
-        guard case let .tabID(tabID)? = coord.requestDaemon(.newTab(workspaceID: workspace.id, cwd: cwd, shell: coord.settings.defaultShell)) else {
-            coord.syncFromDaemon()
-            return
-        }
+    /// Comes back as a session of its own: a tab inside the current session has no row in the sidebar.
+    @discardableResult
+    func reopenLastClosedTab() -> Task<Void, Never>? {
+        guard let workspaceID = coord.snapshot.activeWorkspace?.id, let closed = coord.lastClosedTab else { return nil }
+        // Taken now so a second press does not open it twice.
         coord.lastClosedTab = nil
-        if !closed.title.isEmpty, closed.title != "Shell" {
-            coord.requestDaemon(.renameTab(tabID: tabID, name: closed.title))
-        }
-        coord.syncFromDaemon()
-        if let surfaceID = coord.splitPaneCoordinator.preferredSurfaceID(forTab: tabID) {
+        return Task {
+            let cwd = closed.cwd.isEmpty ? coord.settings.defaultCWD : closed.cwd
+            guard let tabID = await newSessionTab(workspaceID: workspaceID, cwd: cwd, name: nil) else {
+                if coord.lastClosedTab == nil { coord.lastClosedTab = closed }
+                return
+            }
+            if !closed.title.isEmpty, closed.title != "Shell" {
+                await coord.requestDaemon(.renameTab(tabID: tabID, name: closed.title))
+            }
+            await coord.syncFromDaemon()
+            guard let surfaceID = coord.splitPaneCoordinator.preferredSurfaceID(forTab: tabID) else { return }
+            coord.selectTab(workspaceID: workspaceID, tabID: tabID)
             coord.setActiveSurface(surfaceID)
             coord.terminalHosts.host(for: surfaceID)?.focusTerminal()
         }
