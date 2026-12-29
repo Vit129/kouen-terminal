@@ -497,18 +497,7 @@ extension ViEngine {
     }
 
     func lspPosition(_ tv: NSTextView) -> LSPPosition {
-        let ns = tv.string as NSString
-        let offset = min(cursorPos(tv), ns.length)
-        var line = 0
-        var lineStart = 0
-        ns.enumerateSubstrings(
-            in: NSRange(location: 0, length: offset),
-            options: [.byLines, .substringNotRequired]
-        ) { _, range, _, _ in
-            line += 1
-            lineStart = NSMaxRange(range)
-        }
-        return LSPPosition(line: max(0, line), character: max(0, offset - lineStart))
+        SyntaxTextView.lspPosition(in: tv.string as NSString, characterOffset: cursorPos(tv))
     }
 
     func offset(line: Int, character: Int, in text: NSString) -> Int {

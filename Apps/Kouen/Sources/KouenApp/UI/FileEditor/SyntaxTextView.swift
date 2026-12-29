@@ -594,11 +594,14 @@ final class SyntaxTextView: NSView {
     }
 
     private func lspPosition(characterOffset: Int) -> LSPPosition {
-        let ns = textView.string as NSString
-        let limit = min(max(0, characterOffset), ns.length)
+        Self.lspPosition(in: textView.string as NSString, characterOffset: characterOffset)
+    }
+
+    static func lspPosition(in text: NSString, characterOffset: Int) -> LSPPosition {
+        let limit = min(max(0, characterOffset), text.length)
         var line = 0
         var lineStart = 0
-        for index in 0..<limit where ns.character(at: index) == 0x0A {
+        for index in 0..<limit where text.character(at: index) == 0x0A {
             line += 1
             lineStart = index + 1
         }
