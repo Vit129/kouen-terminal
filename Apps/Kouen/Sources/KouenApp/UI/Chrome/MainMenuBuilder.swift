@@ -179,7 +179,7 @@ enum MainMenuBuilder {
         jumpItem.keyEquivalentModifierMask = [.command, .control]
         jumpItem.target = MenuTarget.shared
         view.submenu?.addItem(jumpItem)
-        let paletteItem = menuItem("Command Palette", action: #selector(MenuTarget.commandPalette), binding: BannerShortcutRegistry.commandPalette)
+        let paletteItem = menuItem("Search Everything…", action: #selector(MenuTarget.commandPalette), binding: BannerShortcutRegistry.commandPalette)
         view.submenu?.addItem(paletteItem)
         let promptItem = menuItem("Command Prompt", action: #selector(MenuTarget.commandPrompt), binding: BannerShortcutRegistry.commandPrompt)
         view.submenu?.addItem(promptItem)
@@ -197,29 +197,18 @@ enum MainMenuBuilder {
         queueItem.keyEquivalentModifierMask = [.command, .shift]
         queueItem.target = MenuTarget.shared
         view.submenu?.addItem(queueItem)
-        let searchHistoryItem = NSMenuItem(title: "Search Command History...", action: #selector(MenuTarget.searchCommandHistory), keyEquivalent: "r")
-        searchHistoryItem.keyEquivalentModifierMask = [.control]
-        searchHistoryItem.target = MenuTarget.shared
-        view.submenu?.addItem(searchHistoryItem)
         let scrollbackSearchItem = menuItem("Find in Scrollback", action: #selector(MenuTarget.find), binding: BannerShortcutRegistry.scrollbackSearch)
         view.submenu?.addItem(scrollbackSearchItem)
-        let findItem = menuItem("Find in Files…", action: #selector(MenuTarget.findInFiles), binding: BannerShortcutRegistry.findInFiles)
-        view.submenu?.addItem(findItem)
         let sidebarItem = menuItem("Toggle Sidebar", action: #selector(MenuTarget.toggleSidebar), binding: BannerShortcutRegistry.toggleSidebar)
         view.submenu?.addItem(sidebarItem)
-        view.submenu?.addItem(menuItem(
-            "Show Session History", action: #selector(MenuTarget.showSessionHistory),
-            binding: BannerShortcutRegistry.showSessionHistory
-        ))
+        let historyItem = NSMenuItem(title: "Show Session History", action: #selector(MenuTarget.showSessionHistory), keyEquivalent: "")
+        historyItem.target = MenuTarget.shared
+        view.submenu?.addItem(historyItem)
         let hintItem = menuItem("Hint Mode (Open Link by Key)", action: #selector(MenuTarget.hintMode), binding: BannerShortcutRegistry.hintMode)
         view.submenu?.addItem(hintItem)
         let composerItem = menuItem("Composer", action: #selector(MenuTarget.openComposer), binding: BannerShortcutRegistry.composer)
         view.submenu?.addItem(composerItem)
-        let recipesItem = menuItem("Recipes & History…", action: #selector(MenuTarget.recipes), binding: BannerShortcutRegistry.recipes)
-        view.submenu?.addItem(recipesItem)
-        let jumpToDirItem = menuItem("Jump to Directory…", action: #selector(MenuTarget.jumpToDirectory), binding: BannerShortcutRegistry.jumpToDirectory)
-        view.submenu?.addItem(jumpToDirItem)
-let exportLayoutItem = NSMenuItem(title: "Export Layout…", action: #selector(MenuTarget.exportLayout), keyEquivalent: "")
+        let exportLayoutItem = NSMenuItem(title: "Export Layout…", action: #selector(MenuTarget.exportLayout), keyEquivalent: "")
         exportLayoutItem.target = MenuTarget.shared
         view.submenu?.addItem(exportLayoutItem)
         let importLayoutItem = NSMenuItem(title: "Import Layout…", action: #selector(MenuTarget.importLayout), keyEquivalent: "")
@@ -494,10 +483,6 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
         return nil
     }
 
-    @objc func findInFiles() {
-        CommandPaletteController.present(relativeTo: NSApp.keyWindow, mode: .grep(query: ""))
-    }
-
     @objc func toggleWindowOpacity() {
         SessionCoordinator.shared.toggleWindowOpacity()
     }
@@ -735,18 +720,6 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
         SessionCoordinator.shared.openComposer()
     }
 
-    @objc func recipes() {
-        if let window = NSApp.keyWindow {
-            RecipePickerController.present(relativeTo: window)
-        }
-    }
-
-    @objc func jumpToDirectory() {
-        if let window = NSApp.keyWindow {
-            DirectoryPickerController.present(relativeTo: window)
-        }
-    }
-
     @objc func showOnboarding() {
         OnboardingController.present()
     }
@@ -781,10 +754,6 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
                 return
             }
         }
-    }
-
-    @objc func searchCommandHistory() {
-        CommandHistorySearchController.shared.present()
     }
 
     @objc func addToQueue() {

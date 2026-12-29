@@ -519,7 +519,7 @@ Or configure a single agent via **Settings ▸ Agents** — each supported agent
 | About | `AboutPanelController` | Menu → About Kouen |
 | Onboarding | `OnboardingController` → `KouenOnboarding` | Thin app bridge to the embedded SwiftUI immersive first-run wizard; first launch + Help → Welcome; dismisses back into Kouen, never exits the app |
 | Prefix / prompt | `PrefixKeymap`, `CommandPromptController` | |
-| Palette | `CommandPaletteController` | `Cmd+P`, MRU; featured themes only |
+| Search window | `CommandPaletteController`, `PaletteModel`, `PaletteSources`, `PaletteSearchLogic` | `Cmd+P`, MRU; featured themes only |
 | Menu bar | `MenuBarController` | `NSStatusItem` (Kouen mark, template); menu lists active agent sessions + every workspace's sessions from the daemon snapshot (shell-agnostic); rebuilt on open |
 | Design / chrome | `KouenDesign`, `KouenChrome` | Tokens, `ChromeBackdrop`, `KouenPillButton` (theme-aware monochrome primary/secondary — used by onboarding + settings instead of system-blue bezels), Liquid Glass |
 | Toast / blur | `Toast`, `WindowBlur` | Transient feedback, backdrop blur |

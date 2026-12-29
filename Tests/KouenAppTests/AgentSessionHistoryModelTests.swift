@@ -38,6 +38,25 @@ final class AgentSessionHistoryModelTests: XCTestCase {
     }
 
 
+    func testRevealSelectsARecordOfAnotherProjectWhateverTheFilters() {
+        let model = AgentSessionHistoryModel(
+            repoRootResolver: { $0 }, activeCWDProvider: { "/repo/one" }, workspaceCWDsProvider: { ["/repo/one"] }
+        )
+        let wanted = makeRecord(id: "wanted", title: "needle old", projectPath: "/repo/two", updatedAt: Date(timeIntervalSinceNow: -99))
+        model.records = [makeRecord(id: "other", title: "needle new", projectPath: "/repo/one"), wanted]
+        model.selectedAgents = [.codex]
+        model.applyFilterNow()
+        XCTAssertTrue(model.displayRecords.isEmpty)
+
+        model.reveal(wanted, query: "needle")
+        model.applyFilterNow()
+        XCTAssertEqual(model.selectedRecord?.id, "wanted")
+        model.selectedIndex = 0
+        let chosen = model.selectedRecord?.id
+        model.applyFilterNow()
+        XCTAssertEqual(model.selectedRecord?.id, chosen, "a later refresh must not jump back")
+    }
+
     func testTC6901_FE_BL_WorkspaceHistoryPrioritizesActiveRepository() {
         let now = Date()
         let model = AgentSessionHistoryModel(

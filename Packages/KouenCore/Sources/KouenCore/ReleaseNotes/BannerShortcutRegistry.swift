@@ -153,10 +153,6 @@ public enum BannerShortcutRegistry {
         id: "scrollbackSearch", title: "Find in Scrollback",
         modifiers: .command, keyChar: "f")
 
-    public static let findInFiles = Keybinding(
-        id: "findInFiles", title: "Find in Files…",
-        modifiers: [.command, .shift], keyChar: "f")
-
     public static let browserPane = Keybinding(
         id: "browserPane", title: "Open Browser Pane",
         modifiers: .command, keyChar: "b")
@@ -177,10 +173,6 @@ public enum BannerShortcutRegistry {
         id: "toggleSidebar", title: "Toggle Sidebar",
         modifiers: .command, keyChar: "\\")
 
-    public static let showSessionHistory = Keybinding(
-        id: "showSessionHistory", title: "Show Session History",
-        modifiers: [.command, .control], keyChar: "h")
-
     public static let runScript = Keybinding(
         id: "runScript", title: "Run Script",
         modifiers: .command, keyChar: "r")
@@ -196,16 +188,6 @@ public enum BannerShortcutRegistry {
     public static let composer = Keybinding(
         id: "composer", title: "Composer",
         modifiers: [.command, .shift], keyChar: "e",
-        showInBanner: false)
-
-    public static let recipes = Keybinding(
-        id: "recipes", title: "Recipes…",
-        modifiers: [.command, .shift], keyChar: "r",
-        showInBanner: false)
-
-    public static let jumpToDirectory = Keybinding(
-        id: "jumpToDirectory", title: "Jump to Directory…",
-        modifiers: [.command, .shift], keyChar: "j",
         showInBanner: false)
 
     public static let toggleViMode = Keybinding(
@@ -240,15 +222,13 @@ public enum BannerShortcutRegistry {
         .init(key: "⌘1–9 / ⌘⇧[ / ⌘⇧]", description: "switch / prev / next session"),
         .init(key: "\(previousPane.displayKey) / \(nextPane.displayKey) / ⌘←→", description: "navigate & reorder panes"),
         .init(key: "", description: "Search & Navigate", showInBanner: true),
-        .init(key: commandPalette.displayKey, description: "fuzzy file / directory jump (zoxide)"),
-        .init(key: jumpToDirectory.displayKey, description: "frecency dir picker — ↩ cd · ⌘↩ new tab (zoxide)"),
-        .init(key: recipes.displayKey, description: "run a saved command recipe"),
-        .init(key: findInFiles.displayKey, description: "find in files"),
+        .init(key: commandPalette.displayKey, description: "search sessions, files, history, folders (⌘↩ new session) & commands"),
+        .init(key: scrollbackSearch.displayKey, description: "find in this file or terminal"),
         .init(key: "\(commandPrompt.displayKey)", description: "command prompt · try: find, grep, cd"),
         .init(key: "\(contextInjector.displayKey)", description: "inject context (diff, file, last output) into the terminal"),
         .init(key: "\(reviewChanges.displayKey)", description: "review worktree changes"),
         .init(key: "", description: "Shell", showInBanner: true),
-        .init(key: "z <dir>", description: "smart cd — same list as ⌘⇧J"),
+        .init(key: "z <dir>", description: "smart cd — same list as ⌘P"),
         .init(key: "fd <pattern>", description: "find files by name"),
         .init(key: "rg <pattern>", description: "search file contents (ripgrep)"),
         .init(key: "bat <file>", description: "cat with syntax highlighting + line numbers"),

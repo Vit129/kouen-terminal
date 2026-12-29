@@ -5,12 +5,11 @@ The most-used ones. Full reference (Vi modal editing, prompt tools, navigation, 
 | Shortcut | Action |
 |----------|--------|
 | ⌘⌃V | Toggle Vi modal editing (normal / insert mode) |
-| ⌘⇧J | Frecency directory picker (zoxide-powered) |
-| ⌘⇧R | Recipes — saved command picker |
+| ⌘P | Search everything — sessions, files, text in files, history, folders, recipes, commands |
 | ⌘⇧E | Composer panel — multi-line command editor |
 | ⌘⌥F | Floating terminal pane (NSPanel, persisted frame) |
 | ⌘⇧\ | Tab overview — thumbnail grid, click to switch |
-| ⌘F / ⌘⇧F | Scrollback search / find in files |
+| ⌘F | Find in this file or terminal |
 | ⌘⇧U | Hint mode — keyboard-driven link/path opening |
 | ⌘K | Quick Context Injector — inject `@diff`/`@file`/`@last`/`@error`/`@builderror` into the terminal |
 | ⌘L | Review Changes — view working tree diffs |

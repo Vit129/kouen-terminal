@@ -55,9 +55,12 @@ struct SidebarSessionListView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            filterChipsHeader
-            Divider()
-                .overlay(Color.primary.opacity(0.06))
+            // The session-first layout searches and answers from the title bar.
+            if !SidebarSessionRowMenu.sessionFirstAtLaunch {
+                filterChipsHeader
+                Divider()
+                    .overlay(Color.primary.opacity(0.06))
+            }
 
             if selectedFilter == .all {
                 if !projectSearchQuery.isEmpty && filteredProjectRows.isEmpty {
@@ -223,41 +226,38 @@ struct SidebarSessionListView: View {
                 .padding(.horizontal, KouenDesign.horizontalInset)
             }
 
-            // The session-first layout has "N need you" in the title bar instead.
-            if !SidebarSessionRowMenu.sessionFirstAtLaunch {
-                HStack(spacing: 4) {
-                    ForEach(ProjectTabFilter.allCases) { filter in
-                        Button {
-                            selectedFilter = filter
-                        } label: {
-                            HStack(spacing: 3) {
-                                Text(filter.rawValue)
-                                    .font(.system(size: 10.5, weight: selectedFilter == filter ? .semibold : .regular))
-                                if filter == .waiting, let count = fleetModel?.waitingCount, count > 0 {
-                                    Text("\(count)")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 4)
-                                        .padding(.vertical, 1)
-                                        .background(Capsule().fill(Color.orange))
-                                }
+            HStack(spacing: 4) {
+                ForEach(ProjectTabFilter.allCases) { filter in
+                    Button {
+                        selectedFilter = filter
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(filter.rawValue)
+                                .font(.system(size: 10.5, weight: selectedFilter == filter ? .semibold : .regular))
+                            if filter == .waiting, let count = fleetModel?.waitingCount, count > 0 {
+                                Text("\(count)")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Color.orange))
                             }
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2.5)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(selectedFilter == filter
-                                          ? Color.primary.opacity(0.10)
-                                          : Color.clear)
-                            )
-                            .foregroundStyle(selectedFilter == filter ? Color.primary : Color.secondary)
                         }
-                        .buttonStyle(.plain)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(selectedFilter == filter
+                                      ? Color.primary.opacity(0.10)
+                                      : Color.clear)
+                        )
+                        .foregroundStyle(selectedFilter == filter ? Color.primary : Color.secondary)
                     }
-                    Spacer()
+                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal, KouenDesign.horizontalInset)
+                Spacer()
             }
+            .padding(.horizontal, KouenDesign.horizontalInset)
         }
         .padding(.vertical, 5)
     }

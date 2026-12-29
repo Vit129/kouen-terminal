@@ -8,7 +8,7 @@ This fork started from upstream (currently v1.12.1) and has since diverged subst
 
 - **AI browser control via MCP** — `kouen-mcp` exposes tools like `kouenBrowserOpen` and `kouenBrowserSnapshot` (full list under [AI Browser Control](mcp-tools.md)) so agents can drive the embedded browser pane directly. Upstream has no browser pane and no MCP server.
 - **A built-in code editor with LSP** across 21 languages, with vi ex commands `gd` / `K` / `:errors` working against the live session (see [Editor & LSP](#editor--lsp)). Upstream's sidebar is session/tab lists only — no file editor, no LSP.
-- **A denser navigation layer** — Recipes (`⌘⇧R`), Composer (`⌘⇧E`), the zoxide frecency picker (`⌘⇧J`), tab overview (`⌘⇧\`), and hint mode (`⌘⇧U`) — none of these shortcuts exist upstream.
+- **A denser navigation layer** — one search for everything (`⌘P`), Composer (`⌘⇧E`), tab overview (`⌘⇧\`), and hint mode (`⌘⇧U`) — none of these shortcuts exist upstream.
 - **JavaScriptCore-based scripting** (see [Stack](#stack)) — upstream has no scripting layer at all.
 
 None of this is a knock on the original — it's a different, more actively-maintained branch, kept for personal use rather than as a distributed product.
@@ -30,7 +30,7 @@ None of this is a knock on the original — it's a different, more actively-main
 - Unified History — Claude Code, Codex, Antigravity, Copilot and VS Code Copilot Chat sessions in one list; resume in place or hand a session off to another agent. ◀ ▶ next to the sidebar toggle step to the previous/next session in list order (same action as ⌘⇧[ / ⌘⇧], not a switch-history stack).
 - Per-agent launch modes — `local`, `remote-control` or `cloud` per agent (`agentSessionModes` in `settings.json`), driven by one launch table; see [Mobile](#mobile).
 - Optional tmux-style controls: prefix key, status line, copy mode, paste buffers, hooks, command prompt, and many tmux-compatible commands.
-- IDE-like navigation — double-click folders to cd, ⌘P fuzzy jump to any directory via zoxide frecency, ⌘⇧J frecency dir picker (↩ cd · ⌘↩ open new tab), ⌘⇧R saved command recipes, ⌘-click file paths, `:cd` from the command prompt, and **Open With Kouen** from Finder on any source file.
+- IDE-like navigation — double-click folders to cd, ⌘P finds sessions, files, text in files, history, saved recipes and zoxide folders (↩ cd · ⌘↩ new session), ⌘-click file paths, `:cd` from the command prompt, and **Open With Kouen** from Finder on any source file.
 - Sidebar tools for sessions, file navigation, real-time Git workflows (one-step Commit & Push, per-hunk stage/unstage, PR merge with squash/rebase/merge picker), command palette, and editor/LSP flows across 21 languages — see [Editor & LSP](#editor--lsp).
 - Sidebar dev-server detection — live listening-port badge per session, click to open in the browser pane.
 - SSH agent forwarding for remote hosts, toggleable per host in Settings.

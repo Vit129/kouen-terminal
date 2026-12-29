@@ -799,6 +799,18 @@ final class MainSplitViewController: NSViewController {
         toggleSidebar()
     }
 
+    /// Shows `record` selected in History, searched for `query`.
+    func showSessionHistory(_ record: AgentSessionRecord, query: String) {
+        sidebar.sessionHistoryModel.reveal(record, query: query)
+        showSessionHistory()
+    }
+
+    func searchableProjects() -> [CommandPaletteController.ProjectCandidate] { sidebar.searchableProjects() }
+
+    func openProject(_ path: String) { sidebar.openRecentPath(path) }
+
+    func refreshProjects() async { await sidebar.sidebarListModel.refreshProjects() }
+
     func showSessionHistory() {
         if sidebar.isTreeInSidePanel {
             content.openSection(.history)

@@ -403,7 +403,7 @@ final class MainExecutor: CommandExecutor {
                 }
             }
         case let .grep(query):
-            CommandPaletteController.present(relativeTo: NSApp.keyWindow, mode: .grep(query: query))
+            CommandPaletteController.present(relativeTo: NSApp.keyWindow, mode: .grep(query: query, isRegex: true))
         case .recent:
             let list = WorkbenchMRU.shared.entries
             if list.isEmpty {

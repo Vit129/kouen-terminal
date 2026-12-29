@@ -399,13 +399,15 @@ final class KouenSidebarPanelViewController: NSViewController {
         let hosting = NSHostingView(rootView: SidebarSectionLabelView(model: sidebarSectionModel))
         hosting.translatesAutoresizingMaskIntoConstraints = false
         sectionLabelHostingView = hosting
+        // The session-first sidebar is only sessions: no title, and Add project is in the footer.
+        hosting.isHidden = isTreeInSidePanel
         view.addSubview(hosting)
         let top = tabBarHostingView?.bottomAnchor ?? chromeHeader.bottomAnchor
         NSLayoutConstraint.activate([
-            hosting.topAnchor.constraint(equalTo: top, constant: 6),
+            hosting.topAnchor.constraint(equalTo: top, constant: isTreeInSidePanel ? 0 : 6),
             hosting.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             hosting.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            hosting.heightAnchor.constraint(equalToConstant: 24),
+            hosting.heightAnchor.constraint(equalToConstant: isTreeInSidePanel ? 0 : 24),
         ])
     }
 
@@ -1132,6 +1134,7 @@ final class KouenSidebarPanelViewController: NSViewController {
             },
             onNewSession: { [weak self] in self?.addSession() },
             onPalette: { [weak self] in self?.openPalette() },
+            onAddProject: isTreeInSidePanel ? { [weak self] in self?.handleProjectAdd($0, scope: .projects) } : nil,
             onOpenQuotaDashboard: {
                 let url = AgentQuotaPoller.dashboardURL
                 if SessionCoordinator.shared.splitPaneCoordinator.openBrowserPane(url: url, direction: .horizontal) == nil {
@@ -1169,7 +1172,7 @@ final class KouenSidebarPanelViewController: NSViewController {
         ])
     }
 
-    private func openRecentPath(_ path: String) {
+    func openRecentPath(_ path: String) {
         guard let id = activeWorkspaceID else { return }
         if let existing = sessions.first(where: { $0.tabs.contains(where: { $0.cwd == path }) }) {
             SessionCoordinator.shared.selectSession(workspaceID: id, sessionID: existing.id)

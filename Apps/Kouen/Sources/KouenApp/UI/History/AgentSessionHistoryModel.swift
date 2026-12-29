@@ -113,6 +113,7 @@ public final class AgentSessionHistoryModel: ObservableObject {
         }
     }
 
+    private var revealedRecordID: String?
     private var cachedGroupedRecords: [Section] = []
     private var cachedDisplayRecords: [AgentSessionRecord] = []
 
@@ -332,6 +333,14 @@ public final class AgentSessionHistoryModel: ObservableObject {
         selectedIndex = max(0, min(total - 1, next))
     }
 
+    /// Searches every project and agent for `query` and selects `record` once it is listed.
+    func reveal(_ record: AgentSessionRecord, query: String) {
+        revealedRecordID = record.id
+        selectedAgents = []
+        selectedScope = .all
+        searchQuery = query
+    }
+
     private func recomputeDerivedLists() {
         let rawWindowed: [AgentSessionRecord]
         if !searchQuery.isEmpty {
@@ -354,8 +363,10 @@ public final class AgentSessionHistoryModel: ObservableObject {
             cachedGroupedRecords = projectSections(for: rawWindowed)
         }
 
-        let previousID = selectedRecordID
         cachedDisplayRecords = cachedGroupedRecords.flatMap(\.records)
+        let revealed = cachedDisplayRecords.contains { $0.id == revealedRecordID } ? revealedRecordID : nil
+        if revealed != nil { revealedRecordID = nil }
+        let previousID = revealed ?? selectedRecordID
         let restoredIndex = cachedDisplayRecords.firstIndex { $0.id == previousID }
         let index = restoredIndex ?? min(selectedIndex, max(0, cachedDisplayRecords.count - 1))
         if selectedIndex != index {

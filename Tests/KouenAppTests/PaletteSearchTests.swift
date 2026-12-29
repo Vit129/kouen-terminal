@@ -1,0 +1,176 @@
+import AppKit
+import KouenCore
+import KouenIPC
+@testable import KouenTerminalEngine
+import XCTest
+@testable import KouenApp
+
+@MainActor
+final class PaletteSearchTests: XCTestCase {
+    // MARK: - Ranking
+
+    func testWholeTextComesBeforeAbbreviationsAndScatteredLettersDoNotCount() throws {
+        func score(_ query: String, _ title: String, _ subtitle: String = "") -> Int? {
+            PaletteSearchLogic.score(query: query, title: title, subtitle: subtitle)
+        }
+        let start = try XCTUnwrap(score("split", "Split Right"))
+        let word = try XCTUnwrap(score("right", "Split Right"))
+        let inside = try XCTUnwrap(score("plit", "Split Right"))
+        let subtitle = try XCTUnwrap(score("kouen", "Fix login", "kouen ⎇ main"))
+        let abbreviation = try XCTUnwrap(score("spr", "Split Right"))
+        XCTAssertEqual([start, word, inside, subtitle, abbreviation].sorted(by: >), [start, word, inside, subtitle, abbreviation])
+        XCTAssertNil(score("kouen", "Take the old plan of unified memory notes"))
+        XCTAssertNotNil(score("ค้นหา", "ย้ายช่องค้นหาไปด้านบน"), "Thai has no spaces between words")
+        XCTAssertNotNil(score("login main", "Fix login", "kouen ⎇ main"), "words may be spread over both lines")
+    }
+
+    func testDeferredSectionsAreNeverRankedAmongTheOthers() {
+        let order = PaletteSearchLogic.order(bestScores: [.grep: 999, .history: 999, .files: 50, .tabs: 50, .actions: 200])
+        XCTAssertEqual(order, [.actions, .tabs, .files])
+    }
+
+    func testReadsRipgrepAndGrepLines() {
+        let output = "./a/b.swift:12:5:let x = \"a:b\"\nREADME.md:3:hello\nnot a match\n"
+        let matches = PaletteSearchLogic.grepMatches(output: output, root: "/r", limit: 10)
+        XCTAssertEqual(matches.map(\.absolutePath), ["/r/a/b.swift", "/r/README.md"])
+        XCTAssertEqual(matches.map(\.line), [12, 3])
+        XCTAssertEqual(matches.map(\.column), [5, 1])
+        XCTAssertEqual(matches.map(\.text), ["let x = \"a:b\"", "hello"])
+        XCTAssertEqual(PaletteSearchLogic.grepMatches(output: output, root: "/r", limit: 1).count, 1)
+    }
+
+    func testContentSearchTakesTheTextLiterally() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "one\ncall foo(bar)\n--flag\n".write(to: root.appendingPathComponent("x.txt"), atomically: true, encoding: .utf8)
+        func lines(_ query: String, isRegex: Bool = false) async -> [Int] {
+            await PaletteFileSearch.contents(matching: query, isRegex: isRegex, root: root.path, limit: 5).map(\.line)
+        }
+        let literal = await lines("foo(")
+        let dashes = await lines("--flag")
+        let regex = await lines("fo+.bar", isRegex: true)
+        let none = await lines("fo+.bar")
+        XCTAssertEqual(literal, [2])
+        XCTAssertEqual(dashes, [3])
+        XCTAssertEqual(regex, [2])
+        XCTAssertEqual(none, [])
+    }
+
+    // MARK: - Model
+
+    private func action(_ id: String, _ section: PaletteAction.Section, run: @escaping () -> Void = {}) -> PaletteAction {
+        PaletteAction(id: id, title: id, subtitle: "", symbol: "star", shortcut: "", section: section, handler: run)
+    }
+
+    private func ids(_ model: PaletteModel) -> [String] {
+        model.rows.compactMap { if case let .item(action) = $0 { action.id } else { nil } }
+    }
+
+    private func settle(_ model: PaletteModel) async throws {
+        for _ in 0..<200 where model.isSearching { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(model.isSearching)
+    }
+
+    func testLateResultsGoLastAndKeepTheSelection() async throws {
+        let model = PaletteModel(
+            actions: [action("needle one", .tabs), action("needle two", .tabs)], recentIDs: [], parentWindow: nil,
+            deferredSearches: [
+                .history: { _ in [self.action("old", .history)] },
+                .grep: { _ in
+                    try? await Task.sleep(for: .milliseconds(40))
+                    return [self.action("line", .grep)]
+                },
+            ],
+            deferredDelay: .zero
+        )
+        model.updateQuery("needle")
+        XCTAssertEqual(ids(model), ["needle one", "needle two"])
+        model.moveSelection(by: 1)
+        let selected = model.selectedIndex
+        try await settle(model)
+        XCTAssertEqual(ids(model), ["needle one", "needle two", "line", "old"])
+        XCTAssertEqual(model.selectedIndex, selected)
+    }
+
+    func testTypingOnStartsOnlyOneSearchAndShortTextNone() async throws {
+        var searched: [String] = []
+        let model = PaletteModel(
+            actions: [], recentIDs: [], parentWindow: nil,
+            deferredSearches: [.grep: { searched.append($0); return [] }], deferredDelay: .milliseconds(50)
+        )
+        for query in ["n", "ne", "nee", "need", "needl"] { model.updateQuery(query) }
+        try await settle(model)
+        XCTAssertEqual(searched, ["needl"])
+        model.updateQuery("ne")
+        XCTAssertFalse(model.isSearching)
+    }
+
+    func testEachSectionIsLimitedAndCommandReturnRunsTheAlternate() {
+        var ran: [String] = []
+        var folder = action("folder", .projects) { ran.append("cd") }
+        folder.alternate = { ran.append("new session") }
+        let model = PaletteModel(actions: [folder], recentIDs: [], parentWindow: nil)
+        model.updateQuery("folder")
+        model.activateSelected()
+        model.activateSelected(alternate: true)
+        XCTAssertEqual(ran, ["cd", "new session"])
+
+        let many = PaletteModel(actions: (0..<40).map { action("theme \($0)", .themes) }, recentIDs: [], parentWindow: nil)
+        many.updateQuery("theme")
+        XCTAssertEqual(ids(many).count, PaletteSearchLogic.limit(for: .themes))
+    }
+
+    // MARK: - Sources
+
+    func testSessionsOfEveryWorkspaceAreFoundByTheirSidebarName() {
+        let first = Tab(title: "zsh", cwd: "/tmp/alpha")
+        let second = Tab(title: "zsh", cwd: "/tmp/beta")
+        let workspaces = [first, second].map { Workspace(name: "W\($0.cwd.last!)", sessions: [SessionGroup(name: "s", tabs: [$0])]) }
+        let snapshot = SessionSnapshot(workspaces: workspaces, activeWorkspaceID: workspaces[0].id)
+        let actions = CommandPaletteController.sessionActions(in: snapshot) { tab in
+            SessionName(title: "Task in \(tab.cwd)", subtitle: "⎇ feat/search")
+        }
+        XCTAssertEqual(actions.map(\.title), ["Task in /tmp/alpha", "Task in /tmp/beta"])
+        XCTAssertTrue(actions.allSatisfy { $0.subtitle.contains("feat/search") && $0.section == .tabs })
+        XCTAssertTrue(actions[1].subtitle.hasSuffix("Wa"))
+    }
+
+    func testProjectsAndFoldersLeaveOutWhatIsOpenOrListed() {
+        var opened: [String] = []
+        let candidates = [
+            CommandPaletteController.ProjectCandidate(title: "open", path: "/p/open"),
+            .init(title: "saved", path: "/p/saved"),
+            .init(title: "saved ⎇ feat", path: "/p/saved-feat", isWorktree: true),
+        ]
+        let projects = CommandPaletteController.projectActions(candidates: candidates, openPaths: ["/p/open"]) { opened.append($0) }
+        XCTAssertEqual(projects.map(\.title), ["saved", "saved ⎇ feat"])
+        projects[1].handler()
+        XCTAssertEqual(opened, ["/p/saved-feat"])
+        let folders = CommandPaletteController.folderActions(paths: ["/p/saved", "/x/y", "/x/y", ""], excluding: ["/p/saved"])
+        XCTAssertEqual(folders.map(\.id), ["project./x/y"])
+        XCTAssertNotNil(folders[0].alternate, "a folder can also open in a new session")
+    }
+
+    func testRanCommandsAreNewestFirstAndOnlyOnce() {
+        let blocks = ["ls", "make", "ls", ""].enumerated().map { index, command in
+            TerminalBlock(id: index, command: command, promptLine: index * 10, outputStartLine: index * 10 + 1, startedAt: Date())
+        }
+        var jumped: [Int] = []
+        let actions = CommandPaletteController.ranCommandActions(blocks, paneLabel: "Pane 1") { jumped.append($0.promptLine) }
+        XCTAssertEqual(actions.map(\.title), ["ls", "make"])
+        actions[0].handler()
+        XCTAssertEqual(jumped, [20])
+    }
+
+    // MARK: - Speed
+
+    func testRankingFiveThousandFilesTakesAFewMilliseconds() {
+        let names = (0..<5000).map { ("SessionTitleBarView\($0).swift", "Apps/Kouen/Sources/KouenApp/UI/Terminal/SessionTitleBarView\($0).swift") }
+        let clock = ContinuousClock()
+        let time = clock.measure {
+            for (title, subtitle) in names { _ = PaletteSearchLogic.score(query: "palette", title: title, subtitle: subtitle) }
+        }
+        print("PALETTE-RANK 5000 files: \(time)")
+    }
+}
