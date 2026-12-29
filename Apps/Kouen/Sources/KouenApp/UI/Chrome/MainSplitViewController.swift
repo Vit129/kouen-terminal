@@ -810,7 +810,7 @@ final class MainSplitViewController: NSViewController {
     }
 
     @objc private func searchButtonClicked() {
-        CommandPaletteController.present(relativeTo: view.window, from: searchButton)
+        CommandPaletteController.present(relativeTo: view.window)
     }
 
     @objc private func toggleSidebarButtonClicked() {

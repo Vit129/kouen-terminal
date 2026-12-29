@@ -41,9 +41,6 @@ struct SessionTitleBarBody: View {
 
     @State private var tasks: [TaskSummary] = []
     @State private var showsMCPBadge = false
-    /// Too narrow for a search field between the title and the buttons.
-    @State private var isCompact = false
-    private static let compactWidth: CGFloat = 960
 
     var body: some View {
         let _ = model.chromeEpoch
@@ -56,40 +53,30 @@ struct SessionTitleBarBody: View {
         )
         let lastMCPControlAt = model.tabs.first { $0.id == model.activeTabID }?.lastMCPControlAt
 
-        // Two equal sides keep the search field in the middle, whatever the session is called.
         HStack(spacing: KouenDesign.Spacing.xs) {
-            HStack(spacing: KouenDesign.Spacing.xs) {
-                Color.clear
-                    .frame(width: edgeInset + model.leadingInset)
+            Color.clear
+                .frame(width: edgeInset + model.leadingInset)
 
-                if let content {
-                    title(content)
-                }
-
-                TabBarNewTabControls(model: model)
+            if let content {
+                title(content)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
-            // A narrow window keeps the search button beside the window controls.
-            if !isCompact { TitleBarSearchField() }
+            TabBarNewTabControls(model: model)
 
-            HStack(spacing: KouenDesign.Spacing.xs) {
-                if let summary = model.activeSessionID.flatMap({ resourcePoller.summary(for: $0) }) {
-                    SidebarSessionResourceView(summary: summary, textTertiary: c.textTertiary)
-                }
+            Spacer(minLength: KouenDesign.Spacing.xs)
 
-                // Always there, and before the buttons: a longer count must not push them.
-                NeedYouPanelView(model: model.needYouModel, isAlwaysShown: true)
-
-                SessionTitleBarActions(tabID: content?.tabID, status: content?.status)
-
-                Color.clear
-                    .frame(width: max(0, edgeInset + model.trailingInset))
+            if let summary = model.activeSessionID.flatMap({ resourcePoller.summary(for: $0) }) {
+                SidebarSessionResourceView(summary: summary, textTertiary: c.textTertiary)
             }
-            .frame(maxWidth: isCompact ? nil : .infinity, alignment: .trailing)
-            .layoutPriority(isCompact ? 1 : 0)
+
+            // Always there, and before the buttons: a longer count must not push them.
+            NeedYouPanelView(model: model.needYouModel, isAlwaysShown: true)
+
+            SessionTitleBarActions(tabID: content?.tabID, status: content?.status)
+
+            Color.clear
+                .frame(width: max(0, edgeInset + model.trailingInset))
         }
-        .onGeometryChange(for: Bool.self) { $0.size.width < Self.compactWidth } action: { isCompact = $0 }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .overlay(alignment: .bottom) {
             Rectangle()

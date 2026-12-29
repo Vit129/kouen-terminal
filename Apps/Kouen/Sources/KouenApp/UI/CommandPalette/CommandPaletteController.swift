@@ -52,8 +52,6 @@ private final class PalettePanel: NSPanel {
 enum CommandPaletteController {
     private static var panel: NSPanel?
     private static var windowDelegate: PaletteWindowDelegate?
-    /// The search field of the title bar, gone while the window is narrow.
-    static weak var searchField: NSView?
 
     fileprivate static func clearReferences() {
         panel = nil
@@ -87,7 +85,7 @@ enum CommandPaletteController {
         case grep(query: String, isRegex: Bool = false)
     }
 
-    static func present(relativeTo parent: NSWindow?, mode: PaletteMode = .normal, from source: NSView? = nil) {
+    static func present(relativeTo parent: NSWindow?, mode: PaletteMode = .normal) {
         // ⌘P in the open window: the window it belongs to, not itself.
         let parent = parent is PalettePanel ? NSApp.mainWindow : parent
         panel?.close()
@@ -142,17 +140,16 @@ enum CommandPaletteController {
         panel.delegate = delegate
         windowDelegate = delegate
 
-        // Under what was clicked, else the search field or button; without one, centered on the parent window. With no parent the
+        // In the middle of the window, just under its title bar; without one, centered on the parent. With no parent the
         // screen center keeps it usable from an empty-app launch. Origins are rounded so the
         // borderless panel lands on whole points (no half-pixel blur on its text).
-        let anchors = [source, searchField, split(of: parent)?.searchButton].compactMap(\.self)
-        if let origin = anchors.first(where: { $0.window === parent }), let window = origin.window, window.isVisible {
-            let anchor = window.convertToScreen(origin.convert(origin.bounds, to: nil))
+        if let button = split(of: parent)?.searchButton, let window = button.window, window === parent, window.isVisible {
+            let titleBarRow = window.convertToScreen(button.convert(button.bounds, to: nil))
             let visible = window.screen?.visibleFrame ?? window.frame
-            let x = min(max(anchor.midX - panel.frame.width / 2, visible.minX), visible.maxX - panel.frame.width)
+            let x = min(max(window.frame.midX - panel.frame.width / 2, visible.minX), visible.maxX - panel.frame.width)
             panel.setFrameOrigin(NSPoint(
                 x: x.rounded(),
-                y: (anchor.minY - KouenDesign.Spacing.sm - panel.frame.height).rounded()
+                y: (titleBarRow.minY - KouenDesign.Spacing.lg - panel.frame.height).rounded()
             ))
         } else if let frame = parent?.frame {
             panel.setFrameOrigin(NSPoint(
@@ -550,6 +547,7 @@ private struct PaletteItemRow: View {
             }
         }
         .padding(.horizontal, KouenDesign.Spacing.xl)
+        .frame(maxHeight: .infinity)
         .background {
             if isSelected {
                 RoundedRectangle(cornerRadius: KouenDesign.Radius.control, style: .continuous)
