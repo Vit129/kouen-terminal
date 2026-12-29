@@ -692,10 +692,10 @@ private struct TabPillView: View {
             }
             Divider()
             Button("Split Right") {
-                model.delegate?.tabBarDidRequestSplit(tabID: tab.id, direction: .vertical)
+                model.delegate?.tabBarDidRequestSplit(tabID: tab.id, direction: TabMenuSplitAction.right.direction)
             }
             Button("Split Down") {
-                model.delegate?.tabBarDidRequestSplit(tabID: tab.id, direction: .horizontal)
+                model.delegate?.tabBarDidRequestSplit(tabID: tab.id, direction: TabMenuSplitAction.down.direction)
             }
             Divider()
             Button("Open Lazygit on Right (⌘G)") {
@@ -886,6 +886,18 @@ private struct TabBarInlineIconButtonStyle: ButtonStyle {
                     .fill(configuration.isPressed ? Color(KouenDesign.chrome.iconHoverFill) : Color.clear)
             )
             .contentShape(RoundedRectangle(cornerRadius: KouenDesign.Radius.badge, style: .continuous))
+    }
+}
+
+enum TabMenuSplitAction {
+    case right
+    case down
+
+    var direction: SplitDirection {
+        switch self {
+        case .right: return .horizontal
+        case .down: return .vertical
+        }
     }
 }
 
