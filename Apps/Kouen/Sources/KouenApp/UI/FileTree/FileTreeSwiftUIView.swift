@@ -19,6 +19,37 @@ final class FileTreeNode: Identifiable {
         self.children = node.isDirectory ? [] : nil
     }
 
+    static func handleExpansionChange(
+        expanded: Bool,
+        onTreeStructureChange: () -> Void,
+        loadChildren: () -> Void
+    ) {
+        onTreeStructureChange()
+        if expanded {
+            loadChildren()
+        }
+    }
+
+    static func applyLoadedChildren(
+        to node: FileTreeNode,
+        childNodes: [FileNode],
+        onTreeStructureChange: () -> Void
+    ) {
+        guard node.children?.isEmpty == true else { return }
+        node.children = childNodes.map { FileTreeNode(node: $0) }
+        onTreeStructureChange()
+    }
+
+    static func applyReconciledChildren(
+        to node: FileTreeNode,
+        fresh: [FileNode],
+        onTreeStructureChange: () -> Void
+    ) {
+        let existingByID = Dictionary(uniqueKeysWithValues: (node.children ?? []).map { ($0.id, $0) })
+        node.children = fresh.map { existingByID[$0.id] ?? FileTreeNode(node: $0) }
+        onTreeStructureChange()
+    }
+
     /// Reconciles already-loaded subfolders (expanded or previously loaded and collapsed)
     /// when `scanOptions` changes, preserving existing `FileTreeNode` identity (RL-040).
     @discardableResult
@@ -313,7 +344,8 @@ struct FileTreeSwiftUIView: View {
                             gitStatus: currentGitStatus,
                             keyboard: keyboard,
                             onPreview: onPreview,
-                            isSearching: !trimmedSearchText.isEmpty
+                            isSearching: !trimmedSearchText.isEmpty,
+                            onTreeStructureChange: { updateVisiblePaths() }
                         )
                     }
                 }
@@ -903,6 +935,7 @@ private struct NodeRow: View {
     let keyboard: FileTreeKeyboardState
     let onPreview: (FileNode) -> Void
     let isSearching: Bool
+    let onTreeStructureChange: () -> Void
 
     /// Debounces `reconcileChildren()` the same way `FileTreeSwiftUIView.scheduleLoadRoot()`
     /// debounces the root scan — see `reconcileChildren()`'s doc comment for why this exists.
@@ -949,7 +982,8 @@ private struct NodeRow: View {
                         gitStatus: gitStatus,
                         keyboard: keyboard,
                         onPreview: onPreview,
-                        isSearching: false
+                        isSearching: false,
+                        onTreeStructureChange: onTreeStructureChange
                     )
                 }
             } label: {
@@ -977,9 +1011,11 @@ private struct NodeRow: View {
                 // Keep loaded children in memory on collapse — DisclosureGroup already
                 // hides them visually. Wiping here used to reset any nested subfolder's
                 // own isExpanded state every time the parent was reopened.
-                if expanded {
-                    Task { await loadChildren() }
-                }
+                FileTreeNode.handleExpansionChange(
+                    expanded: expanded,
+                    onTreeStructureChange: onTreeStructureChange,
+                    loadChildren: { Task { await loadChildren() } }
+                )
             }
             // h/l expand/collapse via keyboard navigator
             .onChange(of: keyboard.focusedPath) { _, focused in
@@ -1217,8 +1253,7 @@ private struct NodeRow: View {
         defer { node.isLoadingChildren = false }
         do {
             let childNodes = try await watcher.expand(node: node.node, gitStatus: gitStatus, options: scanOptions)
-            guard node.children?.isEmpty == true else { return }
-            node.children = childNodes.map { FileTreeNode(node: $0) }
+            FileTreeNode.applyLoadedChildren(to: node, childNodes: childNodes, onTreeStructureChange: onTreeStructureChange)
         } catch {
             if node.children?.isEmpty == true {
                 node.children = []
@@ -1248,8 +1283,7 @@ private struct NodeRow: View {
         guard node.isExpanded,
               let fresh = try? await watcher.expand(node: node.node, gitStatus: gitStatus, options: scanOptions)
         else { return }
-        let existingByID = Dictionary(uniqueKeysWithValues: (node.children ?? []).map { ($0.id, $0) })
-        node.children = fresh.map { existingByID[$0.id] ?? FileTreeNode(node: $0) }
+        FileTreeNode.applyReconciledChildren(to: node, fresh: fresh, onTreeStructureChange: onTreeStructureChange)
     }
 
     private func openFile() {
