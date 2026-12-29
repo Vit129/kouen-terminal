@@ -602,7 +602,7 @@ private struct PaletteItemRow: View {
                     .truncationMode(.tail)
                 Text(action.subtitle)
                     .font(.system(size: 11.5, weight: .regular))
-                    .foregroundStyle(Color(nsColor: c.textTertiary))
+                    .foregroundStyle(Color(nsColor: isSelected ? c.textSecondary : c.textTertiary))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -622,7 +622,12 @@ private struct PaletteItemRow: View {
         .background {
             if isSelected {
                 RoundedRectangle(cornerRadius: KouenDesign.Radius.control, style: .continuous)
-                    .fill(Color(nsColor: c.accent.withAlphaComponent(c.isDark ? 0.16 : 0.13)))
+                    // Filled with the text colour: a theme's accent can be too close to the background to see.
+                    .fill(Color(nsColor: c.textPrimary.withAlphaComponent(c.isDark ? 0.16 : 0.12)))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: KouenDesign.Radius.control, style: .continuous)
+                            .strokeBorder(Color(nsColor: c.accent), lineWidth: 1.5)
+                    }
                     .padding(.horizontal, KouenDesign.Spacing.md)
                     .padding(.vertical, 3)
             }
