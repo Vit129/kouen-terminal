@@ -170,6 +170,11 @@ extension ViEngine {
 
         // MARK: ZZ / ZQ — save+quit / quit shortcuts
         case "Z":
+            if pendingZ {
+                pendingZ = false
+                if onSave?() == true { onQuit?() }
+                return true
+            }
             pendingZ = true
             return true
 
@@ -245,7 +250,6 @@ extension ViEngine {
         if pendingZ {
             pendingZ = false
             switch key {
-            case "Z": onSave?(); onQuit?()
             case "Q": onQuit?()
             default: break
             }

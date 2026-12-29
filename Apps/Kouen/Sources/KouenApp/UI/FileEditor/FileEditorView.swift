@@ -101,7 +101,8 @@ final class FileEditorView: NSView {
     var onDirtyChange: (() -> Void)?
     /// Writes the current buffer to disk immediately — used by a close-tab confirmation's
     /// "Save" action, outside the normal ⌘S/`:w` vi keybindings.
-    func save() { syntaxView.saveNow() }
+    @discardableResult
+    func save() -> Bool { syntaxView.saveNow() }
     /// Reverts the buffer back to the last-saved content without touching disk — a close-tab
     /// confirmation's "Discard" action.
     func discardChanges() {
@@ -437,19 +438,19 @@ final class FileEditorView: NSView {
 
         syntaxView.translatesAutoresizingMaskIntoConstraints = false
         syntaxView.onSave = { [weak self] text in
-            guard let self, !self.filePath.isEmpty else { return }
+            guard let self, !self.filePath.isEmpty else { return false }
             let name = (self.filePath as NSString).lastPathComponent
-            let expanded = (self.filePath as NSString).expandingTildeInPath
+            let expanded = Self.resolveSavePath(self.filePath)
             let url = URL(fileURLWithPath: expanded).resolvingSymlinksInPath()
             if self.hasExternalDiskChange || self.diskContentDiffersFromSaved(url: url) {
                 guard self.confirmOverwriteExternalChange(name) else {
                     self.hasExternalDiskChange = true
-                    return
+                    return false
                 }
             }
-            guard FileEditorPersistence.save(text, to: self.filePath) else {
+            guard FileEditorPersistence.save(text, to: expanded) else {
                 DisplayMessage.show("Failed to save \(name)")
-                return
+                return false
             }
             self.currentMarkdownRaw = text
             self.savedRaw = text
@@ -458,6 +459,7 @@ final class FileEditorView: NSView {
             self.markdownPreviewView.update(markdown: text)
             self.refreshReviewDrawer()
             DisplayMessage.show("Saved \(name)")
+            return true
         }
         // LSP hooks
         syntaxView.onHover = { [weak self] position in await self?.lspSession.hover(position: position) }
@@ -959,6 +961,10 @@ final class FileEditorView: NSView {
             return true
         }
         return diskText != savedRaw
+    }
+
+    static func resolveSavePath(_ path: String) -> String {
+        (path as NSString).expandingTildeInPath
     }
 
     static func defaultConfirmOverwriteExternalChange(fileName: String) -> Bool {

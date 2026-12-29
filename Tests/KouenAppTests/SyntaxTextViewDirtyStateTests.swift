@@ -35,7 +35,7 @@ final class SyntaxTextViewDirtyStateTests: XCTestCase {
         let view = SyntaxTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
         view.load(text: "hello world", fileExtension: "txt")
         var savedText: String?
-        view.onSave = { savedText = $0 }
+        view.onSave = { savedText = $0; return true }
         view.debugSetText("hello world!")
         XCTAssertTrue(view.isDirty)
 
@@ -48,7 +48,7 @@ final class SyntaxTextViewDirtyStateTests: XCTestCase {
         let view = SyntaxTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
         view.load(text: "hello world", fileExtension: "txt")
         var saveCallCount = 0
-        view.onSave = { _ in saveCallCount += 1 }
+        view.onSave = { _ in saveCallCount += 1; return true }
         view.debugSetText("hello world!")
         XCTAssertTrue(view.isDirty)
 

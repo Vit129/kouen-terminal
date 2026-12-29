@@ -43,8 +43,8 @@ final class ViEngine {
     weak var textView: NSTextView?
     private(set) var mode: ViMode = .normal
     var onModeChange: ((ViMode) -> Void)?
-    /// Called when `:w` or `:wq` is executed — host provides save behaviour.
-    var onSave: (() -> Void)?
+    /// Called when `:w` or `:wq` is executed — returns `true` only when the save succeeded.
+    var onSave: (() -> Bool)?
     /// Called when `:q` or `:wq` is executed — host closes the file/pane.
     var onQuit: (() -> Void)?
     /// Called when `:e <path>` is executed — host opens the file in the editor.

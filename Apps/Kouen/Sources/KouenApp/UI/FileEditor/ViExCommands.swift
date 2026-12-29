@@ -77,13 +77,11 @@ extension ViEngine {
 
         switch cmd {
         case "w":
-            onSave?()
+            _ = onSave?()
         case "q":
             onQuit?()
-        case "wq", "x":
-            onSave?(); onQuit?()
-        case "wq!", "x!":
-            onSave?(); onQuit?()
+        case "wq", "x", "wq!", "x!":
+            if onSave?() == true { onQuit?() }
         case "q!":
             onQuit?()
         case "bn", "bnext":

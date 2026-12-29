@@ -216,8 +216,7 @@ final class FilePreviewCoordinator {
         switch confirmCloseDirtyTab(displayName) {
         case .save:
             if isActive {
-                fileEditorView?.save()
-                if fileEditorView?.isDirty != true {
+                if fileEditorView?.save() == true {
                     fileTabManager.removeUnsavedBuffer(for: id)
                 }
             } else {
