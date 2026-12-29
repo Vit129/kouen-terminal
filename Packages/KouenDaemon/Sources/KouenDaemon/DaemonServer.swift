@@ -41,10 +41,11 @@ public final class DaemonServer: @unchecked Sendable {
     private var outputSubscriptions: [Int32: [(surfaceID: String, token: UUID)]] = [:]
     /// FDs subscribed to layout-change pushes (`subscribeSnapshot`).
     private var snapshotSubscribers: Set<Int32> = []
-    /// Per-client requested PTY size per surface. Each surface is sized to the
-    /// **smallest** request across attached clients (tmux `window-size smallest`),
-    /// so a small ssh client never truncates a larger one's view and vice versa.
-    private var clientSurfaceSizes: [Int32: [String: (rows: UInt16, cols: UInt16)]] = [:]
+    /// Per-client requested PTY size per surface with a monotonic sequence number so
+    /// `window-size latest` picks the client that actually resized most recently instead of
+    /// depending on dictionary iteration order.
+    private var resizeSequence: UInt64 = 0
+    private var clientSurfaceSizes: [Int32: [String: (rows: UInt16, cols: UInt16, seq: UInt64)]] = [:]
 
     private struct PendingBrowserRequest {
         let continuation: CheckedContinuation<BrowserResponsePayload, Never>
@@ -222,6 +223,8 @@ public final class DaemonServer: @unchecked Sendable {
     private func acceptConnection(listenerFD: Int32) {
         let clientFD = accept(listenerFD, nil, nil)
         guard clientFD >= 0 else { return }
+        // Keep accepted client sockets out of forked/spawned children (e.g. PTY shells, hooks).
+        _ = kouen_set_cloexec(clientFD)
         // Defence in depth alongside the 0o600 socket mode: only accept peers running as our own
         // euid. The kernel records the peer's credentials at connect time (Darwin `getpeereid`,
         // Linux `SO_PEERCRED`), so a process can't spoof them. Reject anything else outright. This
@@ -842,10 +845,11 @@ public final class DaemonServer: @unchecked Sendable {
         send(.ok, to: fd)
     }
 
-    /// Record this client's requested size for a surface and resize the PTY to the
-    /// smallest request across all clients currently sizing it.
+    /// Record this client's requested size for a surface and resize the PTY according
+    /// to the active `window-size` policy across all clients currently sizing it.
     private func handleResize(surfaceID: String, rows: UInt16, cols: UInt16, fd: Int32) {
-        clientSurfaceSizes[fd, default: [:]][surfaceID] = (rows, cols)
+        resizeSequence &+= 1
+        clientSurfaceSizes[fd, default: [:]][surfaceID] = (rows, cols, resizeSequence)
         applyEffectiveSize(surfaceID: surfaceID)
     }
 
@@ -853,13 +857,18 @@ public final class DaemonServer: @unchecked Sendable {
         var minRows: UInt16 = .max, minCols: UInt16 = .max
         var maxRows: UInt16 = 0, maxCols: UInt16 = 0
         var latestRows: UInt16 = 0, latestCols: UInt16 = 0
+        var latestSeq: UInt64 = 0
         var found = false
         for sizes in clientSurfaceSizes.values {
             guard let size = sizes[surfaceID] else { continue }
-            found = true
             minRows = min(minRows, size.rows); minCols = min(minCols, size.cols)
             maxRows = max(maxRows, size.rows); maxCols = max(maxCols, size.cols)
-            latestRows = size.rows; latestCols = size.cols
+            if !found || size.seq > latestSeq {
+                latestSeq = size.seq
+                latestRows = size.rows
+                latestCols = size.cols
+            }
+            found = true
         }
         guard found, minRows > 0, minCols > 0 else { return }
         let mode = registry.optionStore.get("window-size")?.stringValue ?? "smallest"

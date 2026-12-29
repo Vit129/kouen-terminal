@@ -61,4 +61,40 @@ final class DaemonLauncherTests: XCTestCase {
             DaemonLauncher.shared.daemonIsStale(preserveLooking)
         )
     }
+
+    func testRecycledOrUnrelatedPIDIsNotTreatedAsLiveDaemon() {
+        // Real probe against the current test process (not KouenDaemon).
+        XCTAssertFalse(DaemonLauncher.shared.isLiveDaemonProcess(pid: getpid()))
+
+        XCTAssertFalse(DaemonLauncher.shared.isLiveDaemonProcess(
+            pid: 4242,
+            isAlive: { _ in true },
+            executablePath: { _ in "/bin/zsh" }
+        ))
+        XCTAssertFalse(DaemonLauncher.shared.isLiveDaemonProcess(
+            pid: 4242,
+            isAlive: { _ in true },
+            executablePath: { _ in nil }
+        ))
+        XCTAssertFalse(DaemonLauncher.shared.isLiveDaemonProcess(
+            pid: 4242,
+            isAlive: { _ in false },
+            executablePath: { _ in "/Applications/Kouen.app/Contents/MacOS/KouenDaemon" }
+        ))
+        XCTAssertTrue(DaemonLauncher.shared.isLiveDaemonProcess(
+            pid: 4242,
+            isAlive: { _ in true },
+            executablePath: { _ in "/Applications/Kouen.app/Contents/MacOS/KouenDaemon" }
+        ))
+        XCTAssertFalse(DaemonLauncher.shared.isLiveDaemonProcess(
+            pid: 0,
+            isAlive: { _ in true },
+            executablePath: { _ in "/Applications/Kouen.app/Contents/MacOS/KouenDaemon" }
+        ))
+        XCTAssertFalse(DaemonLauncher.shared.isLiveDaemonProcess(
+            pid: -1,
+            isAlive: { _ in true },
+            executablePath: { _ in "/Applications/Kouen.app/Contents/MacOS/KouenDaemon" }
+        ))
+    }
 }

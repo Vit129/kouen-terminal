@@ -54,6 +54,21 @@ int kouen_set_nonblocking(int fd) {
     return fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 }
 
+int kouen_set_cloexec(int fd) {
+    int flags = fcntl(fd, F_GETFD, 0);
+    if (flags < 0) return -1;
+    return fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+}
+
+void kouen_close_fds_from(int min_fd, int upper_bound, int keep_fd, int already_closed_fd) {
+    if (min_fd < 0) min_fd = 0;
+    for (int fd = min_fd; fd < upper_bound; fd++) {
+        if (fd != keep_fd && fd != already_closed_fd) {
+            close(fd);
+        }
+    }
+}
+
 long kouen_peer_uid(int fd) {
 #if defined(__APPLE__)
     uid_t uid = 0;

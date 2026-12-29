@@ -766,13 +766,17 @@ public final class RealPty: @unchecked Sendable {
         #if canImport(Darwin)
         var ws = winsize(ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0)
         var amaster: Int32 = -1
+        let closeUpperBound = childFileDescriptorCloseUpperBound()
         let pid = forkpty(&amaster, nil, nil, &ws)
         if pid < 0 { return nil }
         if pid == 0 {
+            // Pure C loop (no Swift runtime, allocation, or locks) between fork and exec.
+            kouen_close_fds_from(3, closeUpperBound, -1, -1)
             if let cwd { _ = chdir(cwd) }
             execveChild(argv: argv, envp: envp)
             _exit(127)
         }
+        _ = kouen_set_cloexec(amaster)
         return (pid, amaster)
         #elseif canImport(Glibc)
         // `posix_openpt`/`grantpt`/`unlockpt`/`ptsname` aren't in Swift's Glibc module, so the C shim
@@ -781,6 +785,7 @@ public final class RealPty: @unchecked Sendable {
         var slaveBuf = [CChar](repeating: 0, count: 256)
         let master = kouen_open_pty_master(&slaveBuf, slaveBuf.count)
         guard master >= 0 else { return nil }
+        _ = kouen_set_cloexec(master)
         let slavePath = strdup(slaveBuf)
         let closeUpperBound = childFileDescriptorCloseUpperBound()
         let pid = fork()
@@ -794,7 +799,7 @@ public final class RealPty: @unchecked Sendable {
             // leave it wired to the inherited master fd and misbehave. Bail instead.
             if slave < 0 { _ = sysClose(master); _exit(127) }
             _ = sysClose(master)
-            closeInheritedFileDescriptors(except: slave, alreadyClosed: master, upperBound: closeUpperBound)
+            kouen_close_fds_from(3, closeUpperBound, slave, master)
             _ = kouen_pty_make_controlling(slave)
             _ = kouen_pty_set_winsize(slave, rows, cols)
             _ = dup2(slave, 0)
@@ -813,22 +818,37 @@ public final class RealPty: @unchecked Sendable {
     }
 
     private static func childFileDescriptorCloseUpperBound() -> Int32 {
-        #if canImport(Glibc)
+        #if canImport(Darwin)
+        // `sysconf(_SC_OPEN_MAX)` can be 1,048,576 on macOS; looping to it takes >100 ms per spawn.
+        // Read the highest actually open descriptor via `proc_pidinfo` before fork and add headroom
+        // for concurrent opens, falling back to `getdtablesize()` if the snapshot fails or truncates.
+        let tableSize = Int32(max(4, min(getdtablesize(), Int32.max)))
+        let needed = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, nil, 0)
+        if needed > 0 {
+            let stride = Int32(MemoryLayout<proc_fdinfo>.stride)
+            let capBytes = needed + 64 * stride
+            var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(capBytes / stride))
+            let actual = fds.withUnsafeMutableBytes { buf in
+                proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, buf.baseAddress, Int32(buf.count))
+            }
+            if actual > 0, actual < capBytes {
+                let entryCount = Int(actual / stride)
+                var maxFD: Int32 = -1
+                for i in 0..<entryCount where fds[i].proc_fd > maxFD {
+                    maxFD = fds[i].proc_fd
+                }
+                let padded = maxFD >= 0 ? Int64(maxFD) + 64 : 256
+                return Int32(min(padded, Int64(tableSize)))
+            }
+        }
+        return tableSize
+        #elseif canImport(Glibc)
         let raw = sysconf(Int32(_SC_OPEN_MAX))
         guard raw > 0 else { return 1024 }
         return Int32(min(raw, 65_536))
         #else
         return 1024
         #endif
-    }
-
-    private static func closeInheritedFileDescriptors(except keep: Int32, alreadyClosed: Int32? = nil, upperBound: Int32) {
-        guard upperBound > 3 else { return }
-        var fd: Int32 = 3
-        while fd < upperBound {
-            if fd != keep, fd != alreadyClosed { _ = sysClose(fd) }
-            fd += 1
-        }
     }
 
     /// Replace the (just-forked child) process image with the shell. Binds the buffer base addresses

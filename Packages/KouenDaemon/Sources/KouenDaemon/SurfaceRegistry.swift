@@ -78,8 +78,13 @@ public final class SurfaceRegistry: @unchecked Sendable {
     private struct ActiveAutomationRun {
         let surfaceID: String
         var promptDelivered: Bool = false
+        var promptDeliveredAt: Date? = nil
         var sawAgent: Bool = false
     }
+    /// Longer than `AgentScanner`'s 30 s idle scan interval so a slow-starting healthy agent
+    /// never gets a second overlapping run before the scanner has had a chance to observe it.
+    static let automationStartupGrace: TimeInterval = 45
+    private let clock: @Sendable () -> Date
     private var inFlightAutomationIDs: Set<UUID> = []
     private var activeAutomationRuns: [UUID: ActiveAutomationRun] = [:]
     private let automationPromptDelay: TimeInterval
@@ -276,10 +281,12 @@ public final class SurfaceRegistry: @unchecked Sendable {
         agentArguments: @escaping @Sendable (Int32) -> [String]? = AgentDetector.processArguments,
         resumeVerificationDelays: [TimeInterval] = [2, 5, 12],
         automationPromptDelay: TimeInterval = 3.0,
+        clock: @escaping @Sendable () -> Date = { Date() },
         computeDirtyTree: (@Sendable (String) -> Bool)? = nil,
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.automationPromptDelay = automationPromptDelay
+        self.clock = clock
         self.computeDirtyTree = computeDirtyTree ?? { WorktreeManager().isDirty(worktreePath: $0) }
         self.sessionValidator = sessionValidator ?? { kind, sid, cwd, mode in
             AgentSessionValidator.existence(kind: kind, sessionID: sid, cwd: cwd, mode: mode)
@@ -899,7 +906,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
                 completion(.error("Daemon shutting down"))
                 return true
             }
-            if isAutomationActiveLocked(id) {
+            if isAutomationActiveLocked(id, now: clock()) {
                 lock.unlock()
                 automationStore.recordRun(id: id, status: "skipped: previous run active")
                 completion(.error("Automation already running"))
@@ -1748,7 +1755,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
             if automation.effectiveWorkspaceMode == "worktree" {
                 return .error("worktree jobs run through handleOffLock")
             }
-            if isAutomationActiveLocked(id) {
+            if isAutomationActiveLocked(id, now: clock()) {
                 automationStore.recordRun(id: id, status: "skipped: previous run active")
                 return .error("Automation already running")
             }
@@ -2518,6 +2525,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         lock.lock()
         if activeAutomationRuns[automationID]?.surfaceID == surfaceID {
             activeAutomationRuns[automationID]?.promptDelivered = true
+            activeAutomationRuns[automationID]?.promptDeliveredAt = clock()
         }
         lock.unlock()
     }
@@ -4043,7 +4051,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
                 if toClose.paneCount > 1 {
                     _ = self.handle(.killPane(paneID: toClose.paneID))
                 } else {
-                    _ = self.handle(.closeTab(tabID: toClose.tabID))
+                    _ = self.handleOffLock(.closeTab(tabID: toClose.tabID)) { _ in }
                 }
             }
         }
@@ -4091,7 +4099,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         return PreparedWorktree(path: path, parentRepo: automation.repoPath, branch: branch)
     }
 
-    private func isAutomationActiveLocked(_ id: UUID) -> Bool {
+    private func isAutomationActiveLocked(_ id: UUID, now: Date) -> Bool {
         if inFlightAutomationIDs.contains(id) { return true }
         guard var run = activeAutomationRuns[id] else { return false }
         if sessions[run.surfaceID] == nil {
@@ -4112,9 +4120,15 @@ public final class SurfaceRegistry: @unchecked Sendable {
             }
             return true
         case nil:
-            // Only release when the agent was previously detected on this pane and has now exited;
-            // hold during startup before first detection.
+            // Only release when the agent was previously detected on this pane and has now exited,
+            // OR after the startup grace (> 30s idle scanner cadence) once the shell owns the foreground.
             if run.sawAgent {
+                activeAutomationRuns.removeValue(forKey: id)
+                return false
+            }
+            if let deliveredAt = run.promptDeliveredAt,
+               now.timeIntervalSince(deliveredAt) >= Self.automationStartupGrace,
+               sessions[run.surfaceID]?.isShellInForeground() == true {
                 activeAutomationRuns.removeValue(forKey: id)
                 return false
             }
@@ -4128,7 +4142,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         let due = automationStore.dueAutomations(asOf: now)
         var offLock: [KouenAutomation] = []
         for automation in due {
-            if isAutomationActiveLocked(automation.id) {
+            if isAutomationActiveLocked(automation.id, now: now) {
                 automationStore.recordRun(id: automation.id, status: "skipped: previous run active", at: now)
                 continue
             }

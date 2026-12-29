@@ -66,7 +66,7 @@ final class DaemonLauncher: @unchecked Sendable {
             if daemonResponds(timeout: 0.4) { return true }
             // Avoid spawning a duplicate fallback process if a live daemon already owns daemon.pid
         // (e.g. transiently slow to answer during wake or heavy agent scan).
-        if let livePID = daemonPIDFromFile(), kill(livePID, 0) == 0 {
+        if let livePID = daemonPIDFromFile(), isLiveDaemonProcess(pid: livePID) {
             if pollUntilResponding(timeoutSeconds: 2) { return true }
             return false
         }
@@ -110,7 +110,7 @@ final class DaemonLauncher: @unchecked Sendable {
 
         // Avoid spawning a duplicate fallback process if a live daemon already owns daemon.pid
         // (e.g. transiently slow to answer during wake or heavy agent scan).
-        if let livePID = daemonPIDFromFile(), kill(livePID, 0) == 0 {
+        if let livePID = daemonPIDFromFile(), isLiveDaemonProcess(pid: livePID) {
             if pollUntilResponding(timeoutSeconds: 2) { return true }
             return false
         }
@@ -210,6 +210,28 @@ final class DaemonLauncher: @unchecked Sendable {
             usleep(100_000)
         }
         return false
+    }
+
+    func isLiveDaemonProcess(
+        pid: Int32,
+        isAlive: (Int32) -> Bool = { kill($0, 0) == 0 },
+        executablePath: (Int32) -> String? = DaemonLauncher.executablePath(of:)
+    ) -> Bool {
+        // Reject pid <= 0 (kill(0, 0) probes our process group) and recycled PIDs owned by
+        // unrelated processes, matching DaemonLifecycle.priorInstanceDecision.
+        guard pid > 0, isAlive(pid),
+              let path = executablePath(pid)
+        else { return false }
+        return URL(fileURLWithPath: path).lastPathComponent.contains("KouenDaemon")
+    }
+
+    private static func executablePath(of pid: Int32) -> String? {
+        var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
+        let length = buffer.withUnsafeMutableBufferPointer { ptr -> Int32 in
+            proc_pidpath(pid, ptr.baseAddress, UInt32(MAXPATHLEN))
+        }
+        guard length > 0 else { return nil }
+        return String(decoding: buffer.prefix(Int(length)), as: UTF8.self)
     }
 
     private func daemonPIDFromFile() -> Int32? {

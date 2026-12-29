@@ -34,14 +34,26 @@ public nonisolated(unsafe) let kouenStdout: UnsafeMutablePointer<FILE> = {
 
 // MARK: - Sockets
 
-/// `socket(AF_UNIX, SOCK_STREAM, 0)`, portable: `SOCK_STREAM` is an `Int32` on Darwin but a
-/// `__socket_type` enum on Glibc, so the literal call doesn't type-check on Linux.
+/// `socket(AF_UNIX, SOCK_STREAM, 0)` with close-on-exec, portable: `SOCK_STREAM` is an `Int32` on
+/// Darwin but a `__socket_type` enum on Glibc, so the literal call doesn't type-check on Linux.
 @inline(__always)
 public func makeUnixStreamSocket() -> Int32 {
     #if canImport(Glibc)
-    return socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
+    return socket(AF_UNIX, Int32(SOCK_STREAM.rawValue) | Int32(SOCK_CLOEXEC.rawValue), 0)
     #else
-    return socket(AF_UNIX, SOCK_STREAM, 0)
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    if fd >= 0 { setCloseOnExec(fd) }
+    return fd
+    #endif
+}
+
+/// Set `FD_CLOEXEC` on a descriptor where Swift can call `fcntl` directly (Darwin). On Linux,
+/// `Glibc` hides variadic `fcntl`; callers there use `SOCK_CLOEXEC` or `kouen_set_cloexec`.
+@inline(__always)
+public func setCloseOnExec(_ fd: Int32) {
+    #if canImport(Darwin)
+    let flags = fcntl(fd, F_GETFD, 0)
+    if flags >= 0 { _ = fcntl(fd, F_SETFD, flags | FD_CLOEXEC) }
     #endif
 }
 
