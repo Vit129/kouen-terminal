@@ -29,11 +29,9 @@ Source: `KouenDesign.swift`
 - Materials: `NSVisualEffectView` (`.sidebar`/`.underWindowBackground`) as fallback; `NSGlassEffectView` ("Liquid Glass") preferred on macOS 26+ via runtime reflection
 - Agent status: "breathing halo" pulse animation for actively-working agents
 - Chrome metrics: `KouenDesign.tabBarHeight` 38, `tabPillHeight` 26; the sidebar header uses `tabBarHeight`
-- The terminal tab bar shows blue for running sessions, green for confirmed completion, and gray for idle sessions.
-- Draggable chrome (title strip, sidebar header, tab bar) all zoom the window on double-click via one helper, `NSView.zoomWindowIfDoubleClick(_:)`
-- Surfaces added since the original audit, all built from the same tokens: Attention Beacon dot, Agent Inbox panel, Automations/Jobs fleet view, session History view, Issue Tracker panel
+- Draggable chrome (title strip, sidebar header, title bar) all zoom the window on double-click via one helper, `NSView.zoomWindowIfDoubleClick(_:)`
+- Surfaces added since the original audit, all built from the same tokens: Attention Beacon dot, Agent Inbox panel, Automations/Jobs fleet view, Issue Tracker panel
 - **UI & Surface Terms:**
-  - **Fleet:** Sidebar tab flattening every live session across every workspace, needs-attention-first (distinct from the Notification inbox ⌘⌃I and the retired **Task Dashboard** view removed in P44 in favor of inline Task status on session tabs and `GitPanelView`).
   - **Project / Project reconciliation:** Registered repository checkout in the sidebar (real `.git` directory; missing checkouts offer Relocate/Remove, and reconciliation previews proposed/ambiguous path moves before saving).
   - **Shader Preset:** Pre-built, Kouen-authored GPU visual effect (e.g. CRT/scanline/bloom) toggled on/off in Settings.
   - **Design Mode:** Human-facing visual inspection toggle on the browser pane for live CSS preview without persisting file changes.
@@ -44,54 +42,42 @@ Source: `KouenDesign.swift`
 ### Projects
 
 - Keep the current group header at the top of the scrolling project list. The next group header pushes it out as it reaches the top.
-- Use the theme accent to outline the selected session row. Keep session rows in the same order when selection changes. Bring its header into view when switching sessions or reopening the Projects sidebar. Expand its group if needed and respect the active search or filter.
+- Use the theme accent to outline the selected session row. Keep session rows in the same order when selection changes. Bring its header into view when switching sessions or reopening the Projects sidebar. Expand its group if needed.
 - Repository rows start expanded and can be collapsed by clicking their header. Group headers and discovered worktree lists collapse independently.
 
 - Show the primary checkout first, with its relative last-activity time. When the project has other sessions but none on the primary checkout, keep a dimmed row for it. A row shows the icons of its agents in their own colours, dimmed while they have nothing to do, or a gray house without an agent. The only status dots, in a row and in the title bar, are yellow when a session waits for the user and red when it failed. Show compact session row pills for PR status (with checks dot), auto-recovery status, and detected listening ports of servers; a port an agent opened for itself is not shown. Show other running sessions above a compact, collapsed-by-default disclosure for discovered worktrees. Show the count on the disclosure and include only worktrees whose directories still exist.
-- The Projects and group header plus controls open the same three-item menu: Browse folder…, Clone from URL…, and Create new project…. A group import stays in that group and adds projects without opening a session. The repository-row plus opens a new session.
+- The footer and group header plus controls open the same three-item menu: Browse folder…, Clone from URL…, and Create new project…. A group import stays in that group and adds projects without opening a session. The repository-row plus opens a new session.
 - Clone and Create show the destination path and a Local Mac label. Add the checkout to Projects after Git succeeds. If registration fails, retry with the existing checkout.
-- The session-first sidebar has no Projects header and no search field: Add project is at the end of the footer, and each group header has Add, Refresh and its options menu. Refresh Projects is also a command in the search window. The old layout keeps both in the header.
-- Keep a refresh action next to Add in the Projects header; refresh rescans source folders and reloads linked worktrees so deleted checkout directories leave the sidebar. Show refresh progress and a brief checkmark when the scan finishes. Hide confirmed missing saved projects from Projects automatically. Keep their registrations available for restoration or move review.
+- The sidebar has no Projects header and no search field: Add project is at the end of the footer, and each group header has Add, Refresh and its options menu. Refresh Projects is also a command in the search window.
+- A refresh rescans source folders and reloads linked worktrees so deleted checkout directories leave the sidebar. Show refresh progress and a brief checkmark when the scan finishes. Hide confirmed missing saved projects from Projects automatically. Keep their registrations available for restoration or move review.
 
 - Folder import and rescan show primary Git checkout candidates. Reconciliation presents the saved and proposed paths together, with an explicit action for uncertain matches.
 
 ### Session History
 
-- Open session history in the sidebar’s History tab. View → Show Session History expands the sidebar and selects that tab. In the session-first layout past sessions live in the search window (⌘P) and there is no History tab; the menu item opens that window on all past work. The rest of this section describes the History tab of the old layout.
+- Past sessions live in the search window (⌘P). View → Show Session History opens that window on all past work.
 - Past sessions in the search window: with nothing typed it shows open sessions first (waiting, then working, five at most until asked for more), then what was used recently, then at most two past sessions: the newest from mobile or Desktop and the one closed last. "All past work" lists the rest by day, with filters for project and agent. Runs of the same job share one row. When two or more open session rows share the same title and subtitle, each adds `Last: <command>` from its terminal's last command; rows that are still the same are counted in sidebar order (`1 of 2`).
 - A selected past session is shown beside the list: what was asked, the latest answer, earlier turns and usage. Its buttons are Resume, Open or Open copy (↩), Copy resume command (⌘C), Copy session ID (⇧⌘C) and Hand off (⌘↩); the row's menu has the same. The selected row of the search window has a filled background and an accent outline, so it is found at a glance while moving with the arrows. A click selects, a second click opens, because opening starts an agent. A missing folder disables opening and is named.
-
-- Visible History refreshes from provider file changes, with a periodic refresh for external status. The selected session stays open as records move.
-- Workspace groups sessions by repository and shows the active tab's project first. All groups every project by most recent activity. Linked worktrees share their Git project, and each project's sessions appear newest first. Project groups sessions by date. Search results retain relevance order.
-
-- "From mobile & Desktop" comes first: Claude sessions started outside Kouen in the last 24 hours and not opened here yet, newest first, at most five. The History tab badge shows the same count. With nothing to show, both are hidden. No tab opens by itself.
-- The row button says Open when the session has ended and Open copy when it may still be open elsewhere. A missing folder disables it and says why.
 - Tag a session Mobile/Web, Desktop or Kouen only when its origin is proven; otherwise show no tag.
-
-- Keep history rows compact: one session title, a single metadata line, and search evidence only while searching. Show token usage and transcript content in selected-session details.
-- Keep repository scope and agent filters visible at narrow sidebar widths; agent shortcuts scroll horizontally while the trailing More menu remains fixed. The More menu holds other providers and shortcut management.
-- Shortcut management numbers the selected agents and lets users drag the handle to reorder them; selection changes append and removal closes the gaps.
-- Search counts distinguish matching sessions from searchable sessions under the active scope and agent filters. Empty results offer clear/reset actions.
-- Selected details label the first prompt and latest turns in conversation order, identify speakers and provider-reported project switches, and show worktree availability before resume actions.
 
 ### File preview
 
 - CSV and TSV open as a table; Markdown opens rendered. ⌘E switches to text, and ⌘F switches to text with the find bar open.
-- A file over 1 MB in the sidebar, or 5 MB in a tab, opens in part, read-only, with a banner that says how much is shown and a Load more button. Logs and JSONL start from the end, other files from the beginning.
+- A file over 5 MB opens in part, read-only, with a banner that says how much is shown and a Load more button. Logs and JSONL start from the end, other files from the beginning.
 
 ### Pane artifacts menu
 
-- The pane toolbar's artifacts button shows how many artifacts the pane's Claude session published or documents its agy session wrote. Its menu lists them, then All Artifacts and Changes. The title bar's menu has no Changes item: the side panel has that tab. Web pages open in the browser, Markdown in the file preview. Do not repeat panels that already have a button, such as Browser, Split or Files.
-- In the session-first layout, Split Right, Split Down and one button for the browser and artifacts sit at the right end of the title bar. They act on the active pane and never move or hide: the artifact count is drawn over the icon, and "N need you" comes before them. The menu starts with Browser. The pane toolbar keeps only the drag grip and Close.
+- The artifacts button in the title bar shows how many artifacts the pane's Claude session published or documents its agy session wrote. Its menu lists them, then All Artifacts. It has no Changes item: the side panel has that tab. Web pages open in the browser, Markdown in the file preview. Do not repeat panels that already have a button, such as Browser, Split or Files.
+- Split Right, Split Down and one button for the browser and artifacts sit at the right end of the title bar. They act on the active pane and never move or hide: the artifact count is drawn over the icon, and "N need you" comes before them. The menu starts with Browser. The pane toolbar keeps only the drag grip and Close.
 
 ### Review Changes
 
-- Use the File Preview split beside the terminal. Review Changes has a close button in the tab bar and Refresh above the diff. ⌘L opens or closes the active review tab.
-- When an agent's turn changes files in the terminal tab on screen, the review opens by itself without taking keyboard focus. Closing it keeps it closed until that tab's next turn. While a file is being edited in the split, the review only adds its tab.
+- Review Changes is the Changes tab of the side panel, with Refresh above the diff. ⌘L opens or closes it.
+- When an agent's turn changes files in the terminal tab on screen, the review opens by itself without taking keyboard focus. Closing it keeps it closed until that tab's next turn. While a file is being edited in Files, the review only adds its tab.
 - List every changed file with its folder and its added and removed line counts to the left of the diff, or above it when the panel is narrower than 440 points. "N of M viewed" and Mark viewed sit above the diff; Mark viewed goes to the next file still to view, and a file that changes again counts as not viewed. Added and removed lines are tinted across the full width. The diff follows file changes live and jumps to the file that just changed until the user picks one; it holds still while a comment is being written.
 - Click a line or Shift-click within a hunk to select a range. Keep comments visible through refresh and expose Resolve and Reattach actions.
 
-## Session-first layout (the default)
+## Session-first layout
 
 Problem: with many tabs open, tabs and sidebar say where a session is, not what it is doing, so finding the agent that waits means cycling through tabs. Kouen stays a terminal; this changes how sessions are named, listed and answered. Mock: https://claude.ai/artifact/5b5HWLmvtjsj5T2NaBiQ9t (private).
 
@@ -99,7 +85,7 @@ Rules:
 - **Left chooses, centre is the terminal, right shows the work.** The session list lives in one place only: the sidebar.
 - **A session is named by its task.** Order: the name the user set, then the worktree's task name, then the first prompt given to the agent in that pane, then the project name. The project and branch move to the second line when the first line is a task. The prompt is read from the local transcript and never leaves the Mac.
 - In the sidebar a session row shows its task name, then its branch; a waiting or failed session shows its question or error there instead. A session without a task is named by its branch and takes one line. A project with no open session takes one dimmed header row that opens a session when clicked; its worktree list stays available.
-- "N need you" lists agents that wait or failed, oldest first. In the session-first layout it always stays in the title bar, dimmed at 0, and replaces the sidebar's All, Agents and Waiting filters; in the old layout it appears only when there is something to answer. Each entry labels why it waits beside the session name ("Failed", "Needs approval" when Kouen recognises a permission prompt, or "Waiting for you") and shows the end of that pane's screen, so nothing is approved unseen. Allow and Deny appear only when that screen shows a permission prompt Kouen recognises, and the screen is read again right before the key is sent. Everything else offers Open terminal only, plus Changes in the session-first layout when the tab's folder has uncommitted changes.
+- "N need you" lists agents that wait or failed, oldest first. It always stays in the title bar, dimmed at 0. Each entry labels why it waits beside the session name ("Failed", "Needs approval" when Kouen recognises a permission prompt, or "Waiting for you") and shows the end of that pane's screen, so nothing is approved unseen. Allow and Deny appear only when that screen shows a permission prompt Kouen recognises, and the screen is read again right before the key is sent. Everything else offers Open terminal only, plus Changes when the tab's folder has uncommitted changes.
 - **Two search keys.** ⌘P finds everything, ⌘F finds in the file or terminal that has the focus. A search button stands beside the previous and next buttons, always at the same place. The search window opens in the middle of the window, just under the title bar. Results are grouped: sessions, files, projects and folders, commands, recipes and commands that ran appear at once, best match first; text in files and session history come after typing stops and always stand last, so they move nothing above them. Each group shows a few results. Under the field stand the filters All, Sessions, Files and Commands; Tab goes to the next one and keeps what was typed. New Tab opens a session, as ⌘T does. A file shows its full path, cut in the middle when it is long. Files of the current project come first under the project's name; files of the other projects with an open session follow in a group of their own. A folder opens in a new session instead of typing `cd` when an agent runs in the pane. The filters inside Files, Changes and Automations stay.
 - Colour marks status only.
 
@@ -114,7 +100,7 @@ Steps, each usable alone and shipped alone:
 | 5 | Files and Changes show the old and the new lines, of the whole file or only around the changes | Built, not yet seen on screen |
 | 6 | Browser and Automations join the side panel, History joins the search window; the sidebar lists only sessions | Built, not yet seen on screen |
 
-Steps 4-6 sit behind one setting, `sessionFirstLayout` (Settings › Appearance, on by default, read once at launch), so the old layout stays one click away.
+This is the only layout. A session saved with several tabs keeps them: ⌘P lists each one, the next, previous and select-window commands reach them, and "N need you" lists each that waits or failed.
 
 ### Side panel (steps 4-6)
 
@@ -139,7 +125,7 @@ Steps 4-6 sit behind one setting, `sessionFirstLayout` (Settings › Appearance,
 
 ## Avoid
 - System accent blue in chrome
-- Raw shadows on AppKit layers outside `applyShadow` presets. Known exception in SwiftUI views: the tab pill (`TerminalTabBarView`)
+- Raw shadows on AppKit layers outside `applyShadow` presets.
 - Custom SwiftUI `Font` extensions — funnel through `KouenDesign.Typography` instead
 
 ---
@@ -148,7 +134,7 @@ Surface list re-checked 2026-10-07 against v4.20.11: Quick Terminal, the sidebar
 
 ## Pane hover buttons
 
-The drag grip, split, browser and close buttons appear at the top right of the hovered pane, inset by the window padding plus four terminal columns (`PaneOverlayPlacement`). The inset leaves room for the close button an app may draw in that corner, such as Claude Code's side panel, and follows the current cell size on each hover.
+The drag grip and close buttons appear at the top right of the hovered pane, inset by the window padding plus four terminal columns (`PaneOverlayPlacement`). The inset leaves room for the close button an app may draw in that corner, such as Claude Code's side panel, and follows the current cell size on each hover.
 
 ## Menu-bar icon preference & Keep-Awake controls
 

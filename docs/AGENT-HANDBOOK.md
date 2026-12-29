@@ -461,14 +461,14 @@ kouen-cli notify --surface "$KOUEN_SURFACE" --body "Approval required"
 
 Per-agent guides: [docs/agent-hooks/](agent-hooks/). Daemon hooks (`hooks.json`): `after-new-tab`, `after-new-session`, `after-kill-tab`, `after-split-pane`, `after-kill-pane`, `after-resize-pane`, `pane-exited`, `client-attached`, `client-detached`, `agent-state-changed`, `notification-posted` (full list in [docs/COMMANDS.md](COMMANDS.md)).
 
-**UI:** `SessionCardRowView`, `TabPillView`, **`AgentChipView`** in sidebar/session rows when agent kind is detected or inferred (static chip, not activity-gated), `NotificationBellButton` / `NotificationDropdownPanelView`, `Cmd+Shift+U` opens the notifications inbox (skips still-`working` agents when jumping). OS banners gated per-event by `notificationEvents` then by `systemNotificationsEnabled`, and presented in-process through `DesktopNotifier` so the banner is attributed to Kouen.
+**UI:** `SessionCardRowView`, **`AgentChipView`** in sidebar/session rows when agent kind is detected or inferred (static chip, not activity-gated), `NotificationBellButton` / `NotificationDropdownPanelView`, `Cmd+Shift+U` opens the notifications inbox (skips still-`working` agents when jumping). OS banners gated per-event by `notificationEvents` then by `systemNotificationsEnabled`, and presented in-process through `DesktopNotifier` so the banner is attributed to Kouen.
 
 
 **Notification delivery (one path):** `SessionCoordinator.deliverAgentAlert(event:title:body:)` is the single sink. It first gates on the per-event "which events notify me" choice (`settings.isEventEnabled(event)`, backed by `notificationEvents`), then honors the two delivery toggles — banner (`systemNotificationsEnabled`) and chime (`notificationSoundEnabled`). The `NotificationEvent` cases and their sites: `.agentWaiting` — the explicit `kouen-cli notify` path (`pushNewRemoteNotifications`, rich message, owns `.waiting` tabs) plus `terminalHostDidRequestDesktopNotification`; `.agentFinished` — the **hook-independent** `pushAgentActivityNotifications` path firing on the agent-activity `working → idle/awaiting` edge (the AI stopped producing output), so a ping lands for **any detected agent under any shell** with no hook install; `.bell` — `terminalHostDidRingBell`; `.commandFinished` — `terminalHostDidFinishCommand`. The activity path skips `.waiting` tabs (so the two never double-fire), skips the pane you're actively watching, and has a 30s per-surface cooldown so a streaming agent can't spam. Only the OS banner is gated by these settings — the in-app sidebar ring/waiting state (`requestDaemon(.notify)`) is independent.
 
-**Chrome icon buttons (one source of truth):** every circular chrome button — `NotificationBellButton`, the sidebar toggle, footer gear/＋/palette, tab-strip ＋/overflow (all `SoftIconButton`) — paints through **`KouenDesign.applyIconButtonChrome(to:bounds:isHovered:)`**: a subtle `surfaceElevated` disc + `borderStrong` rim (the same as the adjacent search field), flat (no drop shadow), hover lifts toward foreground. They follow the theme like the session cards instead of floating as opaque near-black discs. The **active top-tab pill** (`TabPillView.applyChrome`) is painted identically to the **selected session card** (`SessionCardRowView`): accent-tinted fill + accent rim + `elevation1` + card radius, so the tab strip and the side tab read as one system.
+**Chrome icon buttons (one source of truth):** every circular chrome button — `NotificationBellButton`, the sidebar toggle, footer gear/＋ (all `SoftIconButton`) — paints through **`KouenDesign.applyIconButtonChrome(to:bounds:isHovered:)`**: a subtle `surfaceElevated` disc + `borderStrong` rim (the same as the adjacent search field), flat (no drop shadow), hover lifts toward foreground. They follow the theme like the session cards instead of floating as opaque near-black discs.
 
-**Brand icons:** `AgentChipView`, `TabPillView`, the `MenuBarController` menu, and Settings ▸ Agents render each agent's mark from **`AgentIconArt`** via **`SVGPathParser`** → `CGPath` and **`AgentIconRenderer`** (`templateImage` tintable by `contentTintColor`; `coloredImage` baked for `NSMenuItem`; `monogramTemplate` for the text-only fallback). Sources (attribution in [docs/THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)): **lobe-icons** `@lobehub/icons-static-svg` (MIT) for `codex`, `claude`, `cursor`, `openclaw`, `opencode`, `gemini`, `goose`; a **vendor brand mark** (matching the Skillz app) for `pi` (Inflection). No bundled raster assets — vector, crisp at any size, the same procedural approach as the box-drawing. Agents with no mark (Hermes, Aider) fall back to a tinted two-letter monogram (`AgentIconRenderer.monogramTemplate`); the per-agent color override tints it. **Hermes** uses the monogram deliberately: its official mark is a detailed portrait that is illegible at the 14–18px sizes the icon is shown at.
+**Brand icons:** `AgentChipView`, the `MenuBarController` menu, and Settings ▸ Agents render each agent's mark from **`AgentIconArt`** via **`SVGPathParser`** → `CGPath` and **`AgentIconRenderer`** (`templateImage` tintable by `contentTintColor`; `coloredImage` baked for `NSMenuItem`; `monogramTemplate` for the text-only fallback). Sources (attribution in [docs/THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)): **lobe-icons** `@lobehub/icons-static-svg` (MIT) for `codex`, `claude`, `cursor`, `openclaw`, `opencode`, `gemini`, `goose`; a **vendor brand mark** (matching the Skillz app) for `pi` (Inflection). No bundled raster assets — vector, crisp at any size, the same procedural approach as the box-drawing. Agents with no mark (Hermes, Aider) fall back to a tinted two-letter monogram (`AgentIconRenderer.monogramTemplate`); the per-agent color override tints it. **Hermes** uses the monogram deliberately: its official mark is a detailed portrait that is illegible at the 14–18px sizes the icon is shown at.
 
 **MCP (Model Context Protocol):** `kouen-mcp` is a JSON-RPC 2.0 MCP server (stdin/stdout transport) that lets AI agents call Kouen as a tool provider — direction is **agent → Kouen**, opposite of the shelved ACP sidebar. 27 tools across 6 categories: session/pane control, file I/O, git, workbench, browser pane, and agent orchestration. The binary ships at `Kouen.app/Contents/MacOS/kouen-mcp` in production builds (alongside `kouen-cli` and `KouenDaemon`). Tool policy gating: dangerous tools (control, shell) are blocked by default; enable via `~/Library/Application Support/Kouen/mcp-policy.json` → `"allowControl": true` or `KOUEN_MCP_ALLOW_CONTROL=1` env var.
 
@@ -487,11 +487,11 @@ Or configure a single agent via **Settings ▸ Agents** — each supported agent
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ Search 🔔 ▢   │ Tab bar (pills +)                      │
-│ Session cards  ├────────────────────────────────────────┤
-│                │ Terminal panes (native renderer)       │
-│ Footer         │ Status line (FormatString)             │
-└────────────────┴────────────────────────────────────────┘
+│ Search 🔔 ▢   │ Title bar: session · need you · ▢      │
+│ Session rows   ├──────────────────────────┬─────────────┤
+│                │ Terminal panes           │ Side panel  │
+│ Footer         │ Status line              │             │
+└────────────────┴──────────────────────────┴─────────────┘
 ```
 
 > Sidebar header is **search field + notification bell + sidebar toggle** (single active
@@ -499,7 +499,7 @@ Or configure a single agent via **Settings ▸ Agents** — each supported agent
 > not wired into the UI; `WorkspacePillButton` / `WorkspaceSwitcherPanelView` stay in
 > `KouenSidebarPanelViewController` for easy re-enable).
 
-**Session-first layout** (`KouenSettings.sessionFirstLayout`, on by default; `SidebarSessionRowMenu.sessionFirstAtLaunch` holds the value read at launch, so a change needs a restart). The diagram above shows the old layout; with this one the tab bar is a title bar, the sidebar holds only sessions, and the side panel sits right of the terminal. Behaviour and rules: [DESIGN.md](../DESIGN.md). Both layouts must keep working.
+The sidebar holds only sessions, a title bar names the current one, and the side panel sits right of the terminal. Behaviour and rules: [DESIGN.md](../DESIGN.md).
 
 | Part | Files |
 |------|-------|
@@ -514,9 +514,9 @@ Or configure a single agent via **Settings ▸ Agents** — each supported agent
 |-----------|------|-------|
 | Window shell | `MainWindowController` | Root window, chrome palette |
 | Main menu | `MainMenuBuilder` | Global shortcuts (Cmd+P, …) |
-| Main split | `MainSplitViewController` | Snapshot observer; sidebar collapse via `SplitChromeDelegate.allowFullCollapse` (divider min drops to 0 for a programmatic collapse, stays 200 for user drags) + a tab-strip toggle button; traffic-light leading inset applies to `WindowTitleStripView` (via `ContentAreaViewController.setTabBarLeadingInset`) when the sidebar collapses — the tab bar itself receives inset 0 (it sits below the title strip, already clear of the lights) |
+| Main split | `MainSplitViewController` | Snapshot observer; fixed sidebar width, collapsed and restored via `SplitChromeDelegate` |
 | Sidebar | `KouenSidebarPanelViewController` | Sessions, agents |
-| Tab bar | `TerminalTabBarView` | `SoftIconButton`: `isBordered = false` for `+` |
+| Title bar | `TerminalTabBarView` hosting `SessionTitleBarBody` | Current session, new tab, need-you, split/browser/side-panel buttons |
 | Terminals | `ContentAreaViewController` | Pane mount on structure change |
 | Copy mode | `KouenCopyMode`, `TerminalHostView` / `KouenTerminalSurfaceView` | Shared reducer over engine grids; vim/emacs tables; yank to pasteboard + buffer |
 | Status line | `StatusLineView` | `OptionStore` + `FormatString` |
@@ -636,7 +636,6 @@ Full shortcut reference (global menu + prefix table + copy mode): [docs/KEYBINDI
 | Blur does nothing | Window opaque | Blur is a window-wide CGS `WindowBlur`; set `backgroundOpacity` < 1 so the canvas + chrome show it |
 | Blur squares the corners / dark hairline seam around the window | the root `contentView` was forced layer-backed (`wantsLayer`) — via `makeClear` in `MainSplitViewController.loadView` **or** `applyChrome` — making the window layer-backed → CGS blur clipped to the contentView rectangle, not the rounded frame (dark seam at the rounded edge, hard at the corners as blur thins) | No site may layer-back the root contentView: `loadView` keeps it a plain `NSView`, `applyChrome` must not `makeClear` it, `applyTransparency` must not touch its layer (and never corner-clip it). Leave it non-layer-backed so the system rounds the frame + blur |
 | Hard dark corner edge on a translucent window when blur is low/off | macOS derives the window drop-shadow from the content's *rectangular* alpha → a dark band hugging the rounded frame, hidden by a strong blur but sharpening as blur drops (the "edge that won't go away") | `applyTransparency` sets `window.hasShadow = isOpaque` + `invalidateShadow()`: translucent windows shed the shadow (the blur gives separation), opaque windows keep it |
-| Dragging a tab moves the whole window | the tab strip sits in the `.fullSizeContentView` titlebar drag region and AppKit treats a pill drag as a window move | `TabPillView.mouseDownCanMoveWindow = false` — pills reorder via their own `mouseDragged` → `onDragChanged`; the empty tab-bar background keeps the default `true` so it still drags the window |
 | Sidebar won't fully collapse | Divider min clamped at 200 | Set `SplitChromeDelegate.allowFullCollapse` during the programmatic collapse so the divider can reach 0 |
 | No agent chip | Proc-tree miss | `AgentTitleInference` |
 | First-run tour / what's-new banner missing or repeating | `version-state.json` out of sync, or banner suppressed | One-shot per build: daemon records the build in `version-state.json` when the first *user-created* surface consumes it (`SurfaceRegistry.injectVersionBannerIfPending`; rendered by `TerminalBanner`, notes from `GeneratedReleaseNotes.swift`). Delete the file to re-show; `update-banner off` option suppresses. Only `KouenDaemonMain` enables it (`DaemonServer(enableVersionBanner: true)`) — embedded/test registries never banner |

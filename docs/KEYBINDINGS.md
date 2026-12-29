@@ -93,7 +93,7 @@ These are fixed `NSMenuItem` bindings defined in `MainMenuBuilder` — not prefi
 | Review Changes | `⌘L` |
 | Review Last Checkpoint (`y` accept · `r` revert to checkpoint · `esc` dismiss) | Menu only |
 | Toggle sidebar | `⌘\` |
-| Session-first layout: bring a full-size side panel section back and split | `⌘D` / `⌘⇧D` |
+| Bring a full-size side panel section back and split | `⌘D` / `⌘⇧D` |
 | Open Lazygit on right / bottom | `⌘G` / `⌘⇧G` |
 | Tab overview | `⌘⇧\` |
 | Composer | `⌘⇧E` |
@@ -126,7 +126,7 @@ Press `:` in the file editor to open the ex command line. These commands replace
 | `:make build` | Run build |
 | `:make test` | Run tests |
 | `:make last` | Repeat last build/test |
-| `:board` | Open session board |
+| `:board` | Open the "need you" list |
 | `:attention` | Jump to session needing attention |
 | `:split <path>` | Open file in side-by-side pane |
 | `:vsplit <path>` | Open file in top/bottom pane |

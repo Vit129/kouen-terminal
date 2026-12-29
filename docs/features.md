@@ -25,7 +25,7 @@ None of this is a knock on the original — it's a different, more actively-main
 - Orchestrator — an agent decomposes a goal into Tasks, spawns Worker sessions via `kouenSpawnWorker`, and drives each toward merge-ready with a bounded auto-fix loop; task status shows inline on tabs and the sidebar.
 - Automations — scheduled agent launches with a Jobs fleet view and result viewer (`kouenAutomation*` MCP tools).
 - Worktree-first sessions — lineage and drift tracking per worktree, and auto-isolate that keeps the primary checkout on its own branch.
-- Claude sessions started on mobile, claude.ai/code or Claude Desktop appear at the top of History (`⌘P` in the session-first layout), ready to open.
+- Claude sessions started on mobile, claude.ai/code or Claude Desktop appear in the search window (`⌘P`), ready to open.
 - The pane artifacts button lists the Claude artifacts of that session and opens them beside it.
 - Unified History — Claude Code, Codex, Antigravity, Copilot and VS Code Copilot Chat sessions in one list; resume in place or hand a session off to another agent. ◀ ▶ next to the sidebar toggle step to the previous/next session in list order (same action as ⌘⇧[ / ⌘⇧], not a switch-history stack).
 - Per-agent launch modes — `local`, `remote-control` or `cloud` per agent (`agentSessionModes` in `settings.json`), driven by one launch table; see [Mobile](#mobile).
@@ -34,14 +34,13 @@ None of this is a knock on the original — it's a different, more actively-main
 - Sidebar tools for sessions, file navigation, real-time Git workflows (one-step Commit & Push, per-hunk stage/unstage, PR merge with squash/rebase/merge picker), command palette, and editor/LSP flows across 21 languages — see [Editor & LSP](#editor--lsp).
 - Sidebar dev-server detection — live listening-port badge per session, click to open in the browser pane. A port an agent opens for its own use is not shown.
 - SSH agent forwarding for remote hosts, toggleable per host in Settings.
-- Fleet visibility — footer badge + Agent Inbox header show running/needs-attention counts across all active agent sessions, plus a dedicated Fleet sidebar tab flattening every live session across every workspace.
+- Fleet visibility — footer badge + Agent Inbox header show running/needs-attention counts across all active agent sessions.
 - Agent safety net — automatic per-turn checkpoints with `kouen undo`, two-tier build/test verification (`kouen verify`, `verify-on-turn`), and write-origin guards that refuse an automation write onto a protected branch, a dirty unisolated checkout, or a surface a human is actively typing in — see [Agent Safety Net](#agent-safety-net-checkpoints-verification-write-guards).
 - Stable under long sessions — per-pane controller trees and browser network buffers are bounded and released on pane close; memory stays flat across hours of use.
 
 ## Session-first layout
 
-One place to see which agent needs you, for many sessions at once. It is the default. The old layout
-with tabs is still there: turn off **Settings -> Appearance -> Session-first layout** and restart Kouen. The terminal itself is the same in both.
+One place to see which agent needs you, for many sessions at once.
 
 - **Left: sessions only.** Each row is named after its task: your own name, else the first prompt you typed. Agent icons
   are dimmed while the agent rests; a yellow dot means it waits for you, a red dot that it failed. `⌘\` hides the list.
@@ -53,7 +52,7 @@ with tabs is still there: turn off **Settings -> Appearance -> Session-first lay
 - **Files** shows the tree beside the open file, old and new lines together. The field above the tree finds file names and
   text inside files. It reads the hidden files the two eye buttons show, not what Git ignores, and only names in the home folder.
 - **Browser** shows a page at the width of the panel, iPhone 16 Plus, iPad mini or MacBook Pro 14″, upright or landscape.
-- **`⌘P` holds past sessions too** (there is no History tab): resume, hand off, open a cloud session, or copy the session ID or
+- **`⌘P` holds past sessions too**: resume, hand off, open a cloud session, or copy the session ID or
   the resume command.
 
 ## How It Feels
@@ -115,12 +114,8 @@ surfaces as a desktop notification instead of silently compounding into the next
   `@last`, `@error`, `@builderror` for the last failed `verify-on-turn` output, `@pane:<id>`,
   `@graph:<symbol>`) and sends the expanded text straight into the active surface.
 - **`kouen history`** — list, search, show, or resume past agent sessions (Claude Code, Codex,
-  Antigravity) across every workspace from the shell (Copilot and VS Code Copilot Chat sessions also appear in the app's History view): `kouen history`, `kouen history search
+  Antigravity) across every workspace from the shell (Copilot and VS Code Copilot Chat sessions also appear in the app's search window): `kouen history`, `kouen history search
   <keyword>`, `kouen history show <id>`, `kouen history resume <id>`.
-- **Fleet tab** — one sidebar view flattening every live tab across every workspace, sorted
-  needs-attention-first, with a filter box; the more useful entry point in day-to-day use is
-  still a notification's own "jump to this session" action — the tab itself is for scanning many
-  concurrent agents at once, not a screen you keep open.
 
 ## Editor & LSP
 
@@ -167,7 +162,7 @@ Kouen does not ship its own mobile app or relay. To watch or steer an agent from
 | Antigravity | Antigravity remote control / companion app | Not yet confirmed for `agy` CLI sessions |
 
 
-Trade-off: no single cross-vendor mobile dashboard by default — Kouen's Fleet view is desktop-only. The earlier built-in Mobile Connect bridge (QR + Tailscale web client) was removed. Reasoning: [ARCHITECTURE.md](../ARCHITECTURE.md) § Architecture Decisions (2026-09-23).
+Trade-off: no single cross-vendor mobile dashboard by default — Kouen's need-you list is desktop-only. The earlier built-in Mobile Connect bridge (QR + Tailscale web client) was removed. Reasoning: [ARCHITECTURE.md](../ARCHITECTURE.md) § Architecture Decisions (2026-09-23).
 
 ## Remote And Headless
 

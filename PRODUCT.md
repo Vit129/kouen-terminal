@@ -22,21 +22,20 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - **Daemon-persisted sessions/panes** — survive window close, remote/headless SSH
 - **kouen-mcp** — embedded browser with MCP control, scriptable via JavaScriptCore
 - **Multi-agent awareness** — Agents/Tasks/Board UI, per-agent status/color tinting
-- **Session-first layout (default)** — the left list holds only sessions, named after their task; `N need you` lists the ones that wait or failed with the reason; Files, Changes, Checks, Browser and Automations of the current session sit in one side panel; `⌘P` searches everything, past sessions included. The old layout with tabs is a switch in Settings → Appearance
+- **Session-first layout** — the left list holds only sessions, named after their task; `N need you` lists the ones that wait or failed with the reason; Files, Changes, Checks, Browser and Automations of the current session sit in one side panel; `⌘P` searches everything, past sessions included
 - Built-in code editor + LSP (21 languages)
 - Sidebar Git workflows, Recipes/Composer/zoxide picker, hint mode
 - One behavior, no modes: sessions persist across quit; optional command prefix (off by default) with panes, copy mode and status line
 - **Agent safety net** — automatic per-turn checkpoints (`kouen-cli undo`), two-tier build/test verification (`kouen-cli verify`, opt-in `verify-on-turn`), and write-origin guards refusing an automation write onto a protected branch, a dirty unisolated checkout, or a surface a human is actively typing in
 - **Review Changes (⌘L)** — review staged, unstaged, and new files next to the terminal, add line comments, and send them to a selected agent in the same worktree. It opens by itself when an agent edits files and updates live. LazyGit handles Git operations. Review Last Checkpoint remains available in View.
 - **Quick Context Injector (⌘K)** — resolves `@diff`/`@file`/`@last`/`@error`/`@builderror` tokens into a prompt.
-- **Fleet view** — one sidebar tab flattening every live session across every workspace, needs-attention-first, reached mainly via a notification's "jump to session" action
 - **`kouen-cli history`** — cross-session agent transcript search and resume
-- **Orchestrator (P44)** — a CLI agent decomposes a goal into Tasks, spawns interactive Workers, and drives them to merge-ready with a bounded auto-fix loop; inline task status on tabs and sidebar
+- **Orchestrator (P44)** — a CLI agent decomposes a goal into Tasks, spawns interactive Workers, and drives them to merge-ready with a bounded auto-fix loop; inline task status in the title bar
 - **Automations & Jobs view** — scheduled agent launches (`kouenAutomation*` MCP tools) with a Jobs fleet view and result viewer
 - **Workspace navigation** — import and refresh primary Git checkouts, review moved repositories in one batch, clear deleted worktree checkouts from the sidebar, and open a project branch from the CLI. Creating a branch and worktree requires an explicit flag.
 - **Worktree-first sessions** — worktree lineage/drift tracking, auto-isolate that no longer strands the primary checkout (P45, P47)
 - **History across agents** — Claude Code, Codex, Antigravity, Copilot and VS Code Copilot Chat sessions in one list, resume in place, or hand off between agents (v4.20.0); ◀ ▶ previous/next-session buttons beside the sidebar toggle (P48)
-- **Sessions from mobile and Claude Desktop** — Session History lists the ones not opened in Kouen yet and opens each with a click; a session that may still be open elsewhere continues in a copy
+- **Sessions from mobile and Claude Desktop** — the search window (`⌘P`) lists the ones not opened in Kouen yet and opens each; a session that may still be open elsewhere continues in a copy
 - **Session artifacts** — a pane button lists the Claude artifacts its session published and opens them, the full gallery, or the session's changes
 - **File preview** — CSV and TSV as a table, part of a large file with Load more, ⌘F in every text, table and Markdown preview
 - **Per-agent launch modes** — local, remote-control or cloud per agent via a data-driven launch table (P50); default is remote-control so sessions appear in the vendor's mobile/desktop app while staying on the Mac
@@ -61,8 +60,7 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - **History / Handoff:** Unified session history across Claude Code, Codex, Antigravity, Copilot, and VS Code Copilot Chat; Resume reopens a session in a new tab, while Handoff asks the source agent to write a summary note and continues work in another agent.
 - **Origin:** Where a Claude session was started (Kouen, Mobile/Web or Desktop). Continuing it in another place does not change it, and a copy keeps the origin of its original.
 - **Need you:** The list of sessions whose agent waits for the user or failed, oldest first, each with a short reason. Work that finished is not in it.
-- **Side panel:** The area right of the terminal, in the session-first layout, that shows the files, changes, checks, browser and automations of the current session.
-- **Fleet:** Sidebar tab flattening every live session across every workspace, ordered needs-attention-first.
+- **Side panel:** The area right of the terminal that shows the files, changes, checks, browser and automations of the current session.
 - **Review Changes:** Side-by-side worktree diff and draft comments panel; feedback is sent to a selected agent pane in the same checkout.
 - **Automation:** A scheduled agent launch (`repoPath` + `agent` + `prompt` + `intervalMinutes`) managed via `kouen-mcp` (`kouenAutomation*`) and surfaced in the Jobs view.
 - **Agent Routing Rule:** Ordered user-configured rule (repo-path glob and/or detected stack) that selects an `AgentKind` when a spawn call passes `agent: "auto"`.
