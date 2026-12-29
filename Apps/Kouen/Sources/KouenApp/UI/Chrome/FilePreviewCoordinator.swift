@@ -64,13 +64,16 @@ final class FilePreviewCoordinator {
     }
     var activeDiagnostics: [LSPDiagnostic] {
         guard isFileEditorVisible, workbench == nil || fileTabManager.hasOpenTabs else { return [] }
-        return fileEditorView?.activeDiagnostics ?? []
+        return isEditorOnCurrentTab ? fileEditorView?.activeDiagnostics ?? [] : []
     }
     var currentFilePath: String? {
         // The Files section can be open with no file in it.
         guard isFileEditorVisible, workbench == nil || fileTabManager.hasOpenTabs else { return nil }
-        return fileEditorView?.filePath
+        return isEditorOnCurrentTab ? fileEditorView?.filePath : fileTabManager.activeTab()?.path
     }
+    /// The editor keeps the file of the last session that showed one until Files is on screen again.
+    private var isEditorOnCurrentTab: Bool { workbench == nil || loadedFileTabID == currentTabID }
+    private var isEditorDirty: Bool { isEditorOnCurrentTab && fileEditorView?.isDirty == true }
     var dirtyTabIDs: Set<FileTabID> { fileEditorTabBar?.dirtyTabIDs ?? [] }
     func fileTabID(forPath path: String) -> FileTabID? { fileTabManager.openTabs.first(where: { $0.path == path })?.id }
     func hasUnsavedBuffer(for id: FileTabID) -> Bool { fileTabManager.unsavedBuffer(for: id) != nil }
@@ -99,6 +102,10 @@ final class FilePreviewCoordinator {
             controller.onSectionSelectionChanged = { [weak self] selected in
                 if selected == .files { self?.refreshTabBarDirtyState() }
                 self?.loadShownSection()
+            }
+            controller.onFilesShown = { [weak self] in
+                guard let self, !isEditorOnCurrentTab else { return }
+                loadActiveFileTab(focusing: false)
             }
             controller.countOfSection = { [weak self] section in
                 guard let self else { return nil }
@@ -137,7 +144,7 @@ final class FilePreviewCoordinator {
     func openFileTab(path: String) {
         let holdsActiveEdits = fileTabManager.activeTab()?.path == path
             && fileEditorView?.filePath == path
-            && fileEditorView?.isDirty == true
+            && isEditorDirty
         if holdsActiveEdits {
             if let workbench {
                 ensureFilesContentView()
@@ -174,7 +181,7 @@ final class FilePreviewCoordinator {
         guard let tab = fileTabManager.openTabs.first(where: { $0.id == id }) else { return }
         let displayName = (tab.path as NSString).lastPathComponent
         if id == fileTabManager.activeFileTabID {
-            if fileEditorView?.isDirty == true {
+            if isEditorDirty {
                 resolveDirtyBeforeClose(id: id, displayName: displayName, isActive: true)
                 return
             }
@@ -252,7 +259,7 @@ final class FilePreviewCoordinator {
         guard tabID == currentTabID, !alreadyOpen else { return }
         // Someone editing a file keeps it on screen; the review waits in its own tab.
         let responder = containerView.window?.firstResponder as? NSView
-        let isEditing = fileEditorView.map { $0.isDirty || responder?.isDescendant(of: $0) == true } ?? false
+        let isEditing = fileEditorView.map { isEditorDirty || responder?.isDescendant(of: $0) == true } ?? false
         openReviewChanges(tabID: tabID, cwd: cwd, activate: !isEditing)
     }
 
@@ -400,7 +407,7 @@ final class FilePreviewCoordinator {
         guard let workbench else { return }
         if let activeID = fileTabManager.activeFileTabID,
            let activeTab = fileTabManager.activeTab(),
-           fileEditorView?.isDirty == true {
+           isEditorDirty {
             resolveDirtyBeforeClose(id: activeID, displayName: activeTab.title, isActive: true)
             return
         }
@@ -465,7 +472,7 @@ final class FilePreviewCoordinator {
     private func captureActiveTabBuffer() {
         guard let activeID = fileTabManager.activeFileTabID,
               let editor = fileEditorView,
-              loadedFileTabID == currentTabID || workbench == nil else { return }
+              isEditorOnCurrentTab else { return }
         if let buffer = editor.captureUnsavedBuffer() {
             fileTabManager.setUnsavedBuffer(buffer, for: activeID)
         } else {
@@ -489,7 +496,7 @@ final class FilePreviewCoordinator {
         } else {
             showReviewView(false)
         }
-        if returningToCurrentFile || (id == fileTabManager.activeFileTabID && fileEditorView?.isDirty == true) {
+        if returningToCurrentFile || (id == fileTabManager.activeFileTabID && isEditorDirty) {
             fileEditorView?.focusActiveView()
             return
         }
@@ -524,27 +531,7 @@ final class FilePreviewCoordinator {
         fileTabManager = manager
 
         if let workbench {
-            let cachedReview = tabID.flatMap { reviewViewsByTab[$0] }
-            workbench.setContentView(cachedReview, for: .changes)
-            workbench.setContentView(tabID.flatMap { checksViewsByTab[$0] }, for: .checks)
-            updateFilesPlaceholder()
-            workbench.switchToTab(tabID: tabID)
-            if manager.hasOpenTabs {
-                ensureFilesContentView()
-                workbench.setContentView(filesContentView, for: .files)
-                if !workbench.isSectionOpen(.files) {
-                    workbench.open(.files, select: true)
-                }
-                let sameLoaded = loadedFileTabID == tabID && loadedFilePath == manager.activeTab()?.path
-                if sameLoaded {
-                    refreshTabBarDirtyState()
-                } else {
-                    loadActiveFileTab()
-                }
-            } else {
-                refreshTabBarDirtyState()
-            }
-            loadShownSection()
+            workbench.withOneLayout { showSections(of: tabID, in: workbench) }
             return
         }
 
@@ -555,6 +542,30 @@ final class FilePreviewCoordinator {
         } else {
             hideFileEditorSplit()
         }
+    }
+
+    private func showSections(of tabID: String?, in workbench: WorkbenchLayoutController) {
+        let cachedReview = tabID.flatMap { reviewViewsByTab[$0] }
+        workbench.setContentView(cachedReview, for: .changes)
+        workbench.setContentView(tabID.flatMap { checksViewsByTab[$0] }, for: .checks)
+        updateFilesPlaceholder()
+        workbench.switchToTab(tabID: tabID)
+        if fileTabManager.hasOpenTabs {
+            ensureFilesContentView()
+            workbench.setContentView(filesContentView, for: .files)
+            if !workbench.isSectionOpen(.files) {
+                workbench.open(.files, select: true)
+            }
+            let sameLoaded = loadedFileTabID == tabID && loadedFilePath == fileTabManager.activeTab()?.path
+            if sameLoaded || !workbench.isSectionVisible(.files) {
+                refreshTabBarDirtyState()
+            } else {
+                loadActiveFileTab()
+            }
+        } else {
+            refreshTabBarDirtyState()
+        }
+        loadShownSection()
     }
 
     /// Drop per-tab state for tabs that no longer exist so closed tabs never leak.
@@ -568,7 +579,7 @@ final class FilePreviewCoordinator {
         workbench?.pruneStates(keepingTabIDs: liveTabIDs)
     }
 
-    private func loadActiveFileTab() {
+    private func loadActiveFileTab(focusing: Bool = true) {
         guard let tab = fileTabManager.activeTab() else { return }
         isLoadingTab = true
         defer { isLoadingTab = false }
@@ -578,7 +589,7 @@ final class FilePreviewCoordinator {
         loadedFilePath = tab.path
         refreshTabBarDirtyState()
         let editorVisible = workbench?.isSectionVisible(.files) ?? (fileEditorView?.isHidden == false)
-        if editorVisible { fileEditorView?.focusActiveView() }
+        if editorVisible, focusing { fileEditorView?.focusActiveView() }
     }
 
     private func refreshTabBarDirtyState() {
@@ -586,7 +597,7 @@ final class FilePreviewCoordinator {
         if !isLoadingTab,
            let activeID = fileTabManager.activeFileTabID,
            let editor = fileEditorView,
-           workbench == nil || loadedFileTabID == currentTabID {
+           isEditorOnCurrentTab {
             if editor.isDirty {
                 dirtyIDs.insert(activeID)
             } else {

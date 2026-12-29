@@ -378,6 +378,11 @@ public actor AgentHistoryScanner {
     /// transcripts a first scan holds in memory at once, while still batching the writes.
     static let indexBatchSize = 50
 
+    struct FileStamp: Equatable, Sendable {
+        let mtime: Date
+        let size: Int
+    }
+
     struct FileCacheEntry: Sendable {
         let mtime: Date
         let size: Int
@@ -398,6 +403,20 @@ public actor AgentHistoryScanner {
             return url
         }
         return nil
+    }
+
+    /// Half of agy's sessions have no transcript, and walking their folders on each scan took
+    /// seconds. `nothingToRead` remembers those until something is added to the folder.
+    static func antigravityTranscript(in sessionDir: URL, nothingToRead: inout [String: FileStamp]) -> URL? {
+        let usual = sessionDir.appendingPathComponent(".system_generated/logs/transcript.jsonl")
+        if FileManager.default.fileExists(atPath: usual.path) { return usual }
+        guard let mtime = try? sessionDir.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        else { return nil }
+        let stamp = FileStamp(mtime: mtime, size: 0)
+        if nothingToRead[sessionDir.path] == stamp { return nil }
+        let found = findFile(named: "transcript.jsonl", under: sessionDir)
+        nothingToRead[sessionDir.path] = found == nil ? stamp : nil
+        return found
     }
 
     /// Same rationale as `findFile` above — recursively collects every file under `directory`
@@ -519,6 +538,8 @@ public actor AgentHistoryScanner {
     private var cachedRecords: [AgentSessionRecord] = []
     private let cloudSessionStore: ClaudeCloudSessionStore
     private var fileCache: [String: FileCacheEntry] = [:]
+    /// VS Code chats nobody wrote in, and agy sessions without a transcript.
+    private var nothingToRead: [String: FileStamp] = [:]
     private var lastScanAt: Date = .distantPast
     private let ftsIndex: AgentHistoryFTSIndex
     private let scanOperation: (@Sendable () async -> [AgentSessionRecord])?
@@ -1211,14 +1232,18 @@ public actor AgentHistoryScanner {
         ftsIndex: AgentHistoryFTSIndex? = nil
     ) -> [AgentSessionRecord] {
         var dummy: [String: FileCacheEntry] = [:]
-        return readAntigravitySummaries(dbPath: dbPath, brainDir: brainDir, ftsIndex: ftsIndex, fileCache: &dummy) ?? []
+        var nothingToRead: [String: FileStamp] = [:]
+        return readAntigravitySummaries(
+            dbPath: dbPath, brainDir: brainDir, ftsIndex: ftsIndex, fileCache: &dummy, nothingToRead: &nothingToRead
+        ) ?? []
     }
 
     static func readAntigravitySummaries(
         dbPath: String,
         brainDir: URL,
         ftsIndex: AgentHistoryFTSIndex? = nil,
-        fileCache: inout [String: FileCacheEntry]
+        fileCache: inout [String: FileCacheEntry],
+        nothingToRead: inout [String: FileStamp]
     ) -> [AgentSessionRecord]? {
         guard let db = AgentStoreReader.open(dbPath) else { return nil }
         defer { sqlite3_close(db) }
@@ -1272,7 +1297,7 @@ public actor AgentHistoryScanner {
             var detectedModel: String?
 
             let sessionDir = brainDir.appendingPathComponent(conversationID)
-            let transcriptURL = findFile(named: "transcript.jsonl", under: sessionDir)
+            let transcriptURL = antigravityTranscript(in: sessionDir, nothingToRead: &nothingToRead)
             if let transcriptURL {
                 transcriptPath = transcriptURL.path
                 if let rv = try? transcriptURL.resourceValues(forKeys: [.fileSizeKey]), let size = rv.fileSize {
@@ -1438,7 +1463,8 @@ public actor AgentHistoryScanner {
         dbPath: String,
         brainDir: URL,
         ftsIndex: AgentHistoryFTSIndex? = nil,
-        fileCache: inout [String: FileCacheEntry]
+        fileCache: inout [String: FileCacheEntry],
+        nothingToRead: inout [String: FileStamp]
     ) -> [AgentSessionRecord]? { nil }
     #endif
 
@@ -1451,7 +1477,7 @@ public actor AgentHistoryScanner {
 
     func scanAntigravity(dbPath: String, brainDir: URL) -> [AgentSessionRecord] {
         if FileManager.default.fileExists(atPath: dbPath) {
-            if let records = Self.readAntigravitySummaries(dbPath: dbPath, brainDir: brainDir, ftsIndex: ftsIndex, fileCache: &fileCache) {
+            if let records = Self.readAntigravitySummaries(dbPath: dbPath, brainDir: brainDir, ftsIndex: ftsIndex, fileCache: &fileCache, nothingToRead: &nothingToRead) {
                 return records
             }
             // A locked or temporarily unreadable vendor DB must not erase history on refresh.
@@ -1471,7 +1497,7 @@ public actor AgentHistoryScanner {
         for folder in sessionFolders {
             if folder.hasPrefix(".") || subagentIDs.contains(folder) { continue }
             let sessionDir = brainDir.appendingPathComponent(folder)
-            guard let transcriptURL = Self.findFile(named: "transcript.jsonl", under: sessionDir) else { continue }
+            guard let transcriptURL = Self.antigravityTranscript(in: sessionDir, nothingToRead: &nothingToRead) else { continue }
             let path = transcriptURL.path
 
             if let rv = try? transcriptURL.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
@@ -2041,7 +2067,8 @@ public actor AgentHistoryScanner {
         ftsIndex: AgentHistoryFTSIndex? = nil
     ) -> [AgentSessionRecord] {
         var dummy: [String: FileCacheEntry] = [:]
-        return readVSCodeStorageSessions(storageDirs: storageDirs, ftsIndex: ftsIndex, fileCache: &dummy)
+        var empty: [String: FileStamp] = [:]
+        return readVSCodeStorageSessions(storageDirs: storageDirs, ftsIndex: ftsIndex, fileCache: &dummy, nothingToRead: &empty)
     }
 
     /// Caps whole-file VS Code chat session loads to prevent memory spikes on oversized files.
@@ -2051,11 +2078,13 @@ public actor AgentHistoryScanner {
         storageDirs: [URL],
         ftsIndex: AgentHistoryFTSIndex? = nil,
         fileCache: inout [String: FileCacheEntry],
+        nothingToRead: inout [String: FileStamp],
         maxSessionBytes: Int = maxVSCodeSessionBytes
     ) -> [AgentSessionRecord] {
         let fm = FileManager.default
         var records: [AgentSessionRecord] = []
         var toSave: [CachedSessionEntry] = []
+        var indexed: Set<String> = []
 
         for storageDir in storageDirs {
             guard let workspaces = try? fm.contentsOfDirectory(atPath: storageDir.path) else { continue }
@@ -2072,11 +2101,17 @@ public actor AgentHistoryScanner {
                           let mtime = rv.contentModificationDate, let size = rv.fileSize,
                           size <= maxSessionBytes else { continue }
                     let path = url.path
+                    let stamp = FileStamp(mtime: mtime, size: size)
+                    if nothingToRead[path] == stamp { continue }
 
                     if let cached = fileCache[path],
                        cached.mtime == mtime && cached.size == size {
                         if let ftsIndex = ftsIndex {
-                            if !ftsIndex.needsReindex(sessionID: cached.record.id, mtime: mtime, fileSize: size) {
+                            // The index holds the time of the last message, as `vscodeRecord` gives it.
+                            // Another workspace can hold a copy of the chat; the index has room for one.
+                            if indexed.contains(cached.record.id)
+                                || !ftsIndex.needsReindex(sessionID: cached.record.id, mtime: cached.record.updatedAt, fileSize: size) {
+                                indexed.insert(cached.record.id)
                                 records.append(cached.record)
                                 continue
                             }
@@ -2087,13 +2122,17 @@ public actor AgentHistoryScanner {
                     }
 
                     guard let record = autoreleasepool(invoking: { () -> AgentSessionRecord? in
-                        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
-                              let session = VSCodeChatSession.parse(data, isJSONL: file.hasSuffix(".jsonl"))
-                        else { return nil }
+                        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+                        guard let session = VSCodeChatSession.parse(data, isJSONL: file.hasSuffix(".jsonl")),
+                              !session.requests.isEmpty else {
+                            nothingToRead[path] = stamp
+                            return nil
+                        }
                         return vscodeRecord(session, projectPath: projectPath, transcriptPath: url.path, fallbackDate: mtime, fileSize: size, ftsIndex: ftsIndex, surfaceTag: surfaceTag)
                     })
                     else { continue }
                     fileCache[path] = FileCacheEntry(mtime: mtime, size: size, record: record)
+                    indexed.insert(record.id)
                     records.append(record)
                     toSave.append(CachedSessionEntry(record: record, mtime: mtime, fileSize: size))
                 }
@@ -2109,7 +2148,7 @@ public actor AgentHistoryScanner {
     public func scanVSCodeCopilotChat() async -> [AgentSessionRecord] {
         let dirs = Self.vscodeStores.filter { FileManager.default.fileExists(atPath: $0.path) }
 
-        return Self.readVSCodeStorageSessions(storageDirs: dirs, ftsIndex: ftsIndex, fileCache: &fileCache)
+        return Self.readVSCodeStorageSessions(storageDirs: dirs, ftsIndex: ftsIndex, fileCache: &fileCache, nothingToRead: &nothingToRead)
     }
 
     /// `workspace.json` holds `folder` (a `file://` dir) or `workspace` (a `.code-workspace`

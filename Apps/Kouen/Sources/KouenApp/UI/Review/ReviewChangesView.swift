@@ -24,6 +24,8 @@ struct ReviewChangesView: View {
     @State private var followsLatestChange = true
     /// A change arrived while a comment was being written; applied once that is done.
     @State private var hasPendingChanges = false
+    /// False while another session is shown; `task` catches up when this one comes back.
+    @State private var isOnScreen = false
 
     typealias Target = ReviewAgentTarget
 
@@ -65,6 +67,8 @@ struct ReviewChangesView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear { isOnScreen = true }
+        .onDisappear { isOnScreen = false }
         .task {
             // Back in a session: its last diff shows at once, and Git runs only if the user stays.
             if changes != nil {
@@ -87,6 +91,7 @@ struct ReviewChangesView: View {
         // Commits and staging only touch `.git`, which the watcher ignores.
         // Filter to this worktree so unrelated agents in other tabs don't trigger git reloads.
         .onReceive(NotificationCenter.default.publisher(for: NotificationBus.shared.agentStateChanged)) { note in
+            guard isOnScreen else { return }
             if let changes,
                let surfaceID = note.userInfo?["surfaceID"] as? String {
                 let isInWorktree = liveTargets.contains { $0.id.uuidString == surfaceID }
@@ -109,7 +114,7 @@ struct ReviewChangesView: View {
             if !composing, hasPendingChanges { Task { await refreshLive() } }
         }
         .onReceive(NotificationCenter.default.publisher(for: NotificationBus.shared.snapshotChanged)) { _ in
-            if let changes {
+            if isOnScreen, let changes {
                 let updated = ReviewAgentTarget.idle(in: changes.root)
                 if liveTargets != updated { liveTargets = updated }
             }

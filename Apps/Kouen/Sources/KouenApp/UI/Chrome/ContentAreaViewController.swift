@@ -247,9 +247,12 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         let metadataOnly = payload.metadataOnly
         let snap = SessionCoordinator.shared.snapshot
         let activeTab = snap.activeWorkspace?.activeTab
-        sideBrowserHost?.syncWithSnapshot(snap, activeTab: activeTab)
-        sideBrowserHost?.prepareForTabSwitch(to: activeTab)
-        filePreview.switchToTab(tabID: activeTab?.id.uuidString)
+        let switchTab = { [self] in
+            sideBrowserHost?.syncWithSnapshot(snap, activeTab: activeTab)
+            sideBrowserHost?.prepareForTabSwitch(to: activeTab)
+            filePreview.switchToTab(tabID: activeTab?.id.uuidString)
+        }
+        if let workbench = filePreview.workbench { workbench.withOneLayout(switchTab) } else { switchTab() }
         filePreview.updateReviewAutoShow(tabs: snap.workspaces
             .flatMap(\.sessions).flatMap(\.tabs).map(ReviewAutoShowController.TabState.init(tab:)))
         if metadataOnly && !structureChanged {

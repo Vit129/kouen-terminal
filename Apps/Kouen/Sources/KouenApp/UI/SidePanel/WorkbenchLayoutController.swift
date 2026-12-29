@@ -17,6 +17,9 @@ final class WorkbenchLayoutController {
     var countOfSection: ((WorkbenchSection) -> Int?)?
     /// The section on screen changed, by a click, a session switch or a resize.
     var onShownSectionChanged: ((WorkbenchSection?) -> Void)?
+    var onFilesShown: (() -> Void)?
+    /// Whether a layout was asked for inside `withOneLayout`; nil outside it.
+    private var layoutAsked: Bool?
     var onParkBrowserView: ((BrowserPaneView) -> Void)?
     var onBrowserPresented: ((NSView) -> Void)?
     var onRequestCloseBrowser: (() -> Void)?
@@ -247,8 +250,22 @@ final class WorkbenchLayoutController {
         wasTerminalHidden = false
     }
 
+    /// Going to another session changes several sections; every terminal waits for each layout.
+    func withOneLayout(_ changes: () -> Void) {
+        guard layoutAsked == nil else { return changes() }
+        layoutAsked = false
+        changes()
+        let asked = layoutAsked == true
+        layoutAsked = nil
+        if asked { applyLayout() }
+    }
+
     /// Recomputes frames and applies them synchronously so Metal terminal hosts never flash black.
     func applyLayout() {
+        guard layoutAsked == nil else {
+            layoutAsked = true
+            return
+        }
         let state = currentState
         let size = containerView.bounds.size
         lastAppliedSize = size
@@ -327,6 +344,7 @@ final class WorkbenchLayoutController {
         if lastShownSection != shownSection {
             lastShownSection = shownSection
             onShownSectionChanged?(shownSection)
+            if shownSection == .files { onFilesShown?() }
         }
     }
 
