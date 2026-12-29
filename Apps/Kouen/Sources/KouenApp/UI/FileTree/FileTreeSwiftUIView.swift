@@ -609,7 +609,6 @@ struct FileTreeSwiftUIView: View {
         // we've since switched away from can still finish and land here. Drop it instead
         // of clobbering whatever the current root's own loadRoot() already wrote.
         guard rootPath == taskRootPath, sessionID == taskSessionID else { return }
-        lastLoadedScanOptions = taskScanOptions
 
         currentGitStatus = status
         let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
@@ -653,6 +652,8 @@ struct FileTreeSwiftUIView: View {
             removedNodes.append(contentsOf: subtreeRetired)
             guard rootPath == taskRootPath, sessionID == taskSessionID else { return }
         }
+        // Remembered only after every loaded folder was refreshed: a cancelled load leaves the rest to the next one.
+        if !Task.isCancelled { lastLoadedScanOptions = taskScanOptions }
         // Auto-expand single top-level folder so the user isn't faced with a lone collapsed root folder
         if reconciled.count == 1, let singleFolder = reconciled.first, singleFolder.node.isDirectory, !singleFolder.isExpanded {
             if singleFolder.children == nil || singleFolder.children?.isEmpty == true {

@@ -398,6 +398,20 @@ final class SessionLifecycleService {
         coord.syncFromDaemon()
     }
 
+    /// Asks before closing `count` other tabs, like the sidebar's "Close other sessions".
+    /// Override in tests to avoid the modal.
+    var confirmCloseOtherTabs: (_ count: Int) -> Bool = { count in
+        let alert = NSAlert()
+        alert.messageText = "Close \(count) other tab\(count == 1 ? "" : "s")?"
+        alert.informativeText = "Their running shells will be closed, pinned tabs too. This can't be undone."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Close Others")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons[0].keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = ""
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     func closeOtherTabs(keeping keepID: TabID) {
         guard let workspace = coord.snapshot.activeWorkspace,
               let keptSession = workspace.sessions.first(where: { $0.tabs.contains(where: { $0.id == keepID }) })
@@ -406,9 +420,8 @@ final class SessionLifecycleService {
         let otherTabs = keptSession.tabs.filter { $0.id != keepID }
         guard !otherSessions.isEmpty || !otherTabs.isEmpty else { return }
 
-        // Match single-pill close (tabBarDidRequestClose -> closeActivePane -> closeActiveTab):
-        // no confirmation dialog, and persistent/pinned tabs only affect quit survival.
         let tabsToClose = otherSessions.flatMap(\.tabs) + otherTabs
+        guard confirmCloseOtherTabs(tabsToClose.count) else { return }
         coord.splitPaneCoordinator.disposeBrowserPanes(in: tabsToClose)
         for tab in tabsToClose {
             for surfaceID in tab.rootPane.allSurfaceIDs() {

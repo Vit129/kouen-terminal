@@ -1239,7 +1239,8 @@ final class KouenSidebarPanelViewController: NSViewController {
             if sessionChanged || branchChanged || cwdChanged {
                 resolveRepoRoot(for: cwd) { [weak self] root in
                     guard let self else { return }
-                    if self.lastFileTreeSessionID == activeSessionID {
+                    // Roots resolve off the main thread: an earlier `cd` must not land after a later one.
+                    if self.lastFileTreeSessionID == activeSessionID, self.lastFileTreeCWD == cwd {
                         self.fileTreeView.updateRoot(path: root, sessionID: activeSessionID)
                         if shouldReveal {
                             self.fileTreeView.revealFileInTree(path: cwd)

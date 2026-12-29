@@ -28,7 +28,10 @@ final class CloseOtherTabsTests: XCTestCase {
         let oldSub = coord.daemonSyncService.ensureSubscriptionForTest
         let oldErr = coord.daemonSyncService.noteDaemonErrorForTest
         let oldSnap = coord.snapshot
+        let oldConfirm = coord.sessionLifecycleService.confirmCloseOtherTabs
+        coord.sessionLifecycleService.confirmCloseOtherTabs = { _ in true }
         defer {
+            coord.sessionLifecycleService.confirmCloseOtherTabs = oldConfirm
             coord.daemonSyncService.requestForTest = oldRequest
             coord.daemonSyncService.syncFetchSnapshotForTest = oldFetch
             coord.daemonSyncService.ensureSubscriptionForTest = oldSub
@@ -99,6 +102,17 @@ final class CloseOtherTabsTests: XCTestCase {
         withCoordinator(snapshot: snap) { coord, log in
             coord.sessionLifecycleService.closeOtherTabs(keeping: UUID())
             XCTAssertTrue(log.requests.isEmpty, "Unknown keepID must not close any tab/session, got: \(log.requests)")
+        }
+    }
+
+    func testCloseOtherTabsClosesNothingWhenNotConfirmed() {
+        let (ws, t1, _, _, _, _, _, _) = makeWorkspace()
+        withCoordinator(snapshot: SessionSnapshot(workspaces: [ws], activeWorkspaceID: ws.id)) { coord, log in
+            var asked: [Int] = []
+            coord.sessionLifecycleService.confirmCloseOtherTabs = { asked.append($0); return false }
+            coord.sessionLifecycleService.closeOtherTabs(keeping: t1.id)
+            XCTAssertEqual(asked, [3])
+            XCTAssertTrue(log.requests.isEmpty)
         }
     }
 }
