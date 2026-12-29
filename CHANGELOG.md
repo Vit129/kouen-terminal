@@ -18,7 +18,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Repaint chrome when agent colors change ([`b0bce51`](https://github.com/Vit129/kouen-terminal/commit/b0bce515049c191fea3e77094b1d3f473be91448))
 - Refresh awake status only on full snapshots ([`f7d2af0`](https://github.com/Vit129/kouen-terminal/commit/f7d2af00a27c9a9966f99fe7f8dd52111842a5a8))
 
-
 ## [4.31.2] - 2026-12-28
 
 ### Added
