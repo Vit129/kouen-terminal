@@ -46,6 +46,7 @@ final class BrowserViewportController: NSObject {
     private(set) var viewport = BrowserViewport.fit
     var onChange: (() -> Void)?
     private weak var page: WKWebView?
+    private weak var container: NSView?
     private var edges: (leading: NSLayoutConstraint, trailing: NSLayoutConstraint)?
     private var room: CGFloat = 0
 
@@ -55,6 +56,7 @@ final class BrowserViewportController: NSObject {
         let trailing = page.trailingAnchor.constraint(equalTo: container.trailingAnchor)
         NSLayoutConstraint.activate([leading, trailing])
         self.page = page
+        self.container = container
         edges = (leading, trailing)
         apply()
     }
@@ -65,9 +67,11 @@ final class BrowserViewportController: NSObject {
     }
 
     func select(_ viewport: BrowserViewport) {
+        guard viewport != self.viewport else { return }
         self.viewport = viewport
-        apply()
         onChange?()
+        guard let page, let container else { return apply() }
+        PageTransitionCover.run(over: page, in: container) { [weak self] in self?.apply() }
     }
 
     private func apply() {

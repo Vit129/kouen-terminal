@@ -42,4 +42,29 @@ final class BrowserViewportTests: XCTestCase {
         try await check(.phone, frame: 390, page: 390)
         try await check(.fit, frame: 930, page: 930)
     }
+
+    /// In a window the change goes through a still of the page, which must always leave again.
+    func testSwitchingInAWindowEndsOnTheLastChoiceWithNothingLeftOver() async throws {
+        let browser = BrowserPaneView(url: URL(string: "about:blank")!)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1150, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = browser
+        browser.frame = NSRect(x: 0, y: 0, width: 1150, height: 600)
+        browser.showAsSection(isInPanel: true)
+        browser.viewportController.select(.phone)
+        browser.viewportController.select(.desktop)
+        browser.viewportController.select(.tablet)
+        func covers() -> Int { browser.subviews.filter { $0 is PageTransitionCover }.count }
+        var sawCover = false
+        for _ in 0..<150 {
+            try await Task.sleep(for: .milliseconds(20))
+            sawCover = sawCover || covers() > 0
+            if sawCover, covers() == 0 { break }
+        }
+        browser.layoutSubtreeIfNeeded()
+        XCTAssertTrue(sawCover)
+        XCTAssertEqual(covers(), 0)
+        XCTAssertEqual(browser.webView.frame.width, 820, accuracy: 1)
+        window.close()
+    }
 }
