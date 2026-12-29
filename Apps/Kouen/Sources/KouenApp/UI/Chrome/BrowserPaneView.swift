@@ -15,6 +15,7 @@ public final class BrowserPaneView: NSView {
         let webView: WKWebView
         var title: String
         var allowedLocalFileURL: URL?
+        var lastRequestedURL: URL?
     }
 
     private var tabs: [BrowserTab] = []
@@ -677,6 +678,7 @@ public final class BrowserPaneView: NSView {
             if useLocalHTML {
                 _ = loadLocalHTMLFile(url, in: tabs.count - 1)
             } else {
+                tabs[tabs.count - 1].lastRequestedURL = url
                 newWeb.load(URLRequest(url: url))
             }
         }
@@ -2004,6 +2006,27 @@ public final class BrowserPaneView: NSView {
         if webView.isLoading {
             webView.stopLoading()
         } else {
+            reloadActiveTab()
+        }
+    }
+
+    func reloadActiveTab(fromOrigin: Bool = false) {
+        // Real WKWebView.reload() returns a non-nil navigation yet does nothing when no
+        // page has ever committed (webView.url == nil), so re-issue the requested load.
+        if webView.url == nil, tabs.indices.contains(activeTabIndex) {
+            let tab = tabs[activeTabIndex]
+            if let localURL = tab.allowedLocalFileURL, Self.isAllowedLocalHTMLFileURL(localURL) {
+                _ = loadLocalHTMLFile(localURL, in: activeTabIndex)
+                return
+            }
+            if let requestedURL = tab.lastRequestedURL, Self.isAllowedNavigationURL(requestedURL) {
+                webView.load(URLRequest(url: requestedURL))
+                return
+            }
+        }
+        if fromOrigin {
+            webView.reloadFromOrigin()
+        } else {
             webView.reload()
         }
     }
@@ -2065,7 +2088,7 @@ public final class BrowserPaneView: NSView {
         }
     }
 
-    private func attemptRetry() {
+    internal func attemptRetry() {
         guard retryTimer != nil else { return }
         retryCount += 1
         if retryCount > Self.maxRetries {
@@ -2075,7 +2098,7 @@ public final class BrowserPaneView: NSView {
             return
         }
         errorLabel.stringValue = "Reconnecting… (\(retryCount)/\(Self.maxRetries))"
-        webView.reload()
+        reloadActiveTab()
     }
 
     private func cancelRetry() {
@@ -2118,6 +2141,7 @@ public final class BrowserPaneView: NSView {
               let resolved = Self.normalizedLocalFileURL(url)
         else { return false }
         tabs[tabIndex].allowedLocalFileURL = resolved
+        tabs[tabIndex].lastRequestedURL = resolved
         tabs[tabIndex].webView.loadFileURL(resolved, allowingReadAccessTo: resolved.deletingLastPathComponent())
         if tabIndex == activeTabIndex {
             urlTextField.stringValue = resolved.absoluteString
@@ -2158,6 +2182,7 @@ public final class BrowserPaneView: NSView {
         }
         if tabs.indices.contains(activeTabIndex) {
             tabs[activeTabIndex].allowedLocalFileURL = nil
+            tabs[activeTabIndex].lastRequestedURL = url
         }
         webView.load(URLRequest(url: url))
         urlTextField.stringValue = url.absoluteString
@@ -2312,7 +2337,7 @@ public final class BrowserPaneView: NSView {
         if cmd && characters.lowercased() == "r" {
             // WKWebView has no ⌘R of its own and Kouen's menu doesn't claim it, so without this
             // the keys did nothing. ⌘⇧R skips caches, like Safari/Chrome.
-            if event.modifierFlags.contains(.shift) { webView.reloadFromOrigin() } else { webView.reload() }
+            reloadActiveTab(fromOrigin: event.modifierFlags.contains(.shift))
             return true
         }
         if cmd && characters.lowercased() == "d" {

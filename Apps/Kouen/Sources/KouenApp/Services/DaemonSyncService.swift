@@ -315,7 +315,7 @@ final class DaemonSyncService {
                 _ = await request(.browserResponse(id: id, response: .error("Browser pane not found")))
                 return
             }
-            view.webView.reload()
+            view.reloadActiveTab()
             _ = await request(.browserResponse(id: id, response: .ok))
         }
     }
