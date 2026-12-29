@@ -1236,7 +1236,7 @@ final class KouenSidebarPanelViewController: NSViewController {
             lastFileTreeSessionID = activeSessionID
             lastFileTreeGitBranch = gitBranch
             lastFileTreeCWD = cwd
-            if sessionChanged || branchChanged {
+            if sessionChanged || branchChanged || cwdChanged {
                 resolveRepoRoot(for: cwd) { [weak self] root in
                     guard let self else { return }
                     if self.lastFileTreeSessionID == activeSessionID {
