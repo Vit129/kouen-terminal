@@ -25,35 +25,40 @@ enum BrowserViewport: CaseIterable {
 
     var canRotate: Bool { self == .phone || self == .tablet }
 
-    /// The screen in CSS pixels; nil fills the panel.
-    func screen(isLandscape: Bool = false) -> CGSize? {
-        let size: CGSize? = switch self {
+    /// The width of the screen in CSS pixels; nil follows the panel.
+    func pageWidth(isLandscape: Bool = false) -> CGFloat? {
+        switch self {
         case .fit: nil
-        case .phone: CGSize(width: 430, height: 932)
-        case .tablet: CGSize(width: 744, height: 1133)
-        case .laptop: CGSize(width: 1512, height: 982)
+        case .phone: isLandscape ? 932 : 430
+        case .tablet: isLandscape ? 1133 : 744
+        case .laptop: 1512
         }
-        guard let size, isLandscape, canRotate else { return size }
-        return CGSize(width: size.height, height: size.width)
+    }
+
+    /// The page always fills the height of the panel: the room a device leaves empty is of no use.
+    /// A screen wider than the room is scaled down, so the page still lays out for its full width.
+    func placement(in room: CGFloat, isLandscape: Bool = false) -> (margin: CGFloat, scale: CGFloat) {
+        guard let pageWidth = pageWidth(isLandscape: isLandscape), room > 0 else { return (0, 1) }
+        return room >= pageWidth ? (((room - pageWidth) / 2).rounded(.down), 1) : (0, room / pageWidth)
     }
 }
 
-/// Where a screen goes in the panel. One wider than the room is scaled down, so the page still
-/// lays out for its full width.
-struct BrowserViewportPlacement: Equatable {
-    var margin: CGFloat = 0
-    var zoom: CGFloat = 1
-    /// nil fills the panel.
-    var height: CGFloat?
-
-    init(screen: CGSize?, room: CGFloat) {
-        guard let screen, room > 0 else { return }
-        if room >= screen.width {
-            margin = ((room - screen.width) / 2).rounded(.down)
-        } else {
-            zoom = room / screen.width
+extension WKWebView {
+    /// Lays the page out for a larger view and draws it smaller, as Safari's Responsive Design Mode
+    /// does. `pageZoom` cannot do this: WebKit never draws text below 9 pt, so in a page zoomed to
+    /// 0.21 a 12 px text becomes 42 px and breaks the layout. The calls are not public; without them
+    /// the page falls back to `pageZoom`.
+    func setLayoutScale(_ scale: CGFloat) {
+        let setMode = Selector(("_setLayoutMode:")), setScale = Selector(("_setViewScale:"))
+        guard responds(to: setMode), responds(to: setScale) else {
+            if pageZoom != scale { pageZoom = scale }
+            return
         }
-        height = screen.height * zoom
+        typealias SetMode = @convention(c) (AnyObject, Selector, UInt) -> Void
+        typealias SetScale = @convention(c) (AnyObject, Selector, CGFloat) -> Void
+        let layoutFromViewScale: UInt = 2, layoutFromView: UInt = 0
+        unsafeBitCast(method(for: setMode), to: SetMode.self)(self, setMode, scale == 1 ? layoutFromView : layoutFromViewScale)
+        unsafeBitCast(method(for: setScale), to: SetScale.self)(self, setScale, scale)
     }
 }
 
@@ -64,31 +69,21 @@ final class BrowserViewportController: NSObject {
     private(set) var isLandscape = false
     var onChange: (() -> Void)?
     private weak var page: WKWebView?
-    private weak var container: NSStackView?
-    /// The empty room above and below a page that is lower than the panel, half each.
-    private let fillers = (above: NSView(), below: NSView())
-    private var height: NSLayoutConstraint?
+    private weak var container: NSView?
     private var edges: (leading: NSLayoutConstraint, trailing: NSLayoutConstraint)?
     private var room: CGFloat = 0
+    /// What `page` was last given; each page starts at 1.
+    private var scale: CGFloat = 1
 
-    /// `page` must already be a row of `container`. The constraints of the page before went with it.
-    func pin(_ page: WKWebView, to container: NSStackView) {
+    /// `page` must already be inside `container`. The constraints of the page before went with it.
+    func pin(_ page: WKWebView, to container: NSView) {
         let leading = page.leadingAnchor.constraint(equalTo: container.leadingAnchor)
         let trailing = page.trailingAnchor.constraint(equalTo: container.trailingAnchor)
         NSLayoutConstraint.activate([leading, trailing])
-        if fillers.above.superview == nil, let row = container.arrangedSubviews.firstIndex(of: page) {
-            fillers.above.isHidden = true
-            fillers.below.isHidden = true
-            container.insertArrangedSubview(fillers.below, at: row + 1)
-            container.insertArrangedSubview(fillers.above, at: row)
-            fillers.above.heightAnchor.constraint(equalTo: fillers.below.heightAnchor).isActive = true
-        }
-        height = page.heightAnchor.constraint(equalToConstant: 0)
-        // Below the priority that keeps a window's size: a low panel cuts the page and never grows.
-        height?.priority = NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.windowSizeStayPut.rawValue - 10)
         self.page = page
         self.container = container
         edges = (leading, trailing)
+        scale = 1
         apply()
     }
 
@@ -103,24 +98,22 @@ final class BrowserViewportController: NSObject {
         self.isLandscape = isLandscape
         onChange?()
         guard let page, let container else { return apply() }
-        PageTransitionCover.run(over: page, and: [fillers.above, fillers.below], in: container) { [weak self] in self?.apply() }
+        PageTransitionCover.run(over: page, in: container) { [weak self] in self?.apply() }
     }
 
     private func apply() {
-        let placement = BrowserViewportPlacement(screen: viewport.screen(isLandscape: isLandscape), room: room)
-        edges?.leading.constant = placement.margin
-        edges?.trailing.constant = -placement.margin
-        height?.constant = placement.height ?? 0
-        height?.isActive = placement.height != nil
-        fillers.above.isHidden = placement.height == nil
-        fillers.below.isHidden = placement.height == nil
-        if let page, page.pageZoom != placement.zoom { page.pageZoom = placement.zoom }
+        let (margin, scale) = viewport.placement(in: room, isLandscape: isLandscape)
+        edges?.leading.constant = margin
+        edges?.trailing.constant = -margin
+        guard scale != self.scale else { return }
+        self.scale = scale
+        page?.setLayoutScale(scale)
     }
 
     func showMenu(from button: NSView) {
         let menu = NSMenu()
         for viewport in BrowserViewport.allCases {
-            let title = viewport.screen().map { "\(viewport.title) (\(Int($0.width)) × \(Int($0.height)))" } ?? viewport.title
+            let title = viewport.pageWidth(isLandscape: isLandscape && viewport == self.viewport).map { "\(viewport.title) (\(Int($0)))" } ?? viewport.title
             let item = NSMenuItem(title: title, action: #selector(menuItemChosen), keyEquivalent: "")
             item.target = self
             item.representedObject = viewport

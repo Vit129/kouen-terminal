@@ -11,9 +11,8 @@ final class PageTransitionCover: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    /// `fillers` are the empty rooms around the page, which the new size may use.
     /// Calls `change` once the still is up, or at once when there is no still to show.
-    static func run(over page: WKWebView, and fillers: [NSView], in container: NSView, change: @escaping () -> Void) {
+    static func run(over page: WKWebView, in container: NSView, change: @escaping () -> Void) {
         guard page.window != nil, let host = container.superview else {
             return change()
         }
@@ -21,12 +20,11 @@ final class PageTransitionCover: NSView {
             guard let image, let page, let container, page.superview === container else {
                 return change()
             }
-            let rows = fillers.filter { !$0.isHidden }.reduce(page.frame) { $0.union($1.frame) }
-            let area = NSRect(x: 0, y: rows.minY, width: container.bounds.width, height: rows.height)
+            let area = NSRect(x: 0, y: page.frame.minY, width: container.bounds.width, height: page.frame.height)
             let cover = PageTransitionCover(frame: host.convert(area, from: container))
             cover.wantsLayer = true
             cover.layer?.backgroundColor = KouenChrome.current.terminalBackground.cgColor
-            let still = NSImageView(frame: NSRect(x: page.frame.minX, y: page.frame.minY - rows.minY, width: page.frame.width, height: page.frame.height))
+            let still = NSImageView(frame: NSRect(x: page.frame.minX, y: 0, width: page.frame.width, height: page.frame.height))
             still.image = image
             still.imageScaling = .scaleAxesIndependently
             cover.addSubview(still)

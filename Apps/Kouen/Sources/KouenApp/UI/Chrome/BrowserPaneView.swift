@@ -835,8 +835,9 @@ public final class BrowserPaneView: NSView {
 
     private func updateViewportButton() {
         let viewport = viewportController.viewport
-        viewportButton.image = NSImage(systemSymbolName: viewport.symbol(isLandscape: viewportController.isLandscape), accessibilityDescription: viewport.title)
-        viewportButton.contentTintColor = viewport == .fit ? KouenDesign.chrome.textSecondary : KouenDesign.chrome.accent
+        viewportButton.setSymbol(
+            viewport.symbol(isLandscape: viewportController.isLandscape), accessibilityDescription: viewport.title, pointSize: 11, weight: .medium
+        )
     }
 
     public override func setFrameSize(_ newSize: NSSize) {
