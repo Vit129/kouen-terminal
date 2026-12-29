@@ -399,17 +399,34 @@ final class SessionLifecycleService {
     }
 
     func closeOtherTabs(keeping keepID: TabID) {
-        guard let workspace = coord.snapshot.activeWorkspace, let session = workspace.activeSession else { return }
-        let others = session.tabs.filter { $0.id != keepID }
-        guard !others.isEmpty else { return }
-        coord.splitPaneCoordinator.disposeBrowserPanes(in: others)
-        for tab in others {
+        guard let workspace = coord.snapshot.activeWorkspace,
+              let keptSession = workspace.sessions.first(where: { $0.tabs.contains(where: { $0.id == keepID }) })
+        else { return }
+        let otherSessions = workspace.sessions.filter { $0.id != keptSession.id }
+        let otherTabs = keptSession.tabs.filter { $0.id != keepID }
+        guard !otherSessions.isEmpty || !otherTabs.isEmpty else { return }
+
+        // Match single-pill close (tabBarDidRequestClose -> closeActivePane -> closeActiveTab):
+        // no confirmation dialog, and persistent/pinned tabs only affect quit survival.
+        let tabsToClose = otherSessions.flatMap(\.tabs) + otherTabs
+        coord.splitPaneCoordinator.disposeBrowserPanes(in: tabsToClose)
+        for tab in tabsToClose {
             for surfaceID in tab.rootPane.allSurfaceIDs() {
                 coord.terminalHosts.removeHost(for: surfaceID)
             }
+        }
+        for session in otherSessions {
+            coord.requestDaemon(.closeSession(sessionID: session.id))
+        }
+        for tab in otherTabs {
             coord.requestDaemon(.closeTab(tabID: tab.id))
         }
-        coord.selectTab(workspaceID: workspace.id, tabID: keepID)
+        if workspace.activeSessionID != keptSession.id {
+            coord.selectSession(workspaceID: workspace.id, sessionID: keptSession.id)
+        }
+        if keptSession.activeTabID != keepID {
+            coord.selectTab(workspaceID: workspace.id, tabID: keepID)
+        }
         coord.syncFromDaemon()
     }
 
