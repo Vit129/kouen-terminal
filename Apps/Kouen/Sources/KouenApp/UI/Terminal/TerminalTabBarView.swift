@@ -187,7 +187,9 @@ final class TerminalTabBarView: NSView {
     private func setup() {
         wantsLayer = true
         KouenDesign.applyTabBarChrome(to: self)
-        // Its own size would add the title bar's safe area and push the row below the sidebar's buttons.
+        // The row sits under the title bar on purpose. Counting that as a safe area makes the row too
+        // high, or draws its content higher than the sidebar's buttons.
+        hostingView.safeAreaRegions = []
         hostingView.sizingOptions = []
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor

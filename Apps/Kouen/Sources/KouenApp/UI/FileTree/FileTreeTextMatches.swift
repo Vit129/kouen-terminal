@@ -77,6 +77,8 @@ struct FileTreeSearchNote: View {
         Text(text)
             .font(KouenDesign.Typography.SUI.caption)
             .foregroundStyle(Color(nsColor: KouenDesign.chrome.textSecondary))
+            // A sidebar list keeps its rows to one line otherwise.
+            .lineLimit(nil)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
