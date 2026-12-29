@@ -699,8 +699,15 @@ public final class BrowserPaneView: NSView {
     func selectTab(at index: Int) {
         guard tabs.indices.contains(index) else { return }
         let oldWeb = webView
-        activeTabIndex = index
         let newWeb = tabs[index].webView
+
+        if oldWeb !== newWeb {
+            teardownDesignModeIfActive(on: oldWeb)
+            designModePopover?.close()
+            designModePopover = nil
+        }
+
+        activeTabIndex = index
 
         if oldWeb !== newWeb {
             cancelRetry()
@@ -1691,16 +1698,18 @@ public final class BrowserPaneView: NSView {
     }
 
     /// Toggle-off, pane close, or tab switch — always safe to call even when already off.
-    private func teardownDesignModeIfActive() {
+    private func teardownDesignModeIfActive(on targetWebView: WKWebView? = nil) {
         guard isDesignModeActive else { return }
+        let webToTeardown = targetWebView ?? webView
         isDesignModeActive = false
         designModeButton.contentTintColor = KouenDesign.chrome.textSecondary
         designModePopover?.close()
         designModePopover = nil
         refreshReviewDrawer()
-        Task { @MainActor [weak self] in
-            _ = try? await self?.evaluateJS("window.__kouenSetElementPickerEnabled && window.__kouenSetElementPickerEnabled(false, true)")
-        }
+        webToTeardown.evaluateJavaScript(
+            "window.__kouenSetElementPickerEnabled && window.__kouenSetElementPickerEnabled(false, true)",
+            completionHandler: nil
+        )
     }
 
     private func handleDesignModeSelection(_ body: Any) {
