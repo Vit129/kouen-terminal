@@ -94,16 +94,17 @@ Problem: with many tabs open, tabs and sidebar say where a session is, not what 
 Rules:
 - **Left chooses, centre is the terminal, right shows the work.** The session list lives in one place only: the sidebar.
 - **A session is named by its task.** Order: the name the user set, then the worktree's task name, then the first prompt given to the agent in that pane, then the project name. The project and branch move to the second line when the first line is a task. The prompt is read from the local transcript and never leaves the Mac.
-- Idle sessions take one line; working and waiting sessions take two, the second being their latest line or question.
+- In the sidebar a session row shows its task name, then its branch; a waiting or failed session shows its question or error there instead. A session without a task is named by its branch and takes one line. A project with no open session takes one dimmed header row that opens a session when clicked; its worktree list stays available.
+- "N need you" appears at the right end of the top bar only when an agent waits or fails, oldest first. Each entry shows the end of that pane's screen, so nothing is approved unseen. Allow and Deny appear only when that screen shows a permission prompt Kouen recognises, and the screen is read again right before the key is sent. Everything else offers Open terminal only.
 - Colour marks status only.
 
 Steps, each usable alone and shipped alone:
 
 | Step | Change | Status |
 |---|---|---|
-| 1 | Task names on tabs | In progress |
-| 2 | Sidebar grouped by project with task names; idle projects take one row | Planned |
-| 3 | "N need you" panel: answer from any tab, oldest first | Planned |
+| 1 | Task names on tabs | Built, not yet used |
+| 2 | Sidebar grouped by project with task names; idle projects take one row | In progress |
+| 3 | "N need you" panel: answer from any tab, oldest first | In progress |
 | Review point | Use steps 1-3 for about a week, then decide on the rest | |
 | 4 | File preview and Review move to the right as one side panel; full size button; tab strip removed | Not approved to build |
 | 5 | File and Review can be pulled out as panes equal to a terminal | Not approved to build |
