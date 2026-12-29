@@ -57,6 +57,23 @@ final class SplitPaneCoordinator {
         backgroundBrowserPanes.removeValue(forKey: paneID)
     }
 
+    /// A tab can close without the app's own close actions (`kouen close-tab`, shell exit), so drop
+    /// every waiting pane whose leaf is gone from the snapshot.
+    func disposeBackgroundBrowserPanes(missingFrom snapshot: SessionSnapshot) {
+        guard !backgroundBrowserPanes.isEmpty || !trustedLocalHTMLFiles.isEmpty else { return }
+        let live = Set(snapshot.workspaces.flatMap(\.sessions).flatMap(\.tabs)
+            .flatMap { $0.rootPane.allBrowserLeaves().map(\.id) })
+        for paneID in trustedLocalHTMLFiles.keys where !live.contains(paneID) {
+            trustedLocalHTMLFiles.removeValue(forKey: paneID)
+        }
+        for (paneID, pane) in backgroundBrowserPanes where !live.contains(paneID) {
+            backgroundBrowserPanes.removeValue(forKey: paneID)
+            pane.prepareForDisposal()
+            agentBrowserPanes.untrack(paneID)
+            BrowserPaneRegistry.shared.unregister(paneID)
+        }
+    }
+
     func consumeTrustedLocalHTML(for paneID: PaneID, url: URL) -> Bool {
         guard let trusted = trustedLocalHTMLFiles.removeValue(forKey: paneID),
               let normalized = BrowserPaneView.normalizedLocalFileURL(url),

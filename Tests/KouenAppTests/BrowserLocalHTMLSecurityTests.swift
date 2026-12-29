@@ -198,4 +198,39 @@ final class BrowserLocalHTMLSecurityTests: XCTestCase {
         // 6. Subframe file:// is always cancelled
         XCTAssertEqual(BrowserPaneView.navigationActionPolicy(for: pageA, isMainFrame: false).policy, .cancel)
     }
+
+    func testSectionLinksWorkInALocalPageButLinksToOtherFilesDoNot() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let page = dir.appendingPathComponent("report.html")
+        let sibling = dir.appendingPathComponent("other.html")
+        try """
+        <body><a id="toc" href="#part">Part</a><a id="other" href="other.html">Other</a><h2 id="part">Part</h2></body>
+        """.write(to: page, atomically: true, encoding: .utf8)
+        try "<body>other</body>".write(to: sibling, atomically: true, encoding: .utf8)
+        let pane = BrowserPaneView(url: page, paneID: UUID(), allowLocalFile: true)
+        defer {
+            pane.prepareForDisposal()
+            BrowserPaneRegistry.shared.unregister(pane.paneID)
+        }
+        func waitForJS(_ script: String, _ expected: String) async -> String? {
+            var last: String?
+            for _ in 0..<100 {
+                last = try? await pane.evaluateJS(script)
+                if last == expected { break }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            return last
+        }
+        let ready = await waitForJS("String(document.readyState === 'complete' && !!document.getElementById('toc'))", "true")
+        XCTAssertEqual(ready, "true")
+
+        _ = try await pane.evaluateJS("document.getElementById('toc').click(); 'ok'")
+        let hash = await waitForJS("location.hash", "#part")
+        XCTAssertEqual(hash, "#part")
+
+        _ = try await pane.evaluateJS("document.getElementById('other').click(); 'ok'")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(pane.webView.url?.lastPathComponent, "report.html")
+    }
 }

@@ -435,6 +435,7 @@ final class DaemonSyncService {
         // snapshot edit (open/close browser pane) bypassed structureFingerprint.
         if structureChanged || !preserveBrowserPanes {
             coord.surfaceIndex = buildSurfaceIndex(merged)
+            coord.splitPaneCoordinator.disposeBackgroundBrowserPanes(missingFrom: merged)
         }
         if !metadataOnly {
             let themeKey = "\(remote.themeName)|\(coord.settings.backgroundOpacity)|\(coord.settings.backgroundBlur)|\(coord.settings.customBackgroundHex ?? "")|\(coord.settings.customForegroundHex ?? "")|\(coord.settings.customCursorHex ?? "")"

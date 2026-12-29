@@ -130,6 +130,9 @@ final class BackgroundBrowserPaneTests: XCTestCase {
         )
         let evalResult = try await registered.evaluateJS("String(1 + 1)")
         XCTAssertEqual(evalResult, "2", "Background-tab browser pane must be usable via evaluateJS while hidden")
+        // A page laid out in a zero-size view has no visible elements to snapshot or click.
+        XCTAssertGreaterThan(registered.webView.bounds.width, 300)
+        XCTAssertGreaterThan(registered.webView.bounds.height, 200)
 
         // Switch back to Tab A: the exact same BrowserPaneView must be adopted.
         var snapWithA = coord.snapshot
@@ -186,5 +189,31 @@ final class BackgroundBrowserPaneTests: XCTestCase {
         f.tearDown()
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         XCTAssertNil(weakPane, "Closing the background tab must release its unadopted BrowserPaneView")
+    }
+
+    func testBackgroundTabClosedByTheDaemonDisposesItsBrowserPane() {
+        let f = Fixture(); defer { f.tearDown() }
+        let coord = SessionCoordinator.shared
+        let (surfA, surfB) = (UUID(), UUID())
+        _ = f.makeHost(surfA); _ = f.makeHost(surfB)
+        let tabA = Tab(id: UUID(), title: "A", cwd: "/tmp", rootPane: .leaf(f.makeLeaf(surfaceID: surfA)))
+        let tabB = Tab(id: UUID(), title: "B", cwd: "/tmp", rootPane: .leaf(f.makeLeaf(surfaceID: surfB)))
+        let sesA = SessionGroup(id: UUID(), name: "A", tabs: [tabA], activeTabID: tabA.id)
+        let sesB = SessionGroup(id: UUID(), name: "B", tabs: [tabB], activeTabID: tabB.id)
+        let wsID = UUID()
+        f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [sesA, sesB], activeSessionID: sesB.id)], activeWorkspaceID: wsID))
+
+        let browserID = UUID()
+        f.createdBrowserIDs.append(browserID)
+        coord.splitPaneCoordinator.openBrowserPane(
+            url: URL(string: "about:blank")!, direction: .horizontal, paneID: browserID, originSurfaceID: surfA
+        )
+        XCTAssertNotNil(BrowserPaneRegistry.shared.get(browserID))
+
+        // `kouen close-tab` or a shell exit removes the tab without going through the app's close actions.
+        f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [sesB], activeSessionID: sesB.id)], activeWorkspaceID: wsID))
+
+        XCTAssertNil(BrowserPaneRegistry.shared.get(browserID))
+        XCTAssertNil(coord.splitPaneCoordinator.takeBackgroundBrowserPane(for: browserID))
     }
 }

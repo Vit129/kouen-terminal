@@ -2382,10 +2382,13 @@ extension BrowserPaneView: WKNavigationDelegate {
             let tabIndex = tabs.firstIndex(where: { $0.webView === webView })
             let allowedLocal = tabIndex.flatMap { tabs[$0].allowedLocalFileURL }
             let navType = navigationAction.navigationType
-            let isTrustedLoad = navType != .linkActivated && navType != .formSubmitted
+            // A link to a section of the page already showing (`#part`) reads nothing new.
+            let isSectionOfCurrentPage = url.fragment != nil
+                && webView.url.flatMap(Self.normalizedLocalFileURL)?.path == allowedLocal?.path
+            let isTrustedLoad = (navType != .linkActivated && navType != .formSubmitted) || isSectionOfCurrentPage
             if isTrustedLoad,
                let allowedLocal,
-               Self.normalizedLocalFileURL(url) == allowedLocal,
+               Self.normalizedLocalFileURL(url)?.path == allowedLocal.path,
                Self.isAllowedLocalHTMLFileURL(url) {
                 decisionHandler(.allow)
                 return
