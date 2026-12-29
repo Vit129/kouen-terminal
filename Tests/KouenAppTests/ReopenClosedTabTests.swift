@@ -1,3 +1,4 @@
+import AppKit
 import KouenCore
 import KouenIPC
 import XCTest
@@ -58,6 +59,26 @@ final class ReopenClosedTabTests: XCTestCase {
         let names = daemon.requests.compactMap { if case let .renameTab(id, name) = $0 { [id.uuidString, name] } else { nil } }
         XCTAssertEqual(names, [[daemon.snapshot.workspaces[0].sessions[1].tabs[0].id.uuidString, "Fix login"]])
         XCTAssertNil(coord.lastClosedTab)
+    }
+
+    func testMenuHasItOnAShortcutNothingElseUses() throws {
+        _ = NSApplication.shared // The menu points at the app's delegate.
+        let items = MainMenuBuilder.build().items.compactMap(\.submenu).flatMap(\.items)
+        let item = try XCTUnwrap(items.first { $0.action == #selector(MenuTarget.reopenClosedTab) })
+        XCTAssertEqual(item.keyEquivalent, "t")
+        XCTAssertEqual(item.keyEquivalentModifierMask, [.command, .shift])
+        XCTAssertEqual(items.filter {
+            $0.keyEquivalent.lowercased() == "t" && $0.keyEquivalentModifierMask == [.command, .shift]
+        }.count, 1)
+    }
+
+    func testMenuItemIsOnlyEnabledAfterSomethingWasClosed() throws {
+        let (_, coord) = makeDaemon()
+        let item = NSMenuItem(title: "", action: #selector(MenuTarget.reopenClosedTab), keyEquivalent: "")
+        coord.lastClosedTab = nil
+        XCTAssertFalse(MenuTarget.shared.validateMenuItem(item))
+        coord.lastClosedTab = (cwd: "/tmp", title: "Fix login")
+        XCTAssertTrue(MenuTarget.shared.validateMenuItem(item))
     }
 
     func testCanBeTriedAgainWhenTheDaemonFails() async {

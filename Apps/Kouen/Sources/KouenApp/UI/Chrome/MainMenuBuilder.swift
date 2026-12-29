@@ -80,6 +80,8 @@ enum MainMenuBuilder {
         let closeSession = NSMenuItem(title: "Close Session", action: #selector(MenuTarget.closeSession), keyEquivalent: "")
         closeSession.target = MenuTarget.shared
         workspace.submenu?.addItem(closeSession)
+        let reopenTab = menuItem("Reopen Closed Tab", action: #selector(MenuTarget.reopenClosedTab), binding: BannerShortcutRegistry.reopenClosedTab)
+        workspace.submenu?.addItem(reopenTab)
         workspace.submenu?.addItem(.separator())
         for index in 1...9 {
             let item = NSMenuItem(

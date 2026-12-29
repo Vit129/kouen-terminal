@@ -82,6 +82,7 @@ These are fixed `NSMenuItem` bindings defined in `MainMenuBuilder` — not prefi
 | Previous / Next session | `⌘⇧[` / `⌘⇧]` (also the ◀ ▶ buttons beside the sidebar toggle) |
 | Move session left / right | `⌘←` / `⌘→` |
 | Close tab | `⌘⇧W` |
+| Reopen the last closed tab or session | `⌘⇧T` |
 | Split Right | `⌘D` |
 | Split Down | `⌘⇧D` |
 | Focus Pane direction | `⌘⌥←/→/↑/↓` |
