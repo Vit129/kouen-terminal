@@ -87,9 +87,9 @@ public final class AwakeCoordinator {
             forName: NotificationBus.shared.snapshotChanged,
             object: nil,
             queue: .main
-        ) { [weak self] payload in
-            let obj = payload.object as? SnapshotChangedPayload
-            guard obj?.metadataOnly == false || obj == nil else { return }
+        ) { [weak self] note in
+            guard let payload = note.userInfo?["payload"] as? SnapshotChangedPayload,
+                  !payload.metadataOnly else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let now = MonotonicClock.nowSeconds()

@@ -144,4 +144,43 @@ final class AwakeCoordinatorTests: XCTestCase {
         await coordinator.refreshNow()
         XCTAssertEqual(helperChecks, 1, "ready helper installer state must be cached within TTL")
     }
+
+    func testOnlyFullTypedSnapshotsTriggerARefresh() async {
+        let recorded = RecordedDaemonRequests()
+        let coordinator = AwakeCoordinator(
+            externalMonitor: ExternalAIProviderMonitor(runningAppsProvider: { [] }),
+            assertions: ActivityAssertionManager(),
+            settingsProvider: { AwakeSettings() },
+            daemonRequester: { req in
+                recorded.append(req)
+                return .awakeStatus(AwakeStatusSnapshot(helperState: .ready))
+            },
+            migrateSettings: { KouenSettings() },
+            sleepDisabledReader: { false },
+            helperStateProvider: { .ready }
+        )
+        func post(_ userInfo: [String: Any]) {
+            NotificationCenter.default.post(
+                name: NotificationBus.shared.snapshotChanged, object: nil, userInfo: userInfo
+            )
+        }
+        func payload(metadataOnly: Bool) -> SnapshotChangedPayload {
+            SnapshotChangedPayload(revision: 1, structureChanged: false, metadataOnly: metadataOnly, chromeChanged: true)
+        }
+
+        coordinator.start()
+        defer { coordinator.stop() }
+        // Outlast the refresh that start() runs and the 2 s snapshot throttle; the 5 s poll is still ahead.
+        try? await Task.sleep(for: .milliseconds(2_200))
+        recorded.clear()
+
+        post(["payload": payload(metadataOnly: true)])
+        post(["revision": 2])
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(recorded.requests.count, 0, "color ticks and revision pings must not query the daemon")
+
+        post(["payload": payload(metadataOnly: false)])
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertGreaterThan(recorded.requests.count, 0, "a full snapshot must refresh the awake status")
+    }
 }
