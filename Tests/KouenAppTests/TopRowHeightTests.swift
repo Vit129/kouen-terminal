@@ -26,7 +26,7 @@ final class TopRowHeightTests: XCTestCase {
         ])
         content.layoutSubtreeIfNeeded()
         XCTAssertEqual(bar.frame.height, KouenDesign.tabBarHeight)
-            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         let drawn = drawnRows(of: bar)
         XCTAssertEqual(drawn.max(), KouenDesign.tabBarHeight - 1, "the line under the row is not at its bottom")
         // What is left without that line is the need-you count, the tallest item.
@@ -43,7 +43,7 @@ final class TopRowHeightTests: XCTestCase {
             defer { window.close() }
             window.contentView = host
             host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
             return tables(in: host).first.map { $0.numberOfRows > 0 ? $0.rect(ofRow: 0).height : 0 } ?? 0
         }
         let short = height("Searching…")
