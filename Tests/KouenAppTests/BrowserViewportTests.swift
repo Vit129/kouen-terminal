@@ -37,10 +37,19 @@ final class BrowserViewportTests: XCTestCase {
         try await check(.phone, frame: 390, page: 390)
         try await check(.tablet, frame: 820, page: 820)
         try await check(.desktop, frame: 930, page: 1280)
+        try await check(.phoneLandscape, frame: 844, page: 844)
+        XCTAssertEqual(browser.webView.frame.height, 390, accuracy: 1)
+        let isLandscape = try await browser.webView.evaluateJavaScript("matchMedia('(orientation: landscape)').matches") as? Bool
+        XCTAssertEqual(isLandscape, true)
+        try await check(.tabletLandscape, frame: 930, page: 1180)
+        XCTAssertLessThanOrEqual(browser.webView.frame.height, 600, "a low panel cuts the page, it does not grow")
 
         browser.createTab(url: URL(string: "about:blank")!)
         try await check(.phone, frame: 390, page: 390)
+        try await check(.phoneLandscape, frame: 844, page: 844)
+        XCTAssertEqual(browser.webView.frame.height, 390, accuracy: 1)
         try await check(.fit, frame: 930, page: 930)
+        XCTAssertGreaterThan(browser.webView.frame.height, 450, "the page fills the panel again")
     }
 
     /// In a window the change goes through a still of the page, which must always leave again.

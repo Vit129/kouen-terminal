@@ -3,13 +3,15 @@ import WebKit
 
 /// The screen a page is shown for.
 enum BrowserViewport: CaseIterable {
-    case fit, phone, tablet, desktop
+    case fit, phone, phoneLandscape, tablet, tabletLandscape, desktop
 
     var title: String {
         switch self {
-        case .fit: "Fit Panel"
+        case .fit: "Auto (panel width)"
         case .phone: "Mobile"
+        case .phoneLandscape: "Mobile landscape"
         case .tablet: "Tablet"
+        case .tabletLandscape: "Tablet landscape"
         case .desktop: "Desktop"
         }
     }
@@ -18,7 +20,9 @@ enum BrowserViewport: CaseIterable {
         switch self {
         case .fit: "arrow.left.and.right"
         case .phone: "iphone"
+        case .phoneLandscape: "iphone.landscape"
         case .tablet: "ipad"
+        case .tabletLandscape: "ipad.landscape"
         case .desktop: "desktopcomputer"
         }
     }
@@ -28,8 +32,20 @@ enum BrowserViewport: CaseIterable {
         switch self {
         case .fit: nil
         case .phone: 390
+        case .phoneLandscape: 844
         case .tablet: 820
+        case .tabletLandscape: 1180
         case .desktop: 1280
+        }
+    }
+
+    /// Page height in CSS pixels; nil fills the panel. A landscape page must also be lower than it is
+    /// wide, or its `orientation: landscape` rules do not apply.
+    var pageHeight: CGFloat? {
+        switch self {
+        case .phoneLandscape: 390
+        case .tabletLandscape: 820
+        case .fit, .phone, .tablet, .desktop: nil
         }
     }
 
@@ -46,15 +62,25 @@ final class BrowserViewportController: NSObject {
     private(set) var viewport = BrowserViewport.fit
     var onChange: (() -> Void)?
     private weak var page: WKWebView?
-    private weak var container: NSView?
+    private weak var container: NSStackView?
+    /// The empty room under a page that is lower than the panel.
+    private let filler = NSView()
+    private var height: NSLayoutConstraint?
     private var edges: (leading: NSLayoutConstraint, trailing: NSLayoutConstraint)?
     private var room: CGFloat = 0
 
-    /// `page` must already be inside `container`. The constraints of the page before went with it.
-    func pin(_ page: WKWebView, to container: NSView) {
+    /// `page` must already be a row of `container`. The constraints of the page before went with it.
+    func pin(_ page: WKWebView, to container: NSStackView) {
         let leading = page.leadingAnchor.constraint(equalTo: container.leadingAnchor)
         let trailing = page.trailingAnchor.constraint(equalTo: container.trailingAnchor)
         NSLayoutConstraint.activate([leading, trailing])
+        if filler.superview == nil, let row = container.arrangedSubviews.firstIndex(of: page) {
+            filler.isHidden = true
+            container.insertArrangedSubview(filler, at: row + 1)
+        }
+        height = page.heightAnchor.constraint(equalToConstant: 0)
+        // Below the priority that keeps a window's size: a low panel cuts the page and never grows.
+        height?.priority = NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.windowSizeStayPut.rawValue - 10)
         self.page = page
         self.container = container
         edges = (leading, trailing)
@@ -71,13 +97,17 @@ final class BrowserViewportController: NSObject {
         self.viewport = viewport
         onChange?()
         guard let page, let container else { return apply() }
-        PageTransitionCover.run(over: page, in: container) { [weak self] in self?.apply() }
+        PageTransitionCover.run(over: page, and: filler, in: container) { [weak self] in self?.apply() }
     }
 
     private func apply() {
         let (margin, zoom) = viewport.placement(in: room)
         edges?.leading.constant = margin
         edges?.trailing.constant = -margin
+        let pageHeight = viewport.pageHeight
+        height?.constant = (pageHeight ?? 0) * zoom
+        height?.isActive = pageHeight != nil
+        filler.isHidden = pageHeight == nil
         if let page, page.pageZoom != zoom { page.pageZoom = zoom }
     }
 
