@@ -31,6 +31,9 @@ final class BrowserViewportTests: XCTestCase {
         XCTAssertTrue(browser.viewportButton.isHidden, "the old layout keeps its toolbar")
         browser.showAsSection(isInPanel: true)
         XCTAssertFalse(browser.viewportButton.isHidden)
+        // Two tabs bring the list on the left, which leaves the page less room than a phone needs.
+        browser.createTab(url: URL(string: "about:blank")!, skipLoad: true)
+        browser.selectTab(at: 0)
         browser.layoutSubtreeIfNeeded()
         let (room, height) = (browser.webView.frame.width, browser.webView.frame.height)
         XCTAssertLessThan(room, 430)
