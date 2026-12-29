@@ -48,6 +48,14 @@ final class FileEditorView: NSView {
     private var currentMarkdownRaw: String = ""
     /// The text on disk, as last loaded or saved.
     private var savedRaw = ""
+    /// True when the file on disk diverged from `savedRaw` while the buffer held unsaved edits.
+    private(set) var hasExternalDiskChange = false
+    /// Notice text recorded when an external change is detected while dirty.
+    private(set) var externalChangeNotice: String?
+    /// Asks before overwriting a file that changed on disk. Override in tests to avoid modal alerts.
+    var confirmOverwriteExternalChange: @MainActor (String) -> Bool = { FileEditorView.defaultConfirmOverwriteExternalChange(fileName: $0) }
+    /// Notifies the user when an external change is detected while dirty.
+    var onExternalChangeNotice: @MainActor (String) -> Void = { DisplayMessage.show($0) }
     private var diffHostingView: NSHostingView<DiffPaneView>?
 
     var activeDiagnostics: [LSPDiagnostic] { syntaxView.activeDiagnostics }
@@ -110,6 +118,8 @@ final class FileEditorView: NSView {
         if !isReloadingSamePath {
             partialWindow = PartialFileReader.initialWindow
             setPart(nil)
+            hasExternalDiskChange = false
+            externalChangeNotice = nil
         }
         // Track in MRU for :recent command
         WorkbenchMRU.shared.add(cleanPath)
@@ -127,14 +137,7 @@ final class FileEditorView: NSView {
         let expanded = (cleanPath as NSString).expandingTildeInPath
         let url = URL(fileURLWithPath: expanded).resolvingSymlinksInPath()
 
-        fileWatcher.start(path: expanded) { [weak self] in
-            guard let self, self.filePath == cleanPath else { return }
-            if self.isHoldingReloadForReview {
-                self.hasPendingWatcherReload = true
-                return
-            }
-            self.load(path: cleanPath)
-        }
+        startWatching(cleanPath: cleanPath, expanded: expanded, url: url)
 
         // Quick Look for images/PDFs
         let ext = (cleanPath as NSString).pathExtension.lowercased()
@@ -293,6 +296,7 @@ final class FileEditorView: NSView {
 
         isMarkdownFile = false
         isMarkdownEditMode = false
+        savedRaw = contents
         modeToggleButton.isHidden = true
         markdownPreviewView.isHidden = true
         markdownPreviewView.releaseWebView()
@@ -362,12 +366,22 @@ final class FileEditorView: NSView {
         syntaxView.onSave = { [weak self] text in
             guard let self, !self.filePath.isEmpty else { return }
             let name = (self.filePath as NSString).lastPathComponent
+            let expanded = (self.filePath as NSString).expandingTildeInPath
+            let url = URL(fileURLWithPath: expanded).resolvingSymlinksInPath()
+            if self.hasExternalDiskChange || self.diskContentDiffersFromSaved(url: url) {
+                guard self.confirmOverwriteExternalChange(name) else {
+                    self.hasExternalDiskChange = true
+                    return
+                }
+            }
             guard FileEditorPersistence.save(text, to: self.filePath) else {
                 DisplayMessage.show("Failed to save \(name)")
                 return
             }
             self.currentMarkdownRaw = text
             self.savedRaw = text
+            self.hasExternalDiskChange = false
+            self.externalChangeNotice = nil
             self.markdownPreviewView.update(markdown: text)
             self.refreshReviewDrawer()
             DisplayMessage.show("Saved \(name)")
@@ -827,6 +841,61 @@ final class FileEditorView: NSView {
         syntaxView.symbolIndex = symbolIndex
         lspSession.open(url: URL(fileURLWithPath: filePath), text: text, fileExtension: ext)
         refreshReviewDrawer()
+    }
+
+    // MARK: - External File Change Handling
+
+    private func startWatching(cleanPath: String, expanded: String, url: URL) {
+        fileWatcher.start(path: expanded) { [weak self] in
+            self?.handleWatcherEvent(cleanPath: cleanPath, expanded: expanded, url: url)
+        }
+    }
+
+    private func handleWatcherEvent(cleanPath: String, expanded: String, url: URL) {
+        guard filePath == cleanPath else { return }
+        if isHoldingReloadForReview {
+            hasPendingWatcherReload = true
+            return
+        }
+        if isDirty && !isPartial {
+            let diskText = FileEditorPersistence.load(from: url).flatMap { String(data: $0, encoding: .utf8) }
+            if let diskText, diskText == savedRaw {
+                return
+            }
+            if !hasExternalDiskChange {
+                hasExternalDiskChange = true
+                let name = (cleanPath as NSString).lastPathComponent
+                let message = diskText == nil
+                    ? "\(name) changed or was removed on disk — unsaved edits kept"
+                    : "\(name) changed on disk — unsaved edits kept"
+                externalChangeNotice = message
+                onExternalChangeNotice(message)
+            }
+            // Re-arm watcher because atomic writes rename a new file over the watched fd.
+            startWatching(cleanPath: cleanPath, expanded: expanded, url: url)
+            return
+        }
+        hasExternalDiskChange = false
+        externalChangeNotice = nil
+        load(path: cleanPath)
+    }
+
+    private func diskContentDiffersFromSaved(url: URL) -> Bool {
+        guard let data = FileEditorPersistence.load(from: url),
+              let diskText = String(data: data, encoding: .utf8) else {
+            return true
+        }
+        return diskText != savedRaw
+    }
+
+    private static func defaultConfirmOverwriteExternalChange(fileName: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "\"\(fileName)\" has changed on disk."
+        alert.informativeText = "Another process modified this file since you opened it. Overwrite the changes on disk?"
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Overwrite")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     /// Releases the LSP server and file watch when the editor panel is removed.
