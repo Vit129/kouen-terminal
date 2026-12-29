@@ -378,6 +378,7 @@ final class MainSplitViewController: NSViewController {
         let customBackgroundHex: String?
         let customForegroundHex: String?
         let customCursorHex: String?
+        let agentColorOverrides: [String: String]
         let appearanceName: String?
 
         @MainActor
@@ -408,6 +409,7 @@ final class MainSplitViewController: NSViewController {
                 customBackgroundHex: settings.customBackgroundHex,
                 customForegroundHex: settings.customForegroundHex,
                 customCursorHex: settings.customCursorHex,
+                agentColorOverrides: settings.agentColorOverrides,
                 appearanceName: appearanceName
             )
         }

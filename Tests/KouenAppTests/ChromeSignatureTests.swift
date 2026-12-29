@@ -32,6 +32,13 @@ final class ChromeSignatureTests: XCTestCase {
         XCTAssertNotEqual(signature(base), signature(edited), "dividerHex must repaint the chrome")
     }
 
+    func testAgentColorOverridesChangeTheSignature() {
+        let base = KouenSettings()
+        var edited = base
+        edited.agentColorOverrides = ["codex": "#445566"]
+        XCTAssertNotEqual(signature(base), signature(edited), "agent colors must repaint the tab bar and sidebar")
+    }
+
     func testUnrelatedSettingKeepsTheSignature() {
         let base = KouenSettings()
         var edited = base
