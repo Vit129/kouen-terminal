@@ -888,7 +888,12 @@ private struct SidebarSessionCardRow: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onTapGesture { onSelect() }
         .onHover { isHovered = $0 }
+        .modifier(SidebarSessionRowDrag(sessionID: card.sessionID, model: model))
         .contextMenu {
+            if SidebarSessionRowMenu.sessionFirstAtLaunch {
+                SidebarSessionMenuItems(sessionID: card.sessionID, sessions: model.sessions)
+                if card.sessionID != nil, card.prInfo != nil { Divider() }
+            }
             if let pr = card.prInfo {
                 let dir = card.prRepoPath ?? card.worktreePath ?? card.projectPath
                 let eligibility = SidebarPRLogic.evaluateMerge(pr)

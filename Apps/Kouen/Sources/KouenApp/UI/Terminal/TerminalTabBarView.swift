@@ -44,10 +44,11 @@ enum TabContextCommand {
 
 @MainActor
 @Observable
-private final class TerminalTabBarModel {
+final class TerminalTabBarModel {
     var tabs: [Tab] = []
     var activeTabID: TabID?
     var activeSessionID: SessionID?
+    var sessions: [SessionGroup] = []
     /// The active session is pinned (kept after quit): every tab in it survives, so each shows the pin.
     var sessionPersistent = false
     var leadingInset: CGFloat = 0
@@ -83,7 +84,7 @@ private final class TerminalTabBarModel {
 @MainActor
 final class TerminalTabBarView: NSView {
     private let model: TerminalTabBarModel
-    private let hostingView: NSHostingView<TerminalTabBarBody>
+    private let hostingView: NSHostingView<TerminalTabBarRoot>
 
     weak var delegate: TerminalTabBarDelegate? {
         get { model.delegate }
@@ -103,7 +104,7 @@ final class TerminalTabBarView: NSView {
     override init(frame frameRect: NSRect) {
         let model = TerminalTabBarModel()
         self.model = model
-        self.hostingView = NSHostingView(rootView: TerminalTabBarBody(model: model))
+        self.hostingView = NSHostingView(rootView: TerminalTabBarRoot(model: model))
         super.init(frame: frameRect)
         setup()
     }
@@ -126,6 +127,8 @@ final class TerminalTabBarView: NSView {
         AgentTaskTitleStore.shared.refresh(
             tabs: snapshot.workspaces.flatMap(\.sessions).flatMap(\.tabs))
         model.needYouModel.update(from: snapshot)
+        let sessions = snapshot.activeWorkspace?.sessions ?? []
+        if model.sessions != sessions { model.sessions = sessions }
     }
 
     func reload(tabs: [Tab], activeTabID: TabID?, activeSessionID: SessionID? = nil, sessionPersistent: Bool = false) {
@@ -210,6 +213,18 @@ final class TerminalTabBarView: NSView {
     }
 }
 
+private struct TerminalTabBarRoot: View {
+    var model: TerminalTabBarModel
+
+    var body: some View {
+        if SidebarSessionRowMenu.sessionFirstAtLaunch {
+            SessionTitleBarBody(model: model)
+        } else {
+            TerminalTabBarBody(model: model)
+        }
+    }
+}
+
 @MainActor
 private struct TerminalTabBarBody: View {
     var model: TerminalTabBarModel
@@ -262,75 +277,7 @@ private struct TerminalTabBarBody: View {
                     .zIndex(model.draggingTabID == tab.id ? 10 : 0)
                 }
 
-                HStack(spacing: 0) {
-                    Button {
-                        if NSEvent.modifierFlags.contains(.option) {
-                            openAgentPicker()
-                        } else {
-                            model.delegate?.tabBarDidRequestNewTab()
-                        }
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 11, weight: .medium))
-                            .frame(width: 22, height: buttonSize)
-                    }
-                    .buttonStyle(TabBarIconButtonStyle())
-                    .help("New tab (Option-click for agent)")
-                    .accessibilityIdentifier("btn_newTab_tabBar")
-
-                    Button {
-                        openAgentPicker()
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
-                            .frame(width: 16, height: buttonSize)
-                    }
-                    .buttonStyle(TabBarIconButtonStyle())
-                    .help("New tab with agent...")
-                    .popover(
-                        isPresented: Binding(
-                            get: { model.showAgentPicker },
-                            set: { model.showAgentPicker = $0 }
-                        ),
-                        arrowEdge: .bottom
-                    ) {
-                        NewTabAgentPickerView(
-                            selection: Binding(
-                                get: { model.pickerSelection },
-                                set: { model.pickerSelection = $0 }
-                            ),
-                            repoRoot: model.pickerRepoRoot,
-                            onLaunch: { selection in
-                                model.showAgentPicker = false
-                                if let projectPath = selection.projectPath, !projectPath.isEmpty {
-                                    NotificationCenter.default.post(
-                                        name: .registerProjectFromPicker,
-                                        object: nil,
-                                        userInfo: ["path": projectPath]
-                                    )
-                                }
-                                let coord = SessionCoordinator.shared
-                                guard let wsID = coord.snapshot.activeWorkspaceID else { return }
-                                let plan = NewTabAgentPickerLogic.makePlan(
-                                    selection,
-                                    cwd: model.pickerCWD,
-                                    repoRoot: model.pickerRepoRoot,
-                                    settings: coord.settings
-                                )
-                                coord.launchAgentTab(plan: plan, workspaceID: wsID)
-                            },
-                            onCancel: {
-                                model.showAgentPicker = false
-                            },
-                            onBrowseComplete: {
-                                model.showAgentPicker = true
-                            }
-                        )
-                    }
-                    .onReceive(NotificationCenter.default.publisher(for: .openNewTabAgentPicker)) { _ in
-                        openAgentPicker()
-                    }
-                }
+                TabBarNewTabControls(model: model)
 
                 if !overflowTabs.isEmpty {
                     Menu {
@@ -359,33 +306,6 @@ private struct TerminalTabBarBody: View {
                     .menuStyle(.borderlessButton)
                     .buttonStyle(TabBarIconButtonStyle())
                     .help("More tabs")
-                }
-
-                let waitingTabs = model.tabs.filter { $0.status == .waiting }
-                if !waitingTabs.isEmpty {
-                    Button {
-                        cycleNextWaitingTab(waitingTabs: waitingTabs)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "bolt.fill")
-                                .font(.system(size: 8, weight: .bold))
-                            Text("\(waitingTabs.count) waiting")
-                                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        }
-                        .foregroundStyle(Color(nsColor: KouenDesign.chrome.waiting))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(
-                            RoundedRectangle(cornerRadius: KouenDesign.Radius.badge, style: .continuous)
-                                .fill(Color(nsColor: KouenDesign.chrome.waiting).opacity(0.14))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: KouenDesign.Radius.badge, style: .continuous)
-                                .stroke(Color(nsColor: KouenDesign.chrome.waiting).opacity(0.35), lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .help("Jump to agent waiting for input (click to cycle)")
                 }
 
                 Spacer(minLength: 4)
@@ -417,32 +337,6 @@ private struct TerminalTabBarBody: View {
         .ignoresSafeArea()
         .onReceive(NotificationCenter.default.publisher(for: NotificationBus.shared.snapshotChanged)) { _ in
             model.needYouModel.update(from: SessionCoordinator.shared.snapshot)
-        }
-    }
-
-    private func openAgentPicker() {
-        let coord = SessionCoordinator.shared
-        let cwd = coord.activeTabCWD ?? coord.settings.defaultCWD
-        model.pickerSelection = NewTabAgentPickerDefaults.load(agents: NewTabAgentPickerLogic.agentChoices())
-        model.pickerCWD = cwd
-        model.pickerRepoRoot = nil
-        model.showAgentPicker = true
-        Task.detached(priority: .userInitiated) {
-            let root = WorktreeManager().repoRoot(for: cwd)
-            await MainActor.run {
-                model.pickerRepoRoot = root
-            }
-        }
-    }
-
-    private func cycleNextWaitingTab(waitingTabs: [Tab]) {
-        guard !waitingTabs.isEmpty else { return }
-        if let active = model.activeTabID,
-           let currentIndex = waitingTabs.firstIndex(where: { $0.id == active }) {
-            let nextIndex = (currentIndex + 1) % waitingTabs.count
-            model.delegate?.tabBarDidSelect(tabID: waitingTabs[nextIndex].id)
-        } else {
-            model.delegate?.tabBarDidSelect(tabID: waitingTabs[0].id)
         }
     }
 
@@ -522,6 +416,99 @@ private struct TerminalTabBarBody: View {
             return metrics.pitch
         }
         return 0
+    }
+}
+
+@MainActor
+struct TabBarNewTabControls: View {
+    var model: TerminalTabBarModel
+    private let buttonSize: CGFloat = 24
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button {
+                if NSEvent.modifierFlags.contains(.option) {
+                    openAgentPicker()
+                } else {
+                    model.delegate?.tabBarDidRequestNewTab()
+                }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .medium))
+                    .frame(width: 22, height: buttonSize)
+            }
+            .buttonStyle(TabBarIconButtonStyle())
+            .help("New tab (Option-click for agent)")
+            .accessibilityIdentifier("btn_newTab_tabBar")
+
+            Button {
+                openAgentPicker()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .frame(width: 16, height: buttonSize)
+            }
+            .buttonStyle(TabBarIconButtonStyle())
+            .help("New tab with agent...")
+            .popover(
+                isPresented: Binding(
+                    get: { model.showAgentPicker },
+                    set: { model.showAgentPicker = $0 }
+                ),
+                arrowEdge: .bottom
+            ) {
+                NewTabAgentPickerView(
+                    selection: Binding(
+                        get: { model.pickerSelection },
+                        set: { model.pickerSelection = $0 }
+                    ),
+                    repoRoot: model.pickerRepoRoot,
+                    onLaunch: { selection in
+                        model.showAgentPicker = false
+                        if let projectPath = selection.projectPath, !projectPath.isEmpty {
+                            NotificationCenter.default.post(
+                                name: .registerProjectFromPicker,
+                                object: nil,
+                                userInfo: ["path": projectPath]
+                            )
+                        }
+                        let coord = SessionCoordinator.shared
+                        guard let wsID = coord.snapshot.activeWorkspaceID else { return }
+                        let plan = NewTabAgentPickerLogic.makePlan(
+                            selection,
+                            cwd: model.pickerCWD,
+                            repoRoot: model.pickerRepoRoot,
+                            settings: coord.settings
+                        )
+                        coord.launchAgentTab(plan: plan, workspaceID: wsID)
+                    },
+                    onCancel: {
+                        model.showAgentPicker = false
+                    },
+                    onBrowseComplete: {
+                        model.showAgentPicker = true
+                    }
+                )
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .openNewTabAgentPicker)) { _ in
+                openAgentPicker()
+            }
+        }
+    }
+
+    private func openAgentPicker() {
+        let coord = SessionCoordinator.shared
+        let cwd = coord.activeTabCWD ?? coord.settings.defaultCWD
+        model.pickerSelection = NewTabAgentPickerDefaults.load(agents: NewTabAgentPickerLogic.agentChoices())
+        model.pickerCWD = cwd
+        model.pickerRepoRoot = nil
+        model.showAgentPicker = true
+        Task.detached(priority: .userInitiated) {
+            let root = WorktreeManager().repoRoot(for: cwd)
+            await MainActor.run {
+                model.pickerRepoRoot = root
+            }
+        }
     }
 }
 
@@ -610,14 +597,14 @@ private struct TabPillView: View {
             }
 
             if tab.status == .waiting {
-                AttentionBeaconDotView(isWaiting: true, color: statusColor(for: tab.status))
+                AttentionBeaconDotView(isWaiting: true, color: tabStatusColor(for: tab.status))
                     .frame(width: 6, height: 6)
-                    .help(tab.notificationText.map { "Waiting: \($0)" } ?? statusHelp(for: tab.status))
+                    .help(tab.notificationText.map { "Waiting: \($0)" } ?? tabStatusHelp(for: tab.status))
             } else {
                 Circle()
-                    .fill(Color(statusColor(for: tab.status)))
+                    .fill(Color(tabStatusColor(for: tab.status)))
                     .frame(width: 6, height: 6)
-                    .help(statusHelp(for: tab.status))
+                    .help(tabStatusHelp(for: tab.status))
             }
 
             if !tasks.isEmpty {
@@ -937,7 +924,7 @@ func tabDisplayTitle(_ tab: Tab, manuallyRenamedTabIDs: Set<TabID> = SessionCoor
 }
 
 @MainActor
-private func statusColor(for status: TabStatus) -> NSColor {
+func tabStatusColor(for status: TabStatus) -> NSColor {
     switch status {
     case .idle:
         return BoardColumnKind.idle.color
@@ -952,7 +939,7 @@ private func statusColor(for status: TabStatus) -> NSColor {
     }
 }
 
-private func statusHelp(for status: TabStatus) -> String {
+func tabStatusHelp(for status: TabStatus) -> String {
     switch status {
     case .idle:
         return "Idle"
