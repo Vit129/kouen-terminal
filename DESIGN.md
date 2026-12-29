@@ -87,6 +87,28 @@ Source: `KouenDesign.swift`
 - List every changed file with its added and removed line counts above the diff. The diff follows file changes live and jumps to the file that just changed until the user picks one; it holds still while a comment is being written.
 - Click a line or Shift-click within a hunk to select a range. Keep comments visible through refresh and expose Resolve and Reattach actions.
 
+## Session-first layout (approved direction, built in steps)
+
+Problem: with many tabs open, tabs and sidebar say where a session is, not what it is doing, so finding the agent that waits means cycling through tabs. Kouen stays a terminal; this changes how sessions are named, listed and answered. Mock: https://claude.ai/artifact/5b5HWLmvtjsj5T2NaBiQ9t (private).
+
+Rules:
+- **Left chooses, centre is the terminal, right shows the work.** The session list lives in one place only: the sidebar.
+- **A session is named by its task.** Order: the name the user set, then the first prompt given to the agent in that pane, then the project name. The project and branch move to the second line when the first line is a task. The prompt is read from the local transcript and never leaves the Mac.
+- Idle sessions take one line; working and waiting sessions take two, the second being their latest line or question.
+- Colour marks status only.
+
+Steps, each usable alone and shipped alone:
+
+| Step | Change | Status |
+|---|---|---|
+| 1 | Task names on tabs | In progress |
+| 2 | Sidebar grouped by project with task names; idle projects take one row | Planned |
+| 3 | "N need you" panel: answer from any tab, oldest first | Planned |
+| Review point | Use steps 1-3 for about a week, then decide on the rest | |
+| 4 | File preview and Review move to the right as one side panel; full size button; tab strip removed | Not approved to build |
+| 5 | File and Review can be pulled out as panes equal to a terminal | Not approved to build |
+| 6 | Browser joins the side panel | Not approved to build |
+
 ## Avoid
 - System accent blue in chrome
 - Raw shadows on AppKit layers outside `applyShadow` presets. Known exception in SwiftUI views: the tab pill (`TerminalTabBarView`)
