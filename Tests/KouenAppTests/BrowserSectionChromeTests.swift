@@ -30,5 +30,14 @@ final class BrowserSectionChromeTests: XCTestCase {
         XCTAssertEqual(pageWidth(), 320)
         chrome.resizeList(to: nil)
         XCTAssertEqual(pageWidth(), 930)
+
+        chrome.resizeList(to: 382)
+        chrome.isFullSize = true
+        XCTAssertEqual(pageWidth(), 1150, "at full size the tabs are above the page")
+        XCTAssertTrue(chrome.divider.isHidden)
+        chrome.updateList(paneWidth: 1150)
+        XCTAssertFalse(chrome.isListShown, "a resize does not bring the list back")
+        chrome.isFullSize = false
+        XCTAssertEqual(pageWidth(), 768, "the list comes back as wide as the user left it")
     }
 }

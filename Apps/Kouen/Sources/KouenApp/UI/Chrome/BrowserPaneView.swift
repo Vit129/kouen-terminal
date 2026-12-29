@@ -827,8 +827,14 @@ public final class BrowserPaneView: NSView {
         viewportButton.isHidden = false
         viewportController.onChange = { [weak self] in self?.updateViewportButton() }
         sectionChrome.onPageWidth = { [weak self] in self?.viewportController.setRoom($0) }
+        if !isInPanel { sectionChrome.isFullSize = false }
         sectionChrome.show(paneWidth: bounds.width)
         refreshTabBar()
+    }
+
+    func showFullSize(_ isFullSize: Bool) {
+        sectionChrome.isFullSize = isFullSize
+        tabBar.isHidden = sectionChrome.isListShown
     }
 
     @objc private func viewportClicked() { viewportController.showMenu(from: viewportButton) }

@@ -17,6 +17,10 @@ final class BrowserSectionChrome {
     private(set) var divider: SectionListDivider!
 
     private(set) var isListShown = false
+    /// At full size the tabs are a row above the page, which then gets the whole width.
+    var isFullSize = false {
+        didSet { if isFullSize != oldValue { updateList(paneWidth: paneWidth) } }
+    }
 
     /// `content` must not have top or leading constraints of its own.
     init(
@@ -61,7 +65,7 @@ final class BrowserSectionChrome {
 
     func updateList(paneWidth: CGFloat) {
         self.paneWidth = paneWidth
-        let width = isInUse ? SectionListColumn.width(inSection: paneWidth, dragged: draggedWidth) : nil
+        let width = isInUse && !isFullSize ? SectionListColumn.width(inSection: paneWidth, dragged: draggedWidth) : nil
         isListShown = width != nil
         list.isHidden = width == nil
         divider.isHidden = width == nil

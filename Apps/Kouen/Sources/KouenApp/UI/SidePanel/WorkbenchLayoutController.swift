@@ -284,6 +284,7 @@ final class WorkbenchLayoutController {
             panel.header.configure(
                 selected: section, isFull: state.isFull, open: Set(state.openSections), counts: sectionCounts
             )
+            (contentViews[section] as? BrowserPaneView)?.showFullSize(state.isFull)
             mountContentView(for: section, into: panel)
             applyFrame(frame, to: panel)
         } else {

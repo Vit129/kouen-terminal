@@ -511,7 +511,7 @@ final class BrowserPlacementTests: XCTestCase {
 
     // MARK: - Behaviour 9
 
-    func testForceRepaintRunsOnceEachTimeThePageShowsAgain() {
+    func testForceRepaintRunsOnceEachTimeThePageShowsAgain() throws {
         let f = Fixture(); defer { f.tearDown() }
         let (wsID, sAID, sBID, surfA, surfB, bID) = (UUID(), UUID(), UUID(), UUID(), UUID(), UUID())
         _ = f.makeHost(surfA); _ = f.makeHost(surfB)
@@ -525,7 +525,10 @@ final class BrowserPlacementTests: XCTestCase {
 
         // The page stays where it is at full size, so nothing goes stale.
         f.workbench.setFull(true)
+        let page = try XCTUnwrap(f.workbench.contentView(for: .browser) as? BrowserPaneView)
+        XCTAssertFalse(page.sectionChrome.isListShown, "at full size the tabs are above the page")
         f.workbench.setFull(false)
+        XCTAssertTrue(page.sectionChrome.isListShown)
         XCTAssertEqual(f.repaintCounts[bID], 0)
 
         // Another section takes its place, then it comes back.
