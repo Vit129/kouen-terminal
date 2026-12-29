@@ -40,7 +40,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Update file tree root on metadata-only cwd change across repos on same branch ([`697eb7f`](https://github.com/Vit129/kouen-terminal/commit/697eb7f39c8721ed0e1e3a1c45968470153312d4))
 - Ask before closing other tabs and keep file tree updates in order ([`3664fe0`](https://github.com/Vit129/kouen-terminal/commit/3664fe0e535e9cc1aec46d27b3bfb4e950c4c451))
 
-
 ## [4.31.3] - 2026-12-29
 
 ### Changed
