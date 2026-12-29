@@ -31,7 +31,7 @@ final class SessionPanelMenuTests: XCTestCase {
     func testTitleBarMenuStartsWithTheBrowser() {
         let menu = SessionPanelMenu.shared.makeMenu(artifacts: [artifact("A", "Board")], includesBrowser: true)
         XCTAssertEqual(menu.items.map(\.title), [
-            "Browser", "", "Artifacts in this session (1)", "Board", "All Artifacts…", "", "Changes",
+            "Browser", "", "Artifacts in this session (1)", "Board", "All Artifacts…",
         ])
         XCTAssertTrue((menu.items[0].target as? NSObject)?.responds(to: menu.items[0].action) == true)
     }

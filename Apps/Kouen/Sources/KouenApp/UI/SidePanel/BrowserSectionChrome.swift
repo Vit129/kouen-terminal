@@ -10,6 +10,10 @@ final class BrowserSectionChrome {
     private let contentLeading: NSLayoutConstraint
     private let listWidth: NSLayoutConstraint
     private var isInUse = false
+    private var paneWidth: CGFloat = 0
+    /// Nil until the user drags the edge, which sets how wide the page is.
+    private var draggedWidth: CGFloat?
+    private(set) var divider: SectionListDivider!
 
     private(set) var isListShown = false
 
@@ -33,6 +37,15 @@ final class BrowserSectionChrome {
             list.leadingAnchor.constraint(equalTo: pane.leadingAnchor),
             listWidth,
         ])
+        divider = SectionListDivider { [weak self] in self?.resizeList(to: $0) }
+        divider.isHidden = true
+        pane.addSubview(divider)
+        NSLayoutConstraint.activate([
+            divider.topAnchor.constraint(equalTo: content.topAnchor),
+            divider.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            divider.centerXAnchor.constraint(equalTo: content.leadingAnchor),
+            divider.widthAnchor.constraint(equalToConstant: SectionListDivider.thickness),
+        ])
     }
 
     func show(paneWidth: CGFloat) {
@@ -40,10 +53,17 @@ final class BrowserSectionChrome {
         updateList(paneWidth: paneWidth)
     }
 
+    func resizeList(to width: CGFloat?) {
+        draggedWidth = width
+        updateList(paneWidth: paneWidth)
+    }
+
     func updateList(paneWidth: CGFloat) {
-        let width = isInUse ? SectionListColumn.width(inSection: paneWidth) : nil
+        self.paneWidth = paneWidth
+        let width = isInUse ? SectionListColumn.width(inSection: paneWidth, dragged: draggedWidth) : nil
         isListShown = width != nil
         list.isHidden = width == nil
+        divider.isHidden = width == nil
         listWidth.constant = width ?? 0
         contentLeading.constant = width ?? 0
     }

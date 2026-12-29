@@ -8,6 +8,11 @@ final class SectionListTests: XCTestCase {
         XCTAssertNil(SectionListColumn.width(inSection: 439))
         XCTAssertEqual(SectionListColumn.width(inSection: 440), 154)
         XCTAssertEqual(SectionListColumn.width(inSection: 2000), 220)
+        // The user drags the edge to see the page as on a phone, a tablet or a desktop.
+        XCTAssertEqual(SectionListColumn.width(inSection: 1150, dragged: 382), 382)
+        XCTAssertEqual(SectionListColumn.width(inSection: 1150, dragged: 1100), 830)
+        XCTAssertEqual(SectionListColumn.width(inSection: 1150, dragged: -20), 120)
+        XCTAssertNil(SectionListColumn.width(inSection: 439, dragged: 200))
     }
 
     func testBrowserAddressKeepsHostAndEndOfPath() {

@@ -79,7 +79,7 @@ Source: `KouenDesign.swift`
 
 ### Pane artifacts menu
 
-- The pane toolbar's artifacts button shows how many artifacts the pane's Claude session published or documents its agy session wrote. Its menu lists them, then All Artifacts and Changes. Web pages open in the browser, Markdown in the file preview. Do not repeat panels that already have a button, such as Browser, Split or Files.
+- The pane toolbar's artifacts button shows how many artifacts the pane's Claude session published or documents its agy session wrote. Its menu lists them, then All Artifacts and Changes. The title bar's menu has no Changes item: the side panel has that tab. Web pages open in the browser, Markdown in the file preview. Do not repeat panels that already have a button, such as Browser, Split or Files.
 - In the session-first layout, Split Right, Split Down and one button for the browser and artifacts sit at the right end of the title bar. They act on the active pane and never move or hide: the artifact count is drawn over the icon, and "N need you" comes before them. The menu starts with Browser. The pane toolbar keeps only the drag grip and Close.
 
 ### Review Changes
@@ -120,7 +120,7 @@ Steps 4-6 sit behind one setting, `sessionFirstLayout` (Settings › Appearance,
 - Terminals left, side panel right. The panel opens at 40% width and the terminals keep at least 320 pt. At full size it covers the terminals, and its tabs switch sections without leaving full size.
 - When there is no room for both, the side panel shrinks first and then becomes a strip whose sections stay one click away. Terminals never shrink below their minimum.
 - The panel header ends with one button, full size or restore. The panel is hidden and brought back as it was by one button at the right end of the title bar, which never moves; opening a section also brings it back. Close is in the context menu of a section's tab. Escape does not leave full size, because terminals and vi editing use it.
-- Changes, Files and Browser list what they hold on the left and show the chosen item on the right. Below 440 pt the list goes above the content (Browser uses its tab bar).
+- Changes, Files and Browser list what they hold on the left and show the chosen item on the right. Below 440 pt the list goes above the content (Browser uses its tab bar). In Browser the edge between the list and the page can be dragged, also at full size, to see the page as wide as a phone, a tablet or a desktop; a double click puts it back.
 - The sidebar lists only sessions. Its width is fixed, and the side panel is what the user resizes; ⌘\ still hides the sidebar.
 - Files holds the file tree next to the open file, so choosing a session on the left shows its files on the right. The branch is named on top of the tree; the folder is named only when it is not the session's own. Closing the last file keeps the tree.
 - A file with changes opens in Files as the whole file with its old and new lines; one button switches to the plain file, and editing does too. Changes shows only the lines around each change and can switch to the whole file. New files have no old lines, so they open plain.

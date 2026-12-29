@@ -93,8 +93,11 @@ final class SessionPanelMenu: NSObject {
         let gallery = add("All Artifacts…", "square.grid.2x2", #selector(openArtifact), target: self, to: menu)
         gallery.representedObject = Self.galleryURL
 
-        menu.addItem(.separator())
-        add("Changes", "plus.forwardslash.minus", #selector(MenuTarget.toggleReviewChanges), binding: BannerShortcutRegistry.reviewChanges, to: menu)
+        // Next to the title bar's button the side panel already shows a Changes tab.
+        if !includesBrowser {
+            menu.addItem(.separator())
+            add("Changes", "plus.forwardslash.minus", #selector(MenuTarget.toggleReviewChanges), binding: BannerShortcutRegistry.reviewChanges, to: menu)
+        }
         return menu
     }
 
