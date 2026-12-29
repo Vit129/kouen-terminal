@@ -7,9 +7,7 @@ import KouenIPC
 
 struct SidebarSessionListView: View {
     var model: SidebarListModel
-    var fleetModel: FleetViewModel? = nil
     var onSelect: (SessionID) -> Void
-    var onSelectFleetItem: ((FleetSessionItem) -> Void)? = nil
     var onOpenProject: (String) -> Void
     var onAddInGroup: (ProjectAddAction, ProjectAddScope) -> Void
     var onReviewGroupMoves: (String) -> Void = { _ in }
@@ -18,8 +16,6 @@ struct SidebarSessionListView: View {
     var onPRClick: (String) -> Void
     var onWorktreeActivate: (SidebarWorktreeEntry, WorkspaceID?) -> Void
 
-    @State private var selectedFilter: ProjectTabFilter = .all
-    @State private var projectSearchQuery = ""
     @State private var handledProjectRevealID: UUID?
     @State private var lastScrolledProject: ProjectScrollRequest?
 
@@ -32,7 +28,6 @@ struct SidebarSessionListView: View {
     }
 
     private var projectScrollRequest: ProjectScrollRequest? {
-        guard projectSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let reveal = model.projectReveal
         let pendingReveal = reveal?.id == handledProjectRevealID ? nil : reveal
         guard pendingReveal != nil || model.isSidebarVisible else { return nil }
@@ -55,120 +50,70 @@ struct SidebarSessionListView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // The session-first layout searches and answers from the title bar.
-            if !SidebarSessionRowMenu.sessionFirstAtLaunch {
-                filterChipsHeader
-                Divider()
-                    .overlay(Color.primary.opacity(0.06))
-            }
-
-            if selectedFilter == .all {
-                if !projectSearchQuery.isEmpty && filteredProjectRows.isEmpty {
-                    VStack {
-                        Spacer()
-                        Text("No projects or branches found")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    let scrollRequest = projectScrollRequest
-                    ScrollViewReader { proxy in
-                        ScrollView(.vertical, showsIndicators: false) {
-                            LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
-                                let rows = filteredProjectRows
-                                let boundaries = rows.indices.filter { index in
-                                    switch rows[index] {
-                                    case .groupHeader, .divider: true
-                                    default: index == rows.startIndex
-                                    }
-                                }
-                                ForEach(boundaries.indices, id: \.self) { sectionIndex in
-                                    let start = boundaries[sectionIndex]
-                                    let next = sectionIndex + 1
-                                    let end = next < boundaries.endIndex ? boundaries[next] : rows.endIndex
-                                    if case .groupHeader = rows[start] {
-                                        Section {
-                                            ForEach(rows[(start + 1)..<end]) { row in
-                                                rowContent(row)
-                                            }
-                                        } header: {
-                                            rowContent(rows[start])
-                                                .background(.ultraThinMaterial)
-                                        }
-                                        .id(rows[start].id)
-                                    } else {
-                                        ForEach(rows[start..<end]) { row in
-                                            rowContent(row)
-                                        }
-                                    }
-                                }
+            let scrollRequest = projectScrollRequest
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                        let rows = model.rows
+                        let boundaries = rows.indices.filter { index in
+                            switch rows[index] {
+                            case .groupHeader, .divider: true
+                            default: index == rows.startIndex
                             }
-                            .padding(.vertical, 4)
                         }
-                        .onDisappear { lastScrolledProject = nil }
-                        .task(id: scrollRequest) {
-                            guard !Task.isCancelled else { return }
-                            guard let request = scrollRequest else {
-                                lastScrolledProject = nil
-                                return
-                            }
-                            if let reveal = model.projectReveal, reveal.id != handledProjectRevealID {
-                                guard request.explicitProjectIsListed else { return }
-                                proxy.scrollTo("proj-\(reveal.path)", anchor: .center)
-                                handledProjectRevealID = reveal.id
+                        ForEach(boundaries.indices, id: \.self) { sectionIndex in
+                            let start = boundaries[sectionIndex]
+                            let next = sectionIndex + 1
+                            let end = next < boundaries.endIndex ? boundaries[next] : rows.endIndex
+                            if case .groupHeader = rows[start] {
+                                Section {
+                                    ForEach(rows[(start + 1)..<end]) { row in
+                                        rowContent(row)
+                                    }
+                                } header: {
+                                    rowContent(rows[start])
+                                        .background(.ultraThinMaterial)
+                                }
+                                .id(rows[start].id)
                             } else {
-                                guard let path = request.activeProjectPath else {
-                                    lastScrolledProject = nil
-                                    return
-                                }
-                                guard lastScrolledProject?.activeProjectPath != path
-                                    || lastScrolledProject?.activeSessionID != request.activeSessionID else { return }
-                                if request.activeProjectIsListed {
-                                    lastScrolledProject = request
-                                    proxy.scrollTo("proj-\(path)")
-                                } else {
-                                    model.expandActiveProjectGroup()
+                                ForEach(rows[start..<end]) { row in
+                                    rowContent(row)
                                 }
                             }
                         }
                     }
+                    .padding(.vertical, 4)
                 }
-            } else if let fleetModel {
-                let items = fleetModel.itemsFor(filter: selectedFilter)
-                if items.isEmpty {
-                    let empty = FleetRowText.empty(for: selectedFilter)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(empty.title).foregroundStyle(.primary)
-                        Text(empty.detail).foregroundStyle(.secondary)
-                        Spacer()
+                .onDisappear { lastScrolledProject = nil }
+                .task(id: scrollRequest) {
+                    guard !Task.isCancelled else { return }
+                    guard let request = scrollRequest else {
+                        lastScrolledProject = nil
+                        return
                     }
-                    .font(.system(size: 11))
-                    .padding(KouenDesign.horizontalInset)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                } else {
-                    ScrollView(.vertical, showsIndicators: false) {
-                        LazyVStack(spacing: 0) {
-                            ForEach(items) { item in
-                                Button {
-                                    onSelectFleetItem?(item)
-                                } label: {
-                                    FleetRowView(item: item)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
+                    if let reveal = model.projectReveal, reveal.id != handledProjectRevealID {
+                        guard request.explicitProjectIsListed else { return }
+                        proxy.scrollTo("proj-\(reveal.path)", anchor: .center)
+                        handledProjectRevealID = reveal.id
+                    } else {
+                        guard let path = request.activeProjectPath else {
+                            lastScrolledProject = nil
+                            return
                         }
-                        .padding(.vertical, 4)
+                        guard lastScrolledProject?.activeProjectPath != path
+                            || lastScrolledProject?.activeSessionID != request.activeSessionID else { return }
+                        if request.activeProjectIsListed {
+                            lastScrolledProject = request
+                            proxy.scrollTo("proj-\(path)")
+                        } else {
+                            model.expandActiveProjectGroup()
+                        }
                     }
                 }
             }
         }
-        .task(id: model.isSidebarVisible && selectedFilter == .all) {
-            guard model.isSidebarVisible, selectedFilter == .all, let store = model.projectStore else { return }
+        .task(id: model.isSidebarVisible) {
+            guard model.isSidebarVisible, let store = model.projectStore else { return }
             while !Task.isCancelled {
                 do {
                     try await Task.sleep(for: .seconds(3))
@@ -182,88 +127,6 @@ struct SidebarSessionListView: View {
         .onChange(of: model.projectStore?.missingProjectPaths) { _, _ in model.scheduleRebuild() }
         .onChange(of: model.projectStore?.pendingReconciliationPaths) { _, _ in model.scheduleRebuild() }
         .onChange(of: model.projectStore?.projects) { _, _ in model.scheduleRebuild() }
-        .onAppear {
-            model.setProjectSearchActive(selectedFilter == .all && !projectSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .onDisappear { model.setProjectSearchActive(false) }
-        .onChange(of: model.projectReveal?.id) { _, _ in
-            selectedFilter = .all
-            projectSearchQuery = ""
-        }
-        .onChange(of: projectSearchQuery) { _, query in
-            model.setProjectSearchActive(selectedFilter == .all && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .onChange(of: selectedFilter) { _, filter in
-            model.setProjectSearchActive(filter == .all && !projectSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-    }
-
-    private var filterChipsHeader: some View {
-        VStack(spacing: 4) {
-            if selectedFilter == .all {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                    TextField("Find a project or branch", text: $projectSearchQuery)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 11))
-                        .accessibilityIdentifier("field_projectSearch_projectsSidebar")
-                    if !projectSearchQuery.isEmpty {
-                        Button {
-                            projectSearchQuery = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 7)
-                .frame(height: 24)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-                .padding(.horizontal, KouenDesign.horizontalInset)
-            }
-
-            HStack(spacing: 4) {
-                ForEach(ProjectTabFilter.allCases) { filter in
-                    Button {
-                        selectedFilter = filter
-                    } label: {
-                        HStack(spacing: 3) {
-                            Text(filter.rawValue)
-                                .font(.system(size: 10.5, weight: selectedFilter == filter ? .semibold : .regular))
-                            if filter == .waiting, let count = fleetModel?.waitingCount, count > 0 {
-                                Text("\(count)")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 1)
-                                    .background(Capsule().fill(Color.orange))
-                            }
-                        }
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .fill(selectedFilter == filter
-                                      ? Color.primary.opacity(0.10)
-                                      : Color.clear)
-                        )
-                        .foregroundStyle(selectedFilter == filter ? Color.primary : Color.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-                Spacer()
-            }
-            .padding(.horizontal, KouenDesign.horizontalInset)
-        }
-        .padding(.vertical, 5)
-    }
-
-    private var filteredProjectRows: [SidebarSessionRow] {
-        SidebarSessionRowText.filter(model.rows, query: projectSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     @ViewBuilder
@@ -410,13 +273,10 @@ private struct SidebarGroupHeaderRow: View {
 
             ProjectAddMenu(scope: .group(name: name, id: id), onSelect: onAdd)
 
-            // The old layout refreshes from the Projects header.
-            if SidebarSessionRowMenu.sessionFirstAtLaunch {
-                RefreshProjectsButton(identifier: "btn_refreshProjects-\(id)_projectsSidebar") {
-                    await model.refreshProjects()
-                }
-                .frame(width: 20, height: 20)
+            RefreshProjectsButton(identifier: "btn_refreshProjects-\(id)_projectsSidebar") {
+                await model.refreshProjects()
             }
+            .frame(width: 20, height: 20)
 
             Menu {
                 Button("Browse folder…") { onAdd(.browse) }
@@ -885,10 +745,8 @@ private struct SidebarSessionCardRow: View {
         .onHover { isHovered = $0 }
         .modifier(SidebarSessionRowDrag(sessionID: card.sessionID, model: model))
         .contextMenu {
-            if SidebarSessionRowMenu.sessionFirstAtLaunch {
-                SidebarSessionMenuItems(sessionID: card.sessionID, sessions: model.sessions)
-                if card.sessionID != nil, card.prInfo != nil { Divider() }
-            }
+            SidebarSessionMenuItems(sessionID: card.sessionID, sessions: model.sessions)
+            if card.sessionID != nil, card.prInfo != nil { Divider() }
             if let pr = card.prInfo {
                 let dir = card.prRepoPath ?? card.worktreePath ?? card.projectPath
                 let eligibility = SidebarPRLogic.evaluateMerge(pr)

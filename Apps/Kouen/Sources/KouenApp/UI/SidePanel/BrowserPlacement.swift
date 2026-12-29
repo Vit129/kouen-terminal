@@ -54,25 +54,15 @@ enum BrowserPlacementLogic {
         }
     }
 
-    static func effectiveHosting(
-        for tab: Tab,
-        sessionFirstLayout: Bool
-    ) -> BrowserHosting {
+    static func effectiveHosting(for tab: Tab) -> BrowserHosting {
         guard hasBrowserLeaf(in: tab.rootPane) else { return .none }
-        guard sessionFirstLayout else { return .paneTree }
         // A browser-only tab cannot be pruned to an empty split tree, so keep it in the pane tree.
         return pruningBrowsers(from: tab.rootPane) == nil ? .paneTree : .workbench
     }
 
     /// Returns the pane tree node passed to `PaneContainerView`.
-    /// When `sessionFirstLayout` is off, returns `zoomedNode ?? tab.rootPane` unchanged.
-    static func displayNode(
-        for tab: Tab,
-        zoomedNode: PaneNode?,
-        sessionFirstLayout: Bool
-    ) -> PaneNode {
+    static func displayNode(for tab: Tab, zoomedNode: PaneNode?) -> PaneNode {
         if let zoomedNode { return zoomedNode }
-        guard sessionFirstLayout else { return tab.rootPane }
         return pruningBrowsers(from: tab.rootPane) ?? tab.rootPane
     }
 }
@@ -208,10 +198,7 @@ final class SideBrowserHost {
 
         if let activeTab {
             let tabID = activeTab.id.uuidString
-            let hosting = BrowserPlacementLogic.effectiveHosting(
-                for: activeTab,
-                sessionFirstLayout: true
-            )
+            let hosting = BrowserPlacementLogic.effectiveHosting(for: activeTab)
             if case .none = hosting {
                 workbench.setContentView(nil, for: .browser, parkReplaced: true)
                 workbench.close(.browser, inTabID: tabID)
@@ -244,15 +231,8 @@ final class SideBrowserHost {
         let tabID = tab.id.uuidString
         activeTabID = tabID
         var remainingBrowsers = harvestedPaneBrowsers
-        let hosting = BrowserPlacementLogic.effectiveHosting(
-            for: tab,
-            sessionFirstLayout: true
-        )
-        let displayNode = BrowserPlacementLogic.displayNode(
-            for: tab,
-            zoomedNode: zoomedNode,
-            sessionFirstLayout: true
-        )
+        let hosting = BrowserPlacementLogic.effectiveHosting(for: tab)
+        let displayNode = BrowserPlacementLogic.displayNode(for: tab, zoomedNode: zoomedNode)
 
         switch hosting {
         case .workbench:

@@ -151,7 +151,7 @@ extension ViEngine {
             }
             // :board — post notification to show Board tab
             if cmd == "board" {
-                NotificationCenter.default.post(name: .viWorkbenchCommand, object: self, userInfo: ["command": "board"])
+                NotificationCenter.default.post(name: .openNeedYouPanel, object: nil)
                 return
             }
             // :attention — focus next Needs Attention board card

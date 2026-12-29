@@ -5,7 +5,7 @@ import KouenSettings
 import Observation
 
 /// Claude sessions from mobile, claude.ai/code and Claude Desktop that were not opened in Kouen yet.
-/// Refreshes while the sidebar exists, not only while History shows, so the tab badge stays current.
+/// Refreshes while the sidebar exists.
 @Observable @MainActor
 final class ExternalSessionsModel {
     private(set) var rows: [ExternalSessionRow] = []
@@ -112,12 +112,12 @@ final class ExternalSessionsModel {
 
     // MARK: - Open
 
-    /// Opens a row of the section.
+    /// Opens one of `rows`.
     func open(_ session: ExternalClaudeSession) async {
         await open(id: session.id, projectPath: session.projectPath)
     }
 
-    /// Resume from the History list. Every local Claude session goes through the same rule, whatever
+    /// Resume from the search window. Every local Claude session goes through the same rule, whatever
     /// its tag: one started in Kouen may be open in Claude Desktop now. nil when the session has its
     /// own resume command (cloud, background) or belongs to another agent.
     func resumeFromHistory(_ record: AgentSessionRecord) async -> ExternalSessionOpenPlan? {

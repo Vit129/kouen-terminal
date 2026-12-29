@@ -17,14 +17,14 @@ final class MainWindowScreen {
         app.buttons[WindowTestConfig.Identifier.toggleSidebarButton].firstMatch
     }
 
-    private var sidebarTabs: XCUIElement {
+    private var sidebarAddProject: XCUIElement {
         app.descendants(matching: .any)
-            .matching(identifier: WindowTestConfig.Identifier.sidebarTabs)
+            .matching(identifier: WindowTestConfig.Identifier.sidebarAddProject)
             .firstMatch
     }
 
     var isSidebarVisible: Bool {
-        sidebarTabs.exists && sidebarTabs.isHittable
+        sidebarAddProject.exists && sidebarAddProject.isHittable
     }
 
     func waitForReady() -> Bool {

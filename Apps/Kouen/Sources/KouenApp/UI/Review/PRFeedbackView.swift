@@ -16,21 +16,6 @@ struct ReviewAgentPicker: View {
     }
 }
 
-struct PRFeedbackView: View {
-    let root: String
-    let model: PRFeedbackModel
-    let targets: [ReviewAgentTarget]
-    @State private var expanded = false
-
-    var body: some View {
-        DisclosureGroup("PR feedback", isExpanded: $expanded) {
-            PRFeedbackContent(root: root, model: model, targets: targets, maxListHeight: 105, maxDraftHeight: 135)
-                .padding(.top, 6)
-        }
-        .padding(8)
-    }
-}
-
 struct PRFeedbackContent: View {
     let root: String
     let model: PRFeedbackModel

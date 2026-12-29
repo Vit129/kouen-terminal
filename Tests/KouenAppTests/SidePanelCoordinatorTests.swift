@@ -54,16 +54,12 @@ final class SidePanelCoordinatorTests: XCTestCase {
         return url
     }
 
-    private func makeCoordinator(sessionFirst: Bool) -> FilePreviewCoordinator {
+    private func makeCoordinator() -> FilePreviewCoordinator {
         let coordinator = FilePreviewCoordinator(
             containerView: containerView,
             terminalHost: terminalHost,
-            tabBarDivider: tabBarDivider,
-            sessionFirstLayout: sessionFirst
+            tabBarDivider: tabBarDivider
         )
-        if !sessionFirst {
-            terminalHost.trailingAnchor.constraint(equalTo: containerView.trailingAnchor).isActive = true
-        }
         coordinator.setupInitialLeadingConstraint()
         return coordinator
     }
@@ -82,8 +78,8 @@ final class SidePanelCoordinatorTests: XCTestCase {
 
     func testReparentingPreservesSameViewObjectsUnsavedTextAndReviewDraft() throws {
         let file = try writeTempFile("notes.txt", contents: "initial")
-        let coordinator = makeCoordinator(sessionFirst: true)
-        let workbench = try XCTUnwrap(coordinator.workbench)
+        let coordinator = makeCoordinator()
+        let workbench = coordinator.workbench
 
         coordinator.switchToTab(tabID: "tab-A")
         coordinator.openFileTab(path: file.path)
@@ -137,8 +133,8 @@ final class SidePanelCoordinatorTests: XCTestCase {
     func testPerTabPlacementAndPrune() throws {
         let fileA = try writeTempFile("a.txt", contents: "A")
         let fileB = try writeTempFile("b.txt", contents: "B")
-        let coordinator = makeCoordinator(sessionFirst: true)
-        let workbench = try XCTUnwrap(coordinator.workbench)
+        let coordinator = makeCoordinator()
+        let workbench = coordinator.workbench
 
         coordinator.switchToTab(tabID: "tab-A")
         coordinator.openFileTab(path: fileA.path)
@@ -164,8 +160,8 @@ final class SidePanelCoordinatorTests: XCTestCase {
 
     func testClosingDirtyFilesSectionRespectsSaveDiscardCancelRule() throws {
         let file = try writeTempFile("dirty.txt", contents: "original")
-        let coordinator = makeCoordinator(sessionFirst: true)
-        let workbench = try XCTUnwrap(coordinator.workbench)
+        let coordinator = makeCoordinator()
+        let workbench = coordinator.workbench
         var prompts = 0
         var choice: FilePreviewCoordinator.DirtyCloseChoice = .cancel
         coordinator.confirmCloseDirtyTab = { _ in
@@ -199,8 +195,8 @@ final class SidePanelCoordinatorTests: XCTestCase {
 
     func testNarrowContainerCollapsesSidePanelToSlimStrip() throws {
         let file = try writeTempFile("narrow.txt", contents: "hi")
-        let coordinator = makeCoordinator(sessionFirst: true)
-        let workbench = try XCTUnwrap(coordinator.workbench)
+        let coordinator = makeCoordinator()
+        let workbench = coordinator.workbench
 
         coordinator.switchToTab(tabID: "tab-A")
         coordinator.openFileTab(path: file.path)
@@ -218,8 +214,8 @@ final class SidePanelCoordinatorTests: XCTestCase {
 
     func testHeaderButtonsExposeExpectedIdentifiersLabelsAndTooltips() throws {
         let file = try writeTempFile("ids.txt", contents: "ok")
-        let coordinator = makeCoordinator(sessionFirst: true)
-        let workbench = try XCTUnwrap(coordinator.workbench)
+        let coordinator = makeCoordinator()
+        let workbench = coordinator.workbench
 
         coordinator.switchToTab(tabID: "tab-A")
         coordinator.openFileTab(path: file.path)
@@ -243,8 +239,8 @@ final class SidePanelCoordinatorTests: XCTestCase {
     }
 
     func testBrowserTabClosesTheBrowserPane() throws {
-        let coordinator = makeCoordinator(sessionFirst: true)
-        let workbench = try XCTUnwrap(coordinator.workbench)
+        let coordinator = makeCoordinator()
+        let workbench = coordinator.workbench
         var closeCalled = false
         workbench.onRequestCloseBrowser = { closeCalled = true }
 
@@ -262,8 +258,8 @@ final class SidePanelCoordinatorTests: XCTestCase {
 
     func testAutoShowReviewDoesNotCoverDirtyFileOrTakeFocus() throws {
         let file = try writeTempFile("editing.txt", contents: "original")
-        let coordinator = makeCoordinator(sessionFirst: true)
-        let workbench = try XCTUnwrap(coordinator.workbench)
+        let coordinator = makeCoordinator()
+        let workbench = coordinator.workbench
 
         coordinator.switchToTab(tabID: "tab-A")
         coordinator.openFileTab(path: file.path)
@@ -276,21 +272,5 @@ final class SidePanelCoordinatorTests: XCTestCase {
         XCTAssertEqual(workbench.currentState.visibleSection, .files)
         XCTAssertTrue(workbench.isSectionVisible(.files))
         XCTAssertFalse(workbench.isSectionVisible(.changes))
-    }
-
-    func testSessionFirstOffUsesLegacyLeftPanel() throws {
-        let file = try writeTempFile("legacy.txt", contents: "legacy")
-        let coordinator = makeCoordinator(sessionFirst: false)
-        XCTAssertNil(coordinator.workbench)
-        XCTAssertNotNil(coordinator.terminalHostLeading)
-
-        coordinator.switchToTab(tabID: "tab-A")
-        coordinator.openFileTab(path: file.path)
-        containerView.layoutSubtreeIfNeeded()
-        XCTAssertTrue(coordinator.isFileEditorVisible)
-        XCTAssertNotNil(coordinator.terminalHostLeading)
-        XCTAssertNotEqual(coordinator.terminalHostLeading?.firstAttribute, .notAnAttribute)
-        // Legacy panel sits on the left so terminal host starts past x == 0.
-        XCTAssertGreaterThan(terminalHost.frame.minX, 0)
     }
 }

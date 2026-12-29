@@ -29,23 +29,4 @@ final class HistoryRunFoldingTests: XCTestCase {
         XCTAssertEqual(result.visible.count, 6)
         XCTAssertTrue(result.hidden.isEmpty)
     }
-
-    @MainActor
-    func testModelFoldsTheListAndOpensARowOfRuns() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
-        let model = AgentSessionHistoryModel(repoRootResolver: { $0 }, activeCWDProvider: { "/tmp/p" }, workspaceCWDsProvider: { [] },
-                                             userDefaults: defaults, historyScanner: { _ in [] })
-        model.records = [record("a", brief), record("b", brief), record("c", brief)]
-        model.selectedScope = .all
-        model.applyFilterNow()
-        XCTAssertEqual(model.displayRecords.count, 1)
-        XCTAssertFalse(model.hasMoreToLoad, "folded runs are listed, not missing")
-        let leader = model.displayRecords[0]
-        XCTAssertEqual(model.foldedRunCount(for: leader), 2)
-
-        model.toggleRuns(of: leader)
-        XCTAssertEqual(model.displayRecords.count, 3)
-        model.toggleRuns(of: leader)
-        XCTAssertEqual(model.displayRecords.count, 1)
-    }
 }

@@ -1093,7 +1093,6 @@ extension Notification.Name {
     static let viViewFileCommand = Notification.Name("KouenViViewFileCommand")
     static let viSplitFileCommand = Notification.Name("KouenViSplitFileCommand")
     static let viFindFileCommand = Notification.Name("KouenViFindFileCommand")
-    static let viWorkbenchCommand = Notification.Name("KouenViWorkbenchCommand")
     static let viBoardAckCommand = Notification.Name("KouenViBoardAckCommand")
     static let viNextBufferCommand = Notification.Name("KouenViNextBufferCommand")
     static let viListBuffersCommand = Notification.Name("KouenViListBuffersCommand")

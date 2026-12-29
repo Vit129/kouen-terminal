@@ -5,7 +5,6 @@ final class KouenWindowUITests: XCTestCase {
     private var app: XCUIApplication!
     private var isolatedHomeURL: URL!
     private var mainWindow: MainWindowScreen!
-    private var tabBar: TabBarScreen!
     private var commandPalette: CommandPaletteScreen!
     private var settings: SettingsScreen!
 
@@ -24,7 +23,6 @@ final class KouenWindowUITests: XCTestCase {
         app.launch()
 
         mainWindow = MainWindowScreen(app: app)
-        tabBar = TabBarScreen(app: app)
         commandPalette = CommandPaletteScreen(app: app)
         settings = SettingsScreen(app: app)
         XCTAssertTrue(mainWindow.waitForReady(), "Main Kouen window should appear on launch")
@@ -39,10 +37,8 @@ final class KouenWindowUITests: XCTestCase {
         }
     }
 
-    func test_FE_IT_Success_cleanLaunchShowsMainWindowAndInitialTab() throws {
+    func test_FE_IT_Success_cleanLaunchShowsMainWindow() throws {
         XCTAssertTrue(mainWindow.waitForReady(), "Main window and sidebar toggle should be ready after clean launch")
-        XCTAssertTrue(tabBar.waitForReady(), "Tab bar should render an initial tab on clean launch")
-        XCTAssertGreaterThanOrEqual(tabBar.tabCount, 1, "Clean launch should open at least one terminal tab")
     }
 
     func test_FE_IT_Success_cmdBackslashTogglesSidebar() throws {
@@ -60,32 +56,6 @@ final class KouenWindowUITests: XCTestCase {
             mainWindow.waitForSidebarVisibility(initiallyVisible),
             .completed,
             "Second toggle sidebar should restore visibility to \(initiallyVisible)"
-        )
-    }
-
-    func test_FE_IT_Success_tabSwitchCreatesAndSelectsTabs() throws {
-        XCTAssertTrue(tabBar.waitForReady(), "Tab bar and initial tab item should exist")
-        let initialCount = tabBar.tabCount
-
-        tabBar.clickNewTab()
-        XCTAssertEqual(
-            tabBar.waitForTabCount(initialCount + 1),
-            .completed,
-            "Clicking + should create a new tab"
-        )
-
-        tabBar.selectTab(at: 0)
-        XCTAssertEqual(
-            tabBar.waitForTabSelected(at: 0),
-            .completed,
-            "Clicking first tab should mark it selected"
-        )
-
-        tabBar.selectTab(at: initialCount)
-        XCTAssertEqual(
-            tabBar.waitForTabSelected(at: initialCount),
-            .completed,
-            "Clicking second tab should mark it selected"
         )
     }
 

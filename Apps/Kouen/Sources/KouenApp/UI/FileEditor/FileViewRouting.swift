@@ -1,8 +1,7 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// Single routing point for "Quick Look vs text editor", shared by `FileEditorView` and
-/// `FileViewerViewController` (they used to carry diverging hard-coded lists).
+/// Single routing point for "Quick Look vs text editor" in `FileEditorView`.
 enum FileViewRouting {
     /// Text-like formats Quick Look would otherwise claim (csv is a spreadsheet UTType) —
     /// these stay in our own views (csv/tsv: table, ⌘E for text) so they are copyable/searchable. `gs` (Apps Script) has no

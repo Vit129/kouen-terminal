@@ -22,19 +22,12 @@
     "Apps/Kouen/Sources/KouenApp/UI/Automations/AutomationsFleetView.swift": 64,
     "Apps/Kouen/Sources/KouenApp/UI/Automations/NewAutomationSheetView.swift": 26,
     "Apps/Kouen/Sources/KouenApp/UI/Chrome/BrowserPaneView.swift": 1,
-    "Apps/Kouen/Sources/KouenApp/UI/Chrome/ContentAreaViewController.swift": 1,
-    "Apps/Kouen/Sources/KouenApp/UI/Chrome/MainSplitViewController.swift": 1,
     "Apps/Kouen/Sources/KouenApp/UI/Chrome/MenuBarController.swift": 3,
     "Apps/Kouen/Sources/KouenApp/UI/CommandPalette/CommandPaletteController.swift": 9,
     "Apps/Kouen/Sources/KouenApp/UI/CommandPalette/TurnDiffReviewerController.swift": 1,
     "Apps/Kouen/Sources/KouenApp/UI/Diff/DiffPaneView.swift": 20,
     "Apps/Kouen/Sources/KouenApp/UI/FileEditor/FileEditorTabBarView.swift": 2,
     "Apps/Kouen/Sources/KouenApp/UI/FileTree/FileTreeSwiftUIView.swift": 17,
-    "Apps/Kouen/Sources/KouenApp/UI/History/AgentSessionHistoryView.swift": 38,
-    "Apps/Kouen/Sources/KouenApp/UI/History/AgentSessionShortcutManagerView.swift": 12,
-    "Apps/Kouen/Sources/KouenApp/UI/History/ExternalSessionsSection.swift": 4,
-    "Apps/Kouen/Sources/KouenApp/UI/History/HistorySearchEvidence.swift": 2,
-    "Apps/Kouen/Sources/KouenApp/UI/History/HistorySessionDetailsView.swift": 9,
     "Apps/Kouen/Sources/KouenApp/UI/Notifications/AgentInboxPanelView.swift": 7,
     "Apps/Kouen/Sources/KouenApp/UI/Notifications/NotificationDropdownPanel.swift": 5,
     "Apps/Kouen/Sources/KouenApp/UI/Shared/AboutPanelController.swift": 6,
@@ -50,10 +43,9 @@
     "Apps/Kouen/Sources/KouenApp/UI/Sidebar/ProjectDirectoryTree.swift": 19,
     "Apps/Kouen/Sources/KouenApp/UI/Sidebar/ProjectMoveReviewView.swift": 9,
     "Apps/Kouen/Sources/KouenApp/UI/Sidebar/ProjectWorkspaceSheetFrame.swift": 5,
-    "Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarSessionListView.swift": 36,
-    "Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarWorkspaceViews.swift": 12,
-    "Apps/Kouen/Sources/KouenApp/UI/Terminal/FleetView.swift": 3,
+    "Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarSessionListView.swift": 29,
+    "Apps/Kouen/Sources/KouenApp/UI/Sidebar/SidebarWorkspaceViews.swift": 6,
     "Apps/Kouen/Sources/KouenApp/UI/Terminal/NewTabAgentPickerWhereSection.swift": 1,
-    "Apps/Kouen/Sources/KouenApp/UI/Terminal/TerminalTabBarView.swift": 12
+    "Apps/Kouen/Sources/KouenApp/UI/Terminal/TerminalTabBarView.swift": 2
   }
 }

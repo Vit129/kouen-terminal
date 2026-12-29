@@ -19,7 +19,7 @@ final class SidePanelFollowTests: XCTestCase {
         container.addSubview(terminal)
         container.addSubview(divider)
         let files = FilePreviewCoordinator(
-            containerView: container, terminalHost: terminal, tabBarDivider: divider, sessionFirstLayout: true
+            containerView: container, terminalHost: terminal, tabBarDivider: divider
         )
         files.setupInitialLeadingConstraint()
         addTeardownBlock { @MainActor in _ = container }

@@ -60,18 +60,6 @@ final class DelimitedTablePreviewTests: XCTestCase {
         XCTAssertFalse(view.isShowingTable)
     }
 
-    func testSidebarViewerOpensCSVAsTableAndTogglesToText() throws {
-        let viewer = FileViewerViewController()
-        viewer.loadViewIfNeeded()
-        viewer.load(path: try write("data.csv", "a,b\n1,2"))
-        XCTAssertTrue(viewer.isShowingTable)
-        viewer.toggleMarkdownMode()
-        XCTAssertTrue(viewer.isShowingSyntaxView)
-        XCTAssertFalse(viewer.isShowingTable)
-        viewer.load(path: try write("plain.txt", "hi"))
-        XCTAssertFalse(viewer.isShowingTable)
-    }
-
     func testSelectedRowsCopyAsTabSeparatedLines() {
         let table = DelimitedTableView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         table.load(text: "name,note\nJane,\"x\ny\"\nBob,z\nAnn,w", fileExtension: "csv", resetScroll: true)

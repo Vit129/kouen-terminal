@@ -437,7 +437,7 @@ final class MainExecutor: CommandExecutor {
             lastMakeCommand = runCmd
             coordinator.splitActivePaneAndRun(direction: .horizontal, command: runCmd)
         case .board:
-            NotificationCenter.default.post(name: .viWorkbenchCommand, object: self, userInfo: ["command": "board"])
+            NotificationCenter.default.post(name: .openNeedYouPanel, object: nil)
         case .attention:
             let snapshot = coordinator.snapshot
             let card = BoardModel.classify(snapshot: snapshot)

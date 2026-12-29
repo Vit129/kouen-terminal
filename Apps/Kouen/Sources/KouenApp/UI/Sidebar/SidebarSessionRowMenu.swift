@@ -3,13 +3,9 @@ import KouenCore
 import KouenIPC
 import SwiftUI
 
-/// The session menu and row dragging of the session-first layout, where the sidebar replaces
-/// what the tab strip offered.
+/// The session menu and row dragging of the sidebar.
 @MainActor
 enum SidebarSessionRowMenu {
-    /// Read once, so switching the setting never leaves half of each layout on screen.
-    static let sessionFirstAtLaunch = SessionCoordinator.shared.settings.sessionFirstLayout
-
     enum Command: Equatable {
         case rename, togglePin, splitRight, splitDown, copyDirectory, close, closeOthers
     }
@@ -176,7 +172,7 @@ struct SidebarSessionRowDrag: ViewModifier {
     let model: SidebarListModel
 
     func body(content: Content) -> some View {
-        if SidebarSessionRowMenu.sessionFirstAtLaunch, let sessionID {
+        if let sessionID {
             content
                 .draggable(sessionID.uuidString)
                 .dropDestination(for: String.self) { items, _ in

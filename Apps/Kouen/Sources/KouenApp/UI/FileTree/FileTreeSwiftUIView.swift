@@ -302,7 +302,7 @@ struct FileTreeSwiftUIView: View {
     /// The side panel names the branch on top instead of the folder, which the session already
     /// says. The folder shows when it is another one than the session's, or has no branch.
     private var branchOnTop: String? {
-        SidebarSessionRowMenu.sessionFirstAtLaunch && context.pinnedRoot == nil ? shownBranch : nil
+        context.pinnedRoot == nil ? shownBranch : nil
     }
 
     var body: some View {

@@ -26,7 +26,7 @@ final class BrowserSectionChromeTests: XCTestCase {
             pane.layoutSubtreeIfNeeded()
             return page.frame.width
         }
-        XCTAssertTrue(chrome.divider.isHidden, "the old layout has no list to resize")
+        XCTAssertTrue(chrome.divider.isHidden, "a pane in the tree has no list to resize")
 
         chrome.show(paneWidth: 1150)
         XCTAssertFalse(chrome.divider.isHidden)
@@ -67,7 +67,7 @@ final class BrowserSectionChromeTests: XCTestCase {
         XCTAssertTrue(chrome.divider.isHidden)
         XCTAssertEqual(pageWidth(), 1150)
 
-        // One tab in session-first layout keeps the top row and gives full width.
+        // One tab in the Browser section keeps the top row and gives full width.
         reportedWidths.removeAll()
         chrome.model.items = makeItems(1)
         chrome.show(paneWidth: 1150)

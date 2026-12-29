@@ -191,11 +191,8 @@ final class NeedYouLogicTests: XCTestCase {
     }
 
     func testShouldShowChangesButton() {
-        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: true, isDirty: nil))
-        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: true, isDirty: false))
-        XCTAssertTrue(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: true, isDirty: true))
-        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: false, isDirty: true))
-        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: false, isDirty: false))
-        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: false, isDirty: nil))
+        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isDirty: nil))
+        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isDirty: false))
+        XCTAssertTrue(NeedYouLogic.shouldShowChangesButton(isDirty: true))
     }
 }

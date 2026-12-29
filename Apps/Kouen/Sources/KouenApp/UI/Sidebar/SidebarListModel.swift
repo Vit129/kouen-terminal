@@ -145,7 +145,6 @@ final class SidebarListModel {
 
     var collapsedGroups = Set<String>()
     var collapsedProjects = Set<String>()
-    private var isProjectSearchActive = false
     private(set) var projectReveal: (id: UUID, path: String)?
     private var repositoryRootsByFolder: [String: String] = [:]
     private var expandedWorktreeGroups = Set<String>()
@@ -278,12 +277,6 @@ final class SidebarListModel {
             return nil
         }
         return projectPath
-    }
-
-    func setProjectSearchActive(_ active: Bool) {
-        guard isProjectSearchActive != active else { return }
-        isProjectSearchActive = active
-        rebuildRows()
     }
 
     func toggleWorktreeCollapse(rootPath: String) {
@@ -444,7 +437,7 @@ final class SidebarListModel {
                 let catProjects = store.projects(inCategory: category.id, revealing: projectReveal?.path, identity: identity)
                     .filter { repositoryRootsByFolder[$0.path] == nil }
                     + inferred.filter { $0.categoryID == category.id }
-                let isCollapsed = collapsedGroups.contains(category.id) && !isProjectSearchActive
+                let isCollapsed = collapsedGroups.contains(category.id)
                 newRows.append(.groupHeader(
                     id: category.id,
                     name: category.name,
@@ -533,7 +526,7 @@ final class SidebarListModel {
 
         let hasWorktrees = rawWorktrees.contains { !$0.isMain }
         // An idle header opens a session instead of collapsing, so it cannot stay collapsed.
-        let isCollapsed = collapsedProjects.contains(project.path) && !isProjectSearchActive && !matchingSessions.isEmpty
+        let isCollapsed = collapsedProjects.contains(project.path) && !matchingSessions.isEmpty
         var headerItem = SidebarProjectHeaderItem(
             path: project.path,
             name: ProjectGroupResolver.pathDisplayName(project.path),
@@ -671,7 +664,7 @@ final class SidebarListModel {
         }
 
         guard !extraWorktrees.isEmpty else { return }
-        let isExpanded = expandedWorktreeGroups.contains(project.path) || isProjectSearchActive
+        let isExpanded = expandedWorktreeGroups.contains(project.path)
         result.append(.worktreeDisclosure(projectPath: project.path, count: extraWorktrees.count, isExpanded: isExpanded))
         guard isExpanded else { return }
 

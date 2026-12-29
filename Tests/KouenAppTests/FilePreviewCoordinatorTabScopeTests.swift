@@ -34,7 +34,8 @@ final class FilePreviewCoordinatorTabScopeTests: XCTestCase {
         XCTAssertEqual(coordinator.currentFilePath, "/repo/CLAUDE.md")
 
         coordinator.switchToTab(tabID: "tab-B")
-        XCTAssertFalse(coordinator.isFileEditorVisible, "tab B never opened a file — panel must auto-hide")
+        XCTAssertNil(coordinator.currentFilePath, "tab B never opened a file")
+        XCTAssertNil(coordinator.fileTabManager.activeFileTabID)
     }
 
     func testSwitchingBackRestoresThatTabsOwnFile() {

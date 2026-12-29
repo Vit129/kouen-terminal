@@ -1,6 +1,5 @@
 import AppKit
 import KouenCore
-import KouenGit
 import KouenIPC
 import KouenSettings
 import SwiftUI
@@ -25,28 +24,16 @@ final class KouenSidebarPanelViewController: NSViewController {
     // the window's physical left edge (`!sidebarOnRight`) — the right edge never has traffic
     // lights over it. See `updateTrafficLightClearance()`.
     private var chromeHeaderHeightConstraint: NSLayoutConstraint?
-    private var tabBarTopConstraint: NSLayoutConstraint?
-    private var tabBarLeadingConstraint: NSLayoutConstraint?
-    private var tabBarHostingView: NSView!
-    let sidebarSectionModel = SidebarSectionModel()
-    private var sectionLabelHostingView: NSView!
     let fileTreeView = WorkspaceFileTreeView()
-    /// The session-first layout shows the tree, History and Automations in the side panel; they still
-    /// follow the session from here.
-    let isTreeInSidePanel = SidebarSessionRowMenu.sessionFirstAtLaunch
+    // The file tree and Automations show in the side panel; they still follow the session from here.
     private var opensFileInNextSession: (path: String, current: SessionID?)?
-    private let fileViewerVC = FileViewerViewController()
     let sidebarFooterModel = SidebarFooterModel()
     private var footerHostingView: NSView!
     let sidebarListModel = SidebarListModel()
     private var sessionHostingView: NSView?
     private(set) var jobsHostingView: NSHostingView<AutomationsFleetView>?
     let jobsModel = AutomationsFleetModel()
-    private(set) var sessionHistoryHostingView: NSHostingView<AgentSessionHistoryView>?
-    /// Only for the old layout: it scans every session each time the user goes to another one.
-    lazy var sessionHistoryModel = AgentSessionHistoryModel()
     let externalSessionsModel = ExternalSessionsModel()
-    let fleetModel = FleetViewModel()
     // Project & Workspace Storage (Orca Session == Project)
     let projectStore = ProjectStore()
     private var projectDropTarget: ProjectDropTarget?
@@ -61,8 +48,6 @@ final class KouenSidebarPanelViewController: NSViewController {
     var lastFileTreeSessionID: SessionID?
     var lastFileTreeGitBranch: String?
     var lastFileTreeCWD: String?
-    private var lastRepoHeaderPath = ""
-    private var lastRepoHeaderFetch = Date.distantPast
     private var repoRootCache: [String: String] = [:]
 
     private func resolveRepoRoot(for cwd: String, completion: @escaping @MainActor (String) -> Void) {
@@ -100,16 +85,15 @@ final class KouenSidebarPanelViewController: NSViewController {
         sidebarListModel.projectStore = projectStore
         setupChromeHeader()
         setupWorkspaceBar()
-        if !isTreeInSidePanel { setupSidebarTabs() }
-        setupSectionLabel()
         setupFooterView()
         setupDropTarget()
         setupSessionList()
         setupFileTree()
-        setupFileViewer()
         setupJobsView()
-        setupSessionHistoryView()
-        selectSidebarTab(index: 0)
+        setupSessionHistory()
+        Task { [weak self] in
+            await self?.projectStore.syncAllWatchedCategories()
+        }
         reload()
         applyChromeColors()
 
@@ -155,7 +139,6 @@ final class KouenSidebarPanelViewController: NSViewController {
         KouenDesign.applySidebarChrome(to: view)
         KouenDesign.makeClear(chromeHeader)
         workspacePillModel.chromeEpoch += 1
-        sidebarSectionModel.chromeEpoch += 1
         sidebarFooterModel.chromeEpoch += 1
 
         updateTrafficLightClearance()
@@ -370,62 +353,12 @@ final class KouenSidebarPanelViewController: NSViewController {
         }
     }
 
-    private func setupSidebarTabs() {
-        let hosting = NSHostingView(rootView: SidebarTabBarView(
-            model: sidebarSectionModel,
-            external: externalSessionsModel,
-            onTabChange: { [weak self] index in self?.selectSidebarTab(index: index) }
-        ))
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        tabBarHostingView = hosting
-        view.addSubview(hosting)
-        NSLayoutConstraint.activate([
-            hosting.topAnchor.constraint(equalTo: chromeHeader.bottomAnchor, constant: 4),
-            hosting.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: KouenDesign.horizontalInset),
-            hosting.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -KouenDesign.horizontalInset),
-            hosting.heightAnchor.constraint(equalToConstant: 26),
-        ])
-    }
-
-    private func setupSectionLabel() {
-        sidebarSectionModel.onAddProject = { [weak self] action in
-            self?.handleProjectAdd(action, scope: .projects)
-        }
-        sidebarSectionModel.onRefreshProjects = { [weak self] in
-            await self?.sidebarListModel.refreshProjects()
-        }
-        sidebarSectionModel.onAddJob = { [weak self] in
-            self?.promptNewAutomation()
-        }
-        let hosting = NSHostingView(rootView: SidebarSectionLabelView(model: sidebarSectionModel))
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        sectionLabelHostingView = hosting
-        // The session-first sidebar is only sessions: no title, and Add project is in the footer.
-        hosting.isHidden = isTreeInSidePanel
-        view.addSubview(hosting)
-        let top = tabBarHostingView?.bottomAnchor ?? chromeHeader.bottomAnchor
-        NSLayoutConstraint.activate([
-            hosting.topAnchor.constraint(equalTo: top, constant: isTreeInSidePanel ? 0 : 6),
-            hosting.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            hosting.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            hosting.heightAnchor.constraint(equalToConstant: isTreeInSidePanel ? 0 : 24),
-        ])
-    }
-
-    func setTrafficLightHorizontalInset(_ inset: CGFloat) {
-        // Tab bar sits directly below the top bar now with clean leading alignment.
-    }
-
     private func setupSessionList() {
         let listView = SidebarSessionListView(
             model: sidebarListModel,
-            fleetModel: fleetModel,
             onSelect: { [weak self] id in
                 guard let self, let wsID = self.activeWorkspaceID else { return }
                 SessionCoordinator.shared.selectSession(workspaceID: wsID, sessionID: id)
-            },
-            onSelectFleetItem: { [weak self] item in
-                self?.focusFleetSession(item)
             },
             onOpenProject: { [weak self] path in
                 self?.openRecentPath(path)
@@ -464,7 +397,7 @@ final class KouenSidebarPanelViewController: NSViewController {
         sessionHostingView = hosting
         view.addSubview(hosting)
         NSLayoutConstraint.activate([
-            hosting.topAnchor.constraint(equalTo: sectionLabelHostingView.bottomAnchor),
+            hosting.topAnchor.constraint(equalTo: chromeHeader.bottomAnchor),
             hosting.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             hosting.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             hosting.bottomAnchor.constraint(equalTo: footerHostingView.topAnchor),
@@ -472,16 +405,6 @@ final class KouenSidebarPanelViewController: NSViewController {
     }
 
     private func setupFileTree() {
-        if !isTreeInSidePanel {
-            fileTreeView.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(fileTreeView)
-            NSLayoutConstraint.activate([
-                fileTreeView.topAnchor.constraint(equalTo: sectionLabelHostingView.bottomAnchor),
-                fileTreeView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                fileTreeView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                fileTreeView.bottomAnchor.constraint(equalTo: footerHostingView.topAnchor),
-            ])
-        }
         fileTreeView.onOpenMatch = { [weak self] match in
             guard let content = (self?.view.window?.contentViewController as? MainSplitViewController)?.contentVC else { return }
             content.openFileTab(path: match.absolutePath)
@@ -512,27 +435,6 @@ final class KouenSidebarPanelViewController: NSViewController {
         }
     }
 
-    /// Hosted in the same area as the file tree; shown in its place when the
-    /// user clicks a file (back button restores the tree).
-    private func setupFileViewer() {
-        addChild(fileViewerVC)
-        let viewerView = fileViewerVC.view
-        viewerView.translatesAutoresizingMaskIntoConstraints = false
-        viewerView.isHidden = true
-        view.addSubview(viewerView)
-        NSLayoutConstraint.activate([
-            viewerView.topAnchor.constraint(equalTo: sectionLabelHostingView.bottomAnchor),
-            viewerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            viewerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            viewerView.bottomAnchor.constraint(equalTo: footerHostingView.topAnchor),
-        ])
-        fileViewerVC.onBack = { [weak self] in
-            guard let self else { return }
-            self.fileViewerVC.view.isHidden = true
-            self.fileTreeView.isHidden = false
-        }
-    }
-
     private func setupJobsView() {
         let jobsView = AutomationsFleetView(
             model: jobsModel,
@@ -545,72 +447,17 @@ final class KouenSidebarPanelViewController: NSViewController {
         jobsHostingView = hosting
         view.addSubview(hosting)
         NSLayoutConstraint.activate([
-            hosting.topAnchor.constraint(equalTo: sectionLabelHostingView.bottomAnchor),
+            hosting.topAnchor.constraint(equalTo: chromeHeader.bottomAnchor),
             hosting.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             hosting.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             hosting.bottomAnchor.constraint(equalTo: footerHostingView.topAnchor),
         ])
     }
 
-    private func setupSessionHistoryView() {
+    private func setupSessionHistory() {
         externalSessionsModel.start()
-        if isTreeInSidePanel {
-            // ⌘P shows past sessions here. One scan at launch, so that its first search finds the latest.
-            Task.detached(priority: .utility) { _ = await AgentHistoryScanner.shared.getOrScan(force: true) }
-            return
-        }
-        sessionHistoryModel.warmUp()
-        let historyView = makeSessionHistoryView()
-        let hosting = NSHostingView(rootView: historyView)
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        hosting.isHidden = true
-        sessionHistoryHostingView = hosting
-        view.addSubview(hosting)
-        NSLayoutConstraint.activate([
-            hosting.topAnchor.constraint(equalTo: sectionLabelHostingView.bottomAnchor),
-            hosting.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            hosting.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            hosting.bottomAnchor.constraint(equalTo: footerHostingView.topAnchor),
-        ])
-    }
-
-    private func makeSessionHistoryView() -> AgentSessionHistoryView {
-        var view = AgentSessionHistoryView(
-            model: sessionHistoryModel,
-            onResume: { [weak self] record in
-                self?.resumeAgentSession(record)
-            },
-            onHandoff: { [weak self] record, targetKind in
-                self?.handoffAgentSession(record, targetKind: targetKind)
-            },
-            onGoToTab: { [weak self] record in
-                self?.goToTabForAgentSession(record)
-            },
-            onTeleportCloudSession: { [weak self] in
-                self?.teleportCloudSession()
-            },
-            isVisible: { [weak self] in
-                guard let self else { return false }
-                if isTreeInSidePanel { return false }
-                return sidebarSectionModel.selectedTab == 3 && sidebarListModel.isSidebarVisible
-            }
-        )
-        view.external = externalSessionsModel
-        return view
-    }
-
-
-    /// Same jump sequence `NotificationCoordinator.jumpToLatestNotification()` uses for the
-    /// Attention Beacon's own 1-click jump — reused here for a fleet row click.
-    private func focusFleetSession(_ item: FleetSessionItem) {
-        guard let tabID = UUID(uuidString: item.tabID) else { return }
-        let coord = SessionCoordinator.shared
-        coord.selectWorkspace(item.workspaceID)
-        coord.selectTab(workspaceID: item.workspaceID, tabID: tabID)
-        if let surfaceID = coord.splitPaneCoordinator.preferredSurfaceID(forTab: tabID) {
-            coord.setActiveSurface(surfaceID)
-            coord.terminalHosts.host(for: surfaceID)?.focusTerminal()
-        }
+        // ⌘P shows past sessions. One scan at launch, so that its first search finds the latest.
+        Task.detached(priority: .utility) { _ = await AgentHistoryScanner.shared.getOrScan(force: true) }
     }
 
     /// Resume command honoring the user's per-agent session mode and,
@@ -914,29 +761,12 @@ final class KouenSidebarPanelViewController: NSViewController {
     /// (expands ancestors, highlights the row, and scrolls to it).
     func selectFilesTab(revealPath path: String) {
         fileTreeView.pinOutsideIfNeeded(path: path)
-        if isTreeInSidePanel {
-            (view.window?.contentViewController as? MainSplitViewController)?.contentVC.openFilesSection()
-            fileTreeView.revealFileInTree(path: path, pinOutside: false)
-            return
-        }
-        sidebarSectionModel.selectedTab = 1
-        selectSidebarTab(index: 1)
-        // Ensure the tree is shown, not the inline file viewer.
-        fileViewerVC.view.isHidden = true
-        fileTreeView.isHidden = false
+        (view.window?.contentViewController as? MainSplitViewController)?.contentVC.openFilesSection()
         fileTreeView.revealFileInTree(path: path, pinOutside: false)
     }
 
     func previewFile(path: String) {
-        if isTreeInSidePanel {
-            (view.window?.contentViewController as? MainSplitViewController)?.contentVC.openFileTab(path: path)
-            return
-        }
-        sidebarSectionModel.selectedTab = 1
-        selectSidebarTab(index: 1)
-        fileTreeView.isHidden = true
-        fileViewerVC.view.isHidden = false
-        fileViewerVC.load(path: path)
+        (view.window?.contentViewController as? MainSplitViewController)?.contentVC.openFileTab(path: path)
     }
 
     /// Full "Open With" entry point: shows file in viewer AND routes the terminal to the
@@ -946,7 +776,7 @@ final class KouenSidebarPanelViewController: NSViewController {
         let expanded = (path as NSString).expandingTildeInPath
         let cwd = Self.gitRoot(for: expanded) ?? (expanded as NSString).deletingLastPathComponent
         let existing = sessions.first { $0.tabs.contains { $0.cwd == cwd } }
-        if isTreeInSidePanel, activeWorkspaceID != nil, existing == nil || existing?.id != activeSessionID {
+        if activeWorkspaceID != nil, existing == nil || existing?.id != activeSessionID {
             // Open files belong to a session, so wait until the right one is on screen.
             opensFileInNextSession = (expanded, activeSessionID)
         } else {
@@ -992,54 +822,6 @@ final class KouenSidebarPanelViewController: NSViewController {
             }
         }
         previewFile(path: expanded)
-    }
-
-    func selectHistoryTab() {
-        sidebarSectionModel.selectedTab = 3
-        selectSidebarTab(index: 3)
-    }
-
-    private func selectSidebarTab(index: Int) {
-        sessionHostingView?.isHidden = index != 0
-        if isTreeInSidePanel {
-            fileViewerVC.view.isHidden = true
-        } else if index != 1 {
-            // Leaving the Files tab: collapse any open preview back to the tree
-            // so returning to Files always starts from the file list.
-            fileViewerVC.view.isHidden = true
-            fileTreeView.isHidden = true
-        } else {
-            fileTreeView.isHidden = fileViewerVC.view.isHidden == false
-        }
-        jobsHostingView?.isHidden = index != 2
-        sessionHistoryHostingView?.isHidden = index != 3
-        switch index {
-        case 1:
-            sidebarSectionModel.text = "FILES"
-            sidebarSectionModel.isRepoHeader = false
-            if let cwd = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab?.cwd {
-                let activeSessionID = SessionCoordinator.shared.snapshot.activeWorkspace?.activeSessionID
-                let root = WorktreeManager().repoRoot(for: cwd) ?? cwd
-                fileTreeView.updateRoot(path: root, sessionID: activeSessionID)
-                if !fileTreeView.isPinned { fileTreeView.revealFileInTree(path: cwd) }
-            }
-        case 2:
-            sidebarSectionModel.text = "AUTOMATION"
-            sidebarSectionModel.isRepoHeader = false
-            Task { @MainActor in
-                await self.jobsModel.load()
-            }
-        case 3:
-            sidebarSectionModel.text = "SESSION HISTORY"
-            sidebarSectionModel.isRepoHeader = false
-        default:
-            sidebarSectionModel.isRepoHeader = true
-            updateRepoSectionHeader()
-            fleetModel.refresh(from: SessionCoordinator.shared.snapshot, activeSurfaceID: SessionCoordinator.shared.activeSurfaceID)
-            Task { [weak self] in
-                await self?.projectStore.syncAllWatchedCategories()
-            }
-        }
     }
 
     func promptNewAutomation() {
@@ -1144,8 +926,7 @@ final class KouenSidebarPanelViewController: NSViewController {
                 SettingsWindowController.show(page: SettingsRootView.Page.models.rawValue)
             },
             onNewSession: { [weak self] in self?.addSession() },
-            onPalette: { [weak self] in self?.openPalette() },
-            onAddProject: isTreeInSidePanel ? { [weak self] in self?.handleProjectAdd($0, scope: .projects) } : nil,
+            onAddProject: { [weak self] in self?.handleProjectAdd($0, scope: .projects) },
             onOpenQuotaDashboard: {
                 let url = AgentQuotaPoller.dashboardURL
                 if SessionCoordinator.shared.splitPaneCoordinator.openBrowserPane(url: url, direction: .horizontal) == nil {
@@ -1240,13 +1021,6 @@ final class KouenSidebarPanelViewController: NSViewController {
         } else {
             NSLog("[DBG-activestate] reload() no activeTab.cwd — clearing root")
         }
-        updateRepoSectionHeader()
-
-        // Projects tab embeds Fleet cards under Agents/Waiting filter chips — refresh
-        // when visible so waiting badge and status cards stay in sync.
-        if sidebarSectionModel.selectedTab == 0 {
-            fleetModel.refresh(from: snap, activeSurfaceID: SessionCoordinator.shared.activeSurfaceID)
-        }
     }
 
     /// Updates session card labels in place (title/cwd/branch/agent) without
@@ -1300,8 +1074,6 @@ final class KouenSidebarPanelViewController: NSViewController {
         // SwiftUI model sync — always update so badges/agent status stay fresh
         sidebarListModel.update(from: snap)
         sidebarListModel.updateWorktrees()
-
-        updateRepoSectionHeader()
     }
 
     @objc func addWorkspace() {
@@ -1416,49 +1188,6 @@ final class KouenSidebarPanelViewController: NSViewController {
         Self.recordRecentProject(rootPath)
         SessionCoordinator.shared.addSession(to: activeWorkspaceID, cwd: rootPath, name: name)
     }
-
-    // MARK: - Git & Worktrees Helpers
-
-    private func fetchRepoName(for path: String) async -> String {
-        let folderName = KouenDesign.projectGroupName(for: path)
-        guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else { return folderName }
-        // Run git off the main actor — readDataToEndOfFile + waitUntilExit block the
-        // calling thread, causing a 1s+ hang report when executed on main.
-        let repoName: String? = await Task.detached(priority: .utility) {
-            guard let urlString = GitRunner.shared.executeOutput(["config", "--get", "remote.origin.url"], in: path),
-                  !urlString.isEmpty else { return nil }
-            let lastPathComponent = (urlString as NSString).lastPathComponent
-            var repo = lastPathComponent
-            if repo.hasSuffix(".git") {
-                repo = String(repo.dropLast(4))
-            }
-            return repo.isEmpty ? nil : repo
-        }.value
-        return repoName ?? folderName
-    }
-
-    private func updateRepoSectionHeader() {
-        guard sidebarSectionModel.selectedTab == 0 else { return }
-        let path = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab?.cwd ?? ""
-        if path.isEmpty {
-            self.sidebarSectionModel.text = "SESSIONS"
-            return
-        }
-        // Skip the git subprocess when the active path hasn't changed and we fetched recently.
-        let now = Date()
-        guard path != lastRepoHeaderPath || now.timeIntervalSince(lastRepoHeaderFetch) > 5 else { return }
-        lastRepoHeaderPath = path
-        lastRepoHeaderFetch = now
-        Task {
-            let repoName = await fetchRepoName(for: path)
-            await MainActor.run {
-                if self.sidebarSectionModel.selectedTab == 0 {
-                    self.sidebarSectionModel.text = repoName.hasSuffix("/") ? repoName : "\(repoName)/"
-                }
-            }
-        }
-    }
-
 }
 
 extension Notification.Name {

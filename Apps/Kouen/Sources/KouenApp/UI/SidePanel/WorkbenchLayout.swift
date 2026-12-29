@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// The sections of the session-first side panel, in the order of its tabs.
+/// The sections of the side panel, in the order of its tabs.
 enum WorkbenchSection: String, CaseIterable, Hashable, Sendable {
     case files
     case changes

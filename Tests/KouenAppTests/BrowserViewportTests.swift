@@ -28,7 +28,7 @@ final class BrowserViewportTests: XCTestCase {
         window.contentView = browser
         defer { window.close() }
         browser.frame = NSRect(x: 0, y: 0, width: 543, height: 600)
-        XCTAssertTrue(browser.viewportButton.isHidden, "the old layout keeps its toolbar")
+        XCTAssertTrue(browser.viewportButton.isHidden, "a pane in the tree keeps its toolbar")
         browser.showAsSection(isInPanel: true)
         XCTAssertFalse(browser.viewportButton.isHidden)
         // Two tabs bring the list on the left, which leaves the page less room than a phone needs.

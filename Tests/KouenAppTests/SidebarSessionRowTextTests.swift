@@ -105,24 +105,6 @@ final class SidebarSessionRowTextTests: XCTestCase {
         XCTAssertNil(missing.sessionNameOnClick)
     }
 
-    // Behaviour 5
-    func testSearchFindsSessionsAndIdleProjectsByBranchPathAndName() throws {
-        let (model, paths) = try makeSidebar(["app", "idle"])
-        model.gitStatuses[paths[1]] = ProjectGitStatus(branch: "release-9", isDirty: false)
-        let tab = Tab(cwd: paths[0] + "/deep", gitBranch: "feature-x", taskName: "Polish icons")
-        model.update(from: snapshot([SessionGroup(tabs: [tab])]))
-
-        func found(_ query: String) -> [String] {
-            SidebarSessionRowText.filter(model.rows, query: query).compactMap {
-                if case let .projectHeader(item) = $0 { item.path } else { nil }
-            }
-        }
-        for query in ["polish", "feature-x", "app/deep"] {
-            XCTAssertEqual(found(query), [paths[0]], query)
-        }
-        XCTAssertEqual(found("release-9"), [paths[1]])
-    }
-
     // Behaviours 6 and 7
     func testArrivingAgentTitleRenamesTheRowOnceWithoutMovingIt() async throws {
         let (model, paths) = try makeSidebar(["app"], title: "Fix login")

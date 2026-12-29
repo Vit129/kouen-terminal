@@ -12,7 +12,6 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
     private var pasteboardCountAtMouseDown: Int = NSPasteboard.general.changeCount
 
     // Coordinators — initialized in viewDidLoad once views exist.
-    private let sessionFirstLayout = SidebarSessionRowMenu.sessionFirstAtLaunch
     private var filePreview: FilePreviewCoordinator!
     private var paneLifecycle: PaneLifecycleManager!
     private var sideBrowserHost: SideBrowserHost?
@@ -29,7 +28,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         filePreview.toggleReviewChanges(tabID: active.tabID, cwd: active.cwd)
     }
     func openFilesSection() { filePreview.openFilesSection() }
-    func toggleSidePanel() { filePreview.workbench?.toggleSidePanel() }
+    func toggleSidePanel() { filePreview.workbench.toggleSidePanel() }
     func useFileTree(_ tree: NSView) { filePreview.fileTreeView = tree }
     var workbench: WorkbenchLayoutController? { filePreview.workbench }
     private func activeTabAndCWD() -> (tabID: String, cwd: String)? {
@@ -45,7 +44,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
             guard let active = activeTabAndCWD() else { return }
             filePreview.openChecks(tabID: active.tabID, cwd: active.cwd)
         case .files: filePreview.openFilesSection()
-        case .automations: filePreview.workbench?.open(section)
+        case .automations: filePreview.workbench.open(section)
         case .browser:
             let home = SessionCoordinator.shared.settings.browserHomePage
             SessionCoordinator.shared.splitPaneCoordinator.openBrowserPane(
@@ -55,7 +54,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
     }
     /// Switches the side panel to `tabID` before `snapshotChanged` arrives, then shows Changes without toggling it closed.
     func openChangesSection(for tabID: TabID) {
-        guard sessionFirstLayout, let workbench = filePreview.workbench else { return }
+        let workbench = filePreview.workbench
         guard let activeTab = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab, activeTab.id == tabID else { return }
         workbench.withOneLayout {
             sideBrowserHost?.prepareForTabSwitch(to: activeTab)
@@ -114,20 +113,18 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         filePreview = FilePreviewCoordinator(
             containerView: view,
             terminalHost: terminalHost,
-            tabBarDivider: tabBarDivider,
-            sessionFirstLayout: sessionFirstLayout
+            tabBarDivider: tabBarDivider
         )
         paneLifecycle = PaneLifecycleManager(terminalHost: terminalHost, containerView: view)
-        if sessionFirstLayout, let workbench = filePreview.workbench {
-            let host = SideBrowserHost(containerView: view, workbench: workbench)
-            sideBrowserHost = host
-            workbench.onRequestOpenSection = { [weak self] in self?.openSection($0) }
-            workbench.newSessionKeepsPanel = { SessionCoordinator.shared.sessionLifecycleService.lastNewSessionKeepsSidePanel }
-            filePreview.activeTabAndCWD = { [weak self] in self?.activeTabAndCWD() }
-            paneLifecycle.sideBrowserHost = host
-            filePreview.onRequestCloseBrowserSection = { [weak host] in
-                host?.requestCloseActiveBrowser()
-            }
+        let workbench = filePreview.workbench
+        let host = SideBrowserHost(containerView: view, workbench: workbench)
+        sideBrowserHost = host
+        workbench.onRequestOpenSection = { [weak self] in self?.openSection($0) }
+        workbench.newSessionKeepsPanel = { SessionCoordinator.shared.sessionLifecycleService.lastNewSessionKeepsSidePanel }
+        filePreview.activeTabAndCWD = { [weak self] in self?.activeTabAndCWD() }
+        paneLifecycle.sideBrowserHost = host
+        filePreview.onRequestCloseBrowserSection = { [weak host] in
+            host?.requestCloseActiveBrowser()
         }
 
         tabBar.delegate = self
@@ -140,7 +137,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         view.addSubview(tabBar)
         view.addSubview(tabBarDivider)
 
-        var constraints = [
+        let constraints = [
             tabBar.topAnchor.constraint(equalTo: view.topAnchor),
             tabBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             tabBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -152,9 +149,6 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
             terminalHost.topAnchor.constraint(equalTo: tabBarDivider.bottomAnchor),
             terminalHost.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ]
-        if !sessionFirstLayout {
-            constraints.append(terminalHost.trailingAnchor.constraint(equalTo: view.trailingAnchor))
-        }
         NSLayoutConstraint.activate(constraints)
         updateTrafficLightClearance()
         filePreview.setupInitialLeadingConstraint()
@@ -176,7 +170,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         let snapshot = SessionCoordinator.shared.snapshot
         let initialTab = snapshot.activeWorkspace?.activeTab
         // Without the sessions of the launch, the first new one would not count as new.
-        filePreview.workbench?.pruneStates(keepingTabIDs: Set(
+        filePreview.workbench.pruneStates(keepingTabIDs: Set(
             snapshot.workspaces.flatMap(\.sessions).flatMap(\.tabs).map(\.id.uuidString)
         ))
         sideBrowserHost?.prepareForTabSwitch(to: initialTab)
@@ -263,7 +257,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
             sideBrowserHost?.prepareForTabSwitch(to: activeTab)
             filePreview.switchToTab(tabID: activeTab?.id.uuidString)
         }
-        if let workbench = filePreview.workbench { workbench.withOneLayout(switchTab) } else { switchTab() }
+        filePreview.workbench.withOneLayout(switchTab)
         filePreview.updateReviewAutoShow(tabs: snap.workspaces
             .flatMap(\.sessions).flatMap(\.tabs).map(ReviewAutoShowController.TabState.init(tab:)))
         if metadataOnly && !structureChanged {
@@ -293,7 +287,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
             return tab
         }
         let activeTabID = workspace.activeSession?.activeTab?.id ?? workspace.activeSession?.tabs.first?.id
-        tabBar.reload(tabs: sessionTabs, activeTabID: activeTabID, activeSessionID: workspace.activeSession?.id, sessionPersistent: workspace.activeSession?.persistent ?? false)
+        tabBar.reload(tabs: sessionTabs, activeTabID: activeTabID, activeSessionID: workspace.activeSession?.id)
     }
 
     /// The window-level sidebar toggle (`MainSplitViewController.sidebarToggle`) now lives in
@@ -314,19 +308,10 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
             return tab
         }
         let activeTabID = workspace.activeSession?.activeTab?.id ?? workspace.activeSession?.tabs.first?.id
-        tabBar.refreshMetadata(tabs: sessionTabs, activeTabID: activeTabID, activeSessionID: workspace.activeSession?.id, sessionPersistent: workspace.activeSession?.persistent ?? false)
+        tabBar.refreshMetadata(tabs: sessionTabs, activeTabID: activeTabID, activeSessionID: workspace.activeSession?.id)
     }
 
     // MARK: - TerminalTabBarDelegate
-
-    func tabBarDidSelect(tabID: TabID) {
-        let coordinator = SessionCoordinator.shared
-        guard let workspaceID = coordinator.snapshot.activeWorkspaceID,
-              let workspace = coordinator.snapshot.activeWorkspace,
-              let session = workspace.sessions.first(where: { $0.tabs.contains(where: { $0.id == tabID }) })
-        else { return }
-        coordinator.selectSession(workspaceID: workspaceID, sessionID: session.id)
-    }
 
     func tabBarDidRequestNewTab() {
         let coordinator = SessionCoordinator.shared
@@ -335,45 +320,10 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         coordinator.addSession(to: workspaceID)
     }
 
-    func tabBarDidRequestClose(tabID: TabID) {
-        let coordinator = SessionCoordinator.shared
-        guard let workspaceID = coordinator.snapshot.activeWorkspaceID,
-              let workspace = coordinator.snapshot.activeWorkspace,
-              let session = workspace.sessions.first(where: { $0.tabs.contains(where: { $0.id == tabID }) })
-        else { return }
-        coordinator.selectSession(workspaceID: workspaceID, sessionID: session.id)
-        coordinator.closeActivePane()
-    }
-
-    func tabBarDidReorder(tabID: TabID, toIndex: Int) {
-        let coordinator = SessionCoordinator.shared
-        guard let workspaceID = coordinator.snapshot.activeWorkspaceID,
-              let workspace = coordinator.snapshot.activeWorkspace,
-              let session = workspace.sessions.first(where: { $0.tabs.contains(where: { $0.id == tabID }) })
-        else { return }
-        coordinator.reorderSession(workspaceID: workspaceID, sessionID: session.id, toIndex: toIndex)
-    }
-
-    func tabBarDidRequestCloseOthers(tabID: TabID) {
-        SessionCoordinator.shared.closeOtherTabs(keeping: tabID)
-    }
-
     func tabBarDidRequestRename(tabID: TabID) {
         SessionCoordinator.shared.beginRenameTab(tabID: tabID)
     }
 
-    func tabBarDidRequestSplit(tabID: TabID, direction: SplitDirection) {
-        guard let workspaceID = SessionCoordinator.shared.snapshot.activeWorkspaceID else { return }
-        SessionCoordinator.shared.splitTab(workspaceID: workspaceID, tabID: tabID, direction: direction)
-    }
-
-    func tabBarDidRequestTogglePersistent(tabID: TabID) {
-        let coordinator = SessionCoordinator.shared
-        let current = coordinator.snapshot.workspaces
-            .flatMap(\.sessions).flatMap(\.tabs)
-            .first(where: { $0.id == tabID })?.persistent ?? false
-        coordinator.requestDaemon(.setTabPersistent(tabID: tabID, persistent: !current))
-    }
 }
 
 // MARK: - PaneContainerView
@@ -574,8 +524,6 @@ private final class PaneSplitButtonsView: NSView {
     private weak var host: TerminalHostView?
     private var trailingInset: NSLayoutConstraint?
     private let stack = NSStackView()
-    private var panelButton: NSButton?
-    private var panelButtonWidth: NSLayoutConstraint?
 
     init(tabID: TabID, paneID: PaneID, host: TerminalHostView) {
         self.tabID = tabID
@@ -615,18 +563,10 @@ private final class PaneSplitButtonsView: NSView {
         dragGrip.translatesAutoresizingMaskIntoConstraints = false
         dragGrip.widthAnchor.constraint(equalToConstant: 24).isActive = true
         dragGrip.heightAnchor.constraint(equalToConstant: 22).isActive = true
-        let splitRight = makeButton("rectangle.righthalf.inset.filled", tooltip: "Split Right (⌘D)", action: #selector(doSplitRight))
-        let splitDown = makeButton("rectangle.bottomhalf.inset.filled", tooltip: "Split Down (⌘⇧D)", action: #selector(doSplitDown))
-        let openBrowser = makeButton("safari", tooltip: "Open Browser Pane (⌘B)", action: #selector(openBrowserPane))
-        let openPanel = makeButton("list.bullet.rectangle", tooltip: "Artifacts and Changes", action: #selector(showPanelMenu))
-        panelButton = openPanel
         let closeBtn = makeButton("xmark", tooltip: "Close Pane (⌥⇧⌘W)", action: #selector(closePane))
 
         stack.addArrangedSubview(dragGrip)
-        // The title bar of the session-first layout has these; only what belongs to one pane stays here.
-        if !SidebarSessionRowMenu.sessionFirstAtLaunch {
-            [splitRight, splitDown, openBrowser, openPanel].forEach(stack.addArrangedSubview)
-        }
+        // Split, browser and artifacts are in the title bar; only what belongs to one pane stays here.
         stack.addArrangedSubview(closeBtn)
 
         NSLayoutConstraint.activate([
@@ -678,7 +618,6 @@ private final class PaneSplitButtonsView: NSView {
         print("[DBG-BTN] mouseEntered — setting opacity=1")
         #endif
         guard window != nil else { return }
-        if panelButton?.superview != nil { refreshArtifactCount() }
         // Read on each hover: the cell size changes with the font, zoom and display scale.
         if let host { trailingInset?.constant = -host.surfaceView.overlayTrailingInset }
         let anim = CABasicAnimation(keyPath: "opacity")
@@ -715,52 +654,12 @@ private final class PaneSplitButtonsView: NSView {
         btn.translatesAutoresizingMaskIntoConstraints = false
         let width = btn.widthAnchor.constraint(equalToConstant: 24)
         width.isActive = true
-        if action == #selector(showPanelMenu) { panelButtonWidth = width }
         btn.heightAnchor.constraint(equalToConstant: 22).isActive = true
         btn.contentTintColor = .white.withAlphaComponent(0.7)
         return btn
     }
 
-    /// Shows how many artifacts this pane's session has, like the count in Claude Desktop.
-    private func refreshArtifactCount() {
-        Task { [weak self, paneID] in
-            let count = await SessionPanelMenu.artifacts(paneID: paneID).count
-            let documentCount = await SessionPanelMenu.documents(paneID: paneID).count
-            self?.showArtifactCount(count + documentCount)
-        }
-    }
-
-    private func showArtifactCount(_ count: Int) {
-        guard let panelButton else { return }
-        panelButton.title = count > 0 ? "\(min(count, 99))" : ""
-        panelButton.font = .systemFont(ofSize: 10, weight: .semibold)
-        panelButton.imagePosition = count > 0 ? .imageLeading : .imageOnly
-        panelButton.toolTip = count > 0 ? "Artifacts (\(count)) and Changes" : "Artifacts and Changes"
-        panelButtonWidth?.constant = count > 9 ? 42 : count > 0 ? 36 : 24
-    }
-
-    @objc private func showPanelMenu(_ sender: NSButton) {
-        Task { [weak self, weak sender, paneID] in
-            let artifacts = await SessionPanelMenu.artifacts(paneID: paneID)
-            let documents = await SessionPanelMenu.documents(paneID: paneID)
-            guard let self, let sender, sender.window != nil else { return }
-            self.showArtifactCount(artifacts.count + documents.count)
-            SessionPanelMenu.shared.makeMenu(artifacts: artifacts, documents: documents)
-                .popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
-        }
-    }
-
-    @objc private func doSplitRight() { SessionCoordinator.shared.splitActivePane(direction: .horizontal) }
-    @objc private func doSplitDown() { SessionCoordinator.shared.splitActivePane(direction: .vertical) }
-    @objc private func openBrowserPane() {
-        let home = SessionCoordinator.shared.settings.browserHomePage
-        SessionCoordinator.shared.splitPaneCoordinator.openBrowserPane(
-            url: URL(string: home) ?? URL(string: "https://www.google.com")!,
-            direction: .horizontal
-        )
-    }
     @objc private func closePane() { SessionCoordinator.shared.killPane(paneID: paneID) }
-
 }
 
 private final class PaneHoverButton: NSButton {
@@ -1069,32 +968,5 @@ final class KouenSplitView: NSSplitView, NSSplitViewDelegate {
         }
         ratioDebounce = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
-    }
-}
-
-// MARK: - EditorDividerView
-
-@MainActor
-final class EditorDividerView: NSView {
-    weak var widthConstraint: NSLayoutConstraint?
-    weak var containerView: NSView?
-    private var dragStartX: CGFloat = 0
-    private var dragStartWidth: CGFloat = 0
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .resizeLeftRight)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        dragStartX = event.locationInWindow.x
-        dragStartWidth = widthConstraint?.constant ?? 0
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let wc = widthConstraint, let container = containerView else { return }
-        let delta = event.locationInWindow.x - dragStartX
-        let maxWidth = container.bounds.width - 200
-        let newWidth = min(max(200, dragStartWidth + delta), maxWidth)
-        wc.constant = newWidth
     }
 }
