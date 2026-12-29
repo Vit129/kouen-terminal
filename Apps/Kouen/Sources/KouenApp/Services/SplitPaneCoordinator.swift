@@ -49,7 +49,12 @@ struct AgentBrowserPaneTracker {
 final class SplitPaneCoordinator {
     private unowned let coord: SessionCoordinator
     private var agentBrowserPanes = AgentBrowserPaneTracker()
+    private var backgroundBrowserPanes: [PaneID: BrowserPaneView] = [:]
     private let worktreePicker = SplitWorktreePickerController()
+
+    func takeBackgroundBrowserPane(for paneID: PaneID) -> BrowserPaneView? {
+        backgroundBrowserPanes.removeValue(forKey: paneID)
+    }
 
     func trackAgentBrowserPane(_ paneID: PaneID, origin: SurfaceID) {
         agentBrowserPanes.track(paneID, origin: origin)
@@ -295,7 +300,8 @@ final class SplitPaneCoordinator {
     func disposeBrowserPanes(in tabs: [Tab]) {
         for tab in tabs {
             for browserLeaf in tab.rootPane.allBrowserLeaves() {
-                BrowserPaneRegistry.shared.get(browserLeaf.id)?.prepareForDisposal()
+                let pending = backgroundBrowserPanes.removeValue(forKey: browserLeaf.id)
+                (pending ?? BrowserPaneRegistry.shared.get(browserLeaf.id))?.prepareForDisposal()
                 agentBrowserPanes.untrack(browserLeaf.id)
                 BrowserPaneRegistry.shared.unregister(browserLeaf.id)
             }
@@ -307,6 +313,12 @@ final class SplitPaneCoordinator {
 
     /// Tear down all registered browser panes and drain tracker state on app quit (`⌘Q`).
     func disposeAllBrowserPanesForQuit() {
+        let pendingPanes = Array(backgroundBrowserPanes.values)
+        backgroundBrowserPanes.removeAll()
+        for pane in pendingPanes {
+            pane.prepareForDisposal()
+            BrowserPaneRegistry.shared.unregister(pane.paneID)
+        }
         let tracked = agentBrowserPanes.drainAll()
         for paneID in tracked {
             BrowserPaneRegistry.shared.get(paneID)?.prepareForDisposal()
@@ -452,6 +464,12 @@ final class SplitPaneCoordinator {
                         updatedTab.lastActivePaneID = tab.activePaneID
                         updatedSnapshot.workspaces[wIdx].sessions[sIdx].tabs[tIdx] = updatedTab
 
+                        let isBackgroundTab = tab.id != coord.snapshot.activeWorkspace?.activeTab?.id
+                        if isBackgroundTab {
+                            // Eagerly create and hold background-tab browser panes so MCP calls
+                            // find them in BrowserPaneRegistry before the user switches to the tab.
+                            backgroundBrowserPanes[paneID] = BrowserPaneView(url: resolvedURL, paneID: paneID)
+                        }
                         coord.daemonSyncService.applyLocalSnapshot(updatedSnapshot)
                         return paneID
                     }
@@ -498,7 +516,8 @@ final class SplitPaneCoordinator {
         // Deterministic teardown: stop navigation/timers and detach the web views before the
         // registry drops its reference, so the WebKit content process can exit promptly and no
         // work item survives the pane. Then forget the pane so a later drain cannot re-close it.
-        BrowserPaneRegistry.shared.get(paneID)?.prepareForDisposal()
+        let pending = backgroundBrowserPanes.removeValue(forKey: paneID)
+        (pending ?? BrowserPaneRegistry.shared.get(paneID))?.prepareForDisposal()
         agentBrowserPanes.untrack(paneID)
         BrowserPaneRegistry.shared.unregister(paneID)
         var updatedSnapshot = coord.snapshot
