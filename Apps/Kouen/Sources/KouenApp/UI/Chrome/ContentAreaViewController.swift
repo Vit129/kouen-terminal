@@ -12,6 +12,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
     private var pasteboardCountAtMouseDown: Int = NSPasteboard.general.changeCount
 
     // Coordinators — initialized in viewDidLoad once views exist.
+    private let sessionFirstLayout = SessionCoordinator.shared.settings.sessionFirstLayout
     private var filePreview: FilePreviewCoordinator!
     private var paneLifecycle: PaneLifecycleManager!
 
@@ -75,7 +76,12 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        filePreview = FilePreviewCoordinator(containerView: view, terminalHost: terminalHost, tabBarDivider: tabBarDivider)
+        filePreview = FilePreviewCoordinator(
+            containerView: view,
+            terminalHost: terminalHost,
+            tabBarDivider: tabBarDivider,
+            sessionFirstLayout: sessionFirstLayout
+        )
         paneLifecycle = PaneLifecycleManager(terminalHost: terminalHost, containerView: view)
 
         tabBar.delegate = self
@@ -88,7 +94,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         view.addSubview(tabBar)
         view.addSubview(tabBarDivider)
 
-        NSLayoutConstraint.activate([
+        var constraints = [
             tabBar.topAnchor.constraint(equalTo: view.topAnchor),
             tabBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             tabBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -98,9 +104,12 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
             tabBarDivider.trailingAnchor.constraint(equalTo: view.trailingAnchor),
 
             terminalHost.topAnchor.constraint(equalTo: tabBarDivider.bottomAnchor),
-            terminalHost.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             terminalHost.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-        ])
+        ]
+        if !sessionFirstLayout {
+            constraints.append(terminalHost.trailingAnchor.constraint(equalTo: view.trailingAnchor))
+        }
+        NSLayoutConstraint.activate(constraints)
         updateTrafficLightClearance()
         filePreview.setupInitialLeadingConstraint()
 
@@ -148,6 +157,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
 
     override func viewDidLayout() {
         super.viewDidLayout()
+        filePreview.containerDidLayout()
         guard paneLifecycle.paneContainer == nil || paneLifecycle.pendingReload != nil else { return }
         guard terminalHost.bounds.width > 1, terminalHost.bounds.height > 1 else { return }
         let force = paneLifecycle.pendingReload ?? true

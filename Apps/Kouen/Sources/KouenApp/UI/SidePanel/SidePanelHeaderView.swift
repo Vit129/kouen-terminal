@@ -1,0 +1,478 @@
+import AppKit
+
+/// Header shown at the top of the side panel, each pulled-out column, and full-size view.
+/// Always presents actions in the same order: pull out / put back, full / restore, close.
+@MainActor
+final class SidePanelHeaderView: NSView {
+    static let headerHeight: CGFloat = 32
+
+    var onSelectSection: ((WorkbenchSection) -> Void)?
+    var onPullOut: ((WorkbenchSection) -> Void)?
+    var onPutBack: ((WorkbenchSection) -> Void)?
+    var onToggleFull: ((WorkbenchSection) -> Void)?
+    var onClose: ((WorkbenchSection) -> Void)?
+
+    private let tabsStack = NSStackView()
+    private let actionsStack = NSStackView()
+    private let bottomHairline = NSView()
+
+    private let moveButton = SidePanelHeaderIconButton()
+    private let fullButton = SidePanelHeaderIconButton()
+    private let closeButton = SidePanelHeaderIconButton()
+
+    private var activeSection: WorkbenchSection?
+    private var currentPlacement: SectionPlacement = .side
+    private var restoredPlacement: SectionPlacement = .side
+    private var renderedTabSections: [WorkbenchSection] = []
+    private var tabButtons: [WorkbenchSection: SidePanelTabButton] = [:]
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setup()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func setup() {
+        wantsLayer = true
+        translatesAutoresizingMaskIntoConstraints = false
+
+        tabsStack.orientation = .horizontal
+        tabsStack.spacing = KouenDesign.Spacing.xs
+        tabsStack.alignment = .centerY
+        tabsStack.translatesAutoresizingMaskIntoConstraints = false
+
+        actionsStack.orientation = .horizontal
+        actionsStack.spacing = KouenDesign.Spacing.xxs
+        actionsStack.alignment = .centerY
+        actionsStack.translatesAutoresizingMaskIntoConstraints = false
+
+        moveButton.target = self
+        moveButton.action = #selector(handleMove)
+        fullButton.target = self
+        fullButton.action = #selector(handleFull)
+        closeButton.target = self
+        closeButton.action = #selector(handleClose)
+
+        actionsStack.addArrangedSubview(moveButton)
+        actionsStack.addArrangedSubview(fullButton)
+        actionsStack.addArrangedSubview(closeButton)
+
+        bottomHairline.wantsLayer = true
+        bottomHairline.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(tabsStack)
+        addSubview(actionsStack)
+        addSubview(bottomHairline)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: Self.headerHeight),
+
+            tabsStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: KouenDesign.Spacing.sm),
+            tabsStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            tabsStack.trailingAnchor.constraint(lessThanOrEqualTo: actionsStack.leadingAnchor, constant: -KouenDesign.Spacing.sm),
+
+            actionsStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -KouenDesign.Spacing.sm),
+            actionsStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+
+            bottomHairline.leadingAnchor.constraint(equalTo: leadingAnchor),
+            bottomHairline.trailingAnchor.constraint(equalTo: trailingAnchor),
+            bottomHairline.bottomAnchor.constraint(equalTo: bottomAnchor),
+            bottomHairline.heightAnchor.constraint(equalToConstant: 1),
+        ])
+
+        applyChrome()
+    }
+
+    func configure(
+        tabs: [WorkbenchSection],
+        activeSection: WorkbenchSection,
+        placement: SectionPlacement,
+        restoredPlacement: SectionPlacement
+    ) {
+        self.activeSection = activeSection
+        self.currentPlacement = placement
+        self.restoredPlacement = restoredPlacement
+
+        if renderedTabSections != tabs {
+            for view in tabsStack.arrangedSubviews {
+                tabsStack.removeArrangedSubview(view)
+                view.removeFromSuperview()
+            }
+            tabButtons.removeAll()
+            renderedTabSections = tabs
+
+            for section in tabs {
+                let button = SidePanelTabButton(section: section)
+                button.target = self
+                button.action = #selector(handleSelectTab(_:))
+                tabsStack.addArrangedSubview(button)
+                tabButtons[section] = button
+            }
+        }
+
+        let isMultiTab = tabs.count > 1
+        for section in tabs {
+            tabButtons[section]?.configure(
+                isSelected: section == activeSection,
+                interactive: isMultiTab
+            )
+        }
+
+        updateActionButtons(for: activeSection, placement: placement, restoredPlacement: restoredPlacement)
+        applyChrome()
+    }
+
+    func applyChrome() {
+        let c = KouenDesign.chrome
+        layer?.backgroundColor = c.surfaceElevated.withAlphaComponent(c.isDark ? 0.45 : 0.7).cgColor
+        bottomHairline.layer?.backgroundColor = c.border.cgColor
+        for button in tabButtons.values {
+            button.applyChrome()
+        }
+        moveButton.applyChrome()
+        fullButton.applyChrome()
+        closeButton.applyChrome()
+    }
+
+    private func updateActionButtons(
+        for section: WorkbenchSection,
+        placement: SectionPlacement,
+        restoredPlacement: SectionPlacement
+    ) {
+        let seg = section.identifierSegment
+        let effectivePlacement = placement == .full ? restoredPlacement : placement
+
+        if effectivePlacement == .column {
+            moveButton.configure(
+                symbol: "rectangle.portrait.and.arrow.backward",
+                tooltip: "Put back in side panel",
+                accessibilityLabel: "Put back \(section.title)",
+                identifier: "side_panel_put_back_\(seg)"
+            )
+        } else {
+            moveButton.configure(
+                symbol: "rectangle.portrait.and.arrow.right",
+                tooltip: "Pull out as column",
+                accessibilityLabel: "Pull out \(section.title)",
+                identifier: "side_panel_pull_out_\(seg)"
+            )
+        }
+
+        if placement == .full {
+            fullButton.configure(
+                symbol: "arrow.down.right.and.arrow.up.left",
+                tooltip: "Restore \(section.title) size",
+                accessibilityLabel: "Restore \(section.title) size",
+                identifier: "side_panel_restore_\(seg)"
+            )
+        } else {
+            fullButton.configure(
+                symbol: "arrow.up.left.and.arrow.down.right",
+                tooltip: "Show \(section.title) full size",
+                accessibilityLabel: "Show \(section.title) full size",
+                identifier: "side_panel_full_\(seg)"
+            )
+        }
+
+        closeButton.configure(
+            symbol: "xmark",
+            tooltip: "Close \(section.title)",
+            accessibilityLabel: "Close \(section.title)",
+            identifier: "side_panel_close_\(seg)"
+        )
+    }
+
+    @objc private func handleSelectTab(_ sender: SidePanelTabButton) {
+        onSelectSection?(sender.section)
+    }
+
+    @objc private func handleMove() {
+        guard let activeSection else { return }
+        let effectivePlacement = currentPlacement == .full ? restoredPlacement : currentPlacement
+        if effectivePlacement == .column {
+            onPutBack?(activeSection)
+        } else {
+            onPullOut?(activeSection)
+        }
+    }
+
+    @objc private func handleFull() {
+        guard let activeSection else { return }
+        onToggleFull?(activeSection)
+    }
+
+    @objc private func handleClose() {
+        guard let activeSection else { return }
+        onClose?(activeSection)
+    }
+}
+
+/// Slim vertical strip anchored to the right edge when the window is too narrow to show the
+/// side panel while keeping terminals at least 320 pt wide.
+@MainActor
+final class SidePanelCollapsedStripView: NSView {
+    var onActivateSection: ((WorkbenchSection) -> Void)?
+
+    private let stack = NSStackView()
+    private let leadingHairline = NSView()
+    private var renderedSections: [WorkbenchSection] = []
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        translatesAutoresizingMaskIntoConstraints = false
+
+        leadingHairline.wantsLayer = true
+        leadingHairline.translatesAutoresizingMaskIntoConstraints = false
+
+        stack.orientation = .vertical
+        stack.spacing = KouenDesign.Spacing.sm
+        stack.alignment = .centerX
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(leadingHairline)
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            leadingHairline.topAnchor.constraint(equalTo: topAnchor),
+            leadingHairline.bottomAnchor.constraint(equalTo: bottomAnchor),
+            leadingHairline.leadingAnchor.constraint(equalTo: leadingAnchor),
+            leadingHairline.widthAnchor.constraint(equalToConstant: 1),
+
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: KouenDesign.Spacing.md),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: KouenDesign.Spacing.xxs),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -KouenDesign.Spacing.xxs),
+        ])
+        applyChrome()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func configure(sections: [WorkbenchSection], selected: WorkbenchSection?) {
+        if renderedSections != sections {
+            for view in stack.arrangedSubviews {
+                stack.removeArrangedSubview(view)
+                view.removeFromSuperview()
+            }
+            renderedSections = sections
+            for section in sections {
+                let button = VerticalStripButton(section: section)
+                button.target = self
+                button.action = #selector(handleSectionClick(_:))
+                stack.addArrangedSubview(button)
+            }
+        }
+        for case let button as VerticalStripButton in stack.arrangedSubviews {
+            button.isSelected = button.section == selected
+            button.applyChrome()
+        }
+        applyChrome()
+    }
+
+    func applyChrome() {
+        let c = KouenDesign.chrome
+        layer?.backgroundColor = c.surfaceElevated.withAlphaComponent(c.isDark ? 0.65 : 0.9).cgColor
+        leadingHairline.layer?.backgroundColor = c.border.cgColor
+        for case let button as VerticalStripButton in stack.arrangedSubviews {
+            button.applyChrome()
+        }
+    }
+
+    @objc private func handleSectionClick(_ sender: VerticalStripButton) {
+        onActivateSection?(sender.section)
+    }
+}
+
+@MainActor
+private final class SidePanelTabButton: NSButton {
+    let section: WorkbenchSection
+    private var isSelected = false
+    private var isInteractive = true
+    private var trackingArea: NSTrackingArea?
+    private var isHovered = false { didSet { applyChrome() } }
+
+    init(section: WorkbenchSection) {
+        self.section = section
+        super.init(frame: .zero)
+        wantsLayer = true
+        isBordered = false
+        bezelStyle = .regularSquare
+        setButtonType(.momentaryChange)
+        title = section.title
+        font = KouenDesign.Typography.sectionLabel
+        layer?.cornerRadius = KouenDesign.Radius.pill
+        layer?.cornerCurve = .continuous
+        setAccessibilityIdentifier("side_panel_tab_\(section.identifierSegment)")
+        setAccessibilityLabel(section.title)
+        toolTip = section.title
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: 22).isActive = true
+        applyChrome()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: NSSize {
+        let base = super.intrinsicContentSize
+        return NSSize(width: base.width + KouenDesign.Spacing.lg, height: 22)
+    }
+
+    func configure(isSelected: Bool, interactive: Bool) {
+        self.isSelected = isSelected
+        self.isInteractive = interactive
+        isEnabled = interactive
+        applyChrome()
+    }
+
+    func applyChrome() {
+        let c = KouenDesign.chrome
+        contentTintColor = isSelected ? c.textPrimary : c.textSecondary
+        if isSelected {
+            layer?.backgroundColor = c.rowSelectedFill.cgColor
+            layer?.borderWidth = isInteractive ? 1 : 0
+            layer?.borderColor = c.accent.withAlphaComponent(0.5).cgColor
+        } else if isHovered && isInteractive {
+            layer?.backgroundColor = c.textPrimary.withAlphaComponent(0.06).cgColor
+            layer?.borderWidth = 0
+        } else {
+            layer?.backgroundColor = nil
+            layer?.borderWidth = 0
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        guard window != nil else { trackingArea = nil; return }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+}
+
+@MainActor
+private final class SidePanelHeaderIconButton: NSButton {
+    private var trackingArea: NSTrackingArea?
+    private var isHovered = false { didSet { applyChrome() } }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        isBordered = false
+        bezelStyle = .regularSquare
+        imagePosition = .imageOnly
+        setButtonType(.momentaryChange)
+        layer?.cornerRadius = KouenDesign.Radius.badge
+        layer?.cornerCurve = .continuous
+        translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: 22),
+            heightAnchor.constraint(equalToConstant: 22),
+        ])
+        applyChrome()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func configure(
+        symbol: String,
+        tooltip: String,
+        accessibilityLabel: String,
+        identifier: String
+    ) {
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: accessibilityLabel)?
+            .withSymbolConfiguration(KouenDesign.symbolConfig(pointSize: KouenDesign.IconSize.small, weight: .medium))
+        toolTip = tooltip
+        setAccessibilityLabel(accessibilityLabel)
+        setAccessibilityIdentifier(identifier)
+        applyChrome()
+    }
+
+    func applyChrome() {
+        let c = KouenDesign.chrome
+        contentTintColor = isHovered ? c.textPrimary : c.textSecondary
+        layer?.backgroundColor = isHovered ? c.textPrimary.withAlphaComponent(0.08).cgColor : nil
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        guard window != nil else { trackingArea = nil; return }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+}
+
+@MainActor
+private final class VerticalStripButton: NSButton {
+    let section: WorkbenchSection
+    var isSelected = false
+
+    init(section: WorkbenchSection) {
+        self.section = section
+        super.init(frame: .zero)
+        wantsLayer = true
+        isBordered = false
+        bezelStyle = .regularSquare
+        setButtonType(.momentaryChange)
+        title = ""
+        toolTip = "Open \(section.title)"
+        setAccessibilityLabel("Open \(section.title)")
+        setAccessibilityIdentifier("side_panel_strip_\(section.identifierSegment)")
+        layer?.cornerRadius = KouenDesign.Radius.badge
+        layer?.cornerCurve = .continuous
+        translatesAutoresizingMaskIntoConstraints = false
+        applyChrome()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: NSSize {
+        let font = KouenDesign.Typography.sectionLabel
+        let textWidth = (section.title as NSString).size(withAttributes: [.font: font]).width
+        return NSSize(width: 22, height: ceil(textWidth) + KouenDesign.Spacing.lg)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let c = KouenDesign.chrome
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: KouenDesign.Typography.sectionLabel,
+            .foregroundColor: isSelected ? c.textPrimary : c.textSecondary,
+        ]
+        let text = section.title as NSString
+        let size = text.size(withAttributes: attrs)
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: bounds.midX + size.height / 2, y: bounds.midY - size.width / 2)
+        ctx.rotate(by: .pi / 2)
+        text.draw(at: .zero, withAttributes: attrs)
+        ctx.restoreGState()
+    }
+
+    func applyChrome() {
+        let c = KouenDesign.chrome
+        layer?.backgroundColor = isSelected ? c.rowSelectedFill.cgColor : nil
+        needsDisplay = true
+    }
+}
