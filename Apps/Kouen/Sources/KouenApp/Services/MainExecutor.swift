@@ -89,8 +89,7 @@ final class MainExecutor: CommandExecutor {
             }
         case .renameWindow(let newName):
             if let newName, let tabID = coordinator.snapshot.activeWorkspace?.activeTab?.id {
-                coordinator.requestDaemon(.renameTab(tabID: tabID, name: newName))
-                coordinator.syncFromDaemon()
+                coordinator.applyRenameTab(tabID: tabID, rawName: newName)
             } else {
                 coordinator.beginRenameActiveTab()
             }

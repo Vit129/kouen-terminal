@@ -8,6 +8,7 @@ final class ActivePaneService {
     private unowned let coord: SessionCoordinator
     private(set) var markedSurfaceID: SurfaceID?
     private(set) var synchronizedTabIDs: Set<TabID> = []
+    private(set) var manuallyRenamedTabIDs: Set<TabID> = []
 
     init(coordinator: SessionCoordinator) {
         self.coord = coordinator
@@ -98,15 +99,39 @@ final class ActivePaneService {
     func adoptSynchronizeOptions() {
         guard case let .options(entries)? = coord.requestDaemon(.showOptions(scope: "tab")) else { return }
         var changed = false
-        for entry in entries where entry.key == "synchronize-panes" {
+        for entry in entries {
             guard let target = entry.target, let tabID = TabID(uuidString: target) else { continue }
-            let on = entry.value == "on" || entry.value == "true" || entry.value == "1"
-            if on != synchronizedTabIDs.contains(tabID) {
-                if on { synchronizedTabIDs.insert(tabID) } else { synchronizedTabIDs.remove(tabID) }
-                changed = true
+            if entry.key == "synchronize-panes" {
+                let on = entry.value == "on" || entry.value == "true" || entry.value == "1"
+                if on != synchronizedTabIDs.contains(tabID) {
+                    if on { synchronizedTabIDs.insert(tabID) } else { synchronizedTabIDs.remove(tabID) }
+                    changed = true
+                }
+            } else if entry.key == "automatic-rename", entry.scope == "tab" {
+                let autoOn = entry.value == "on" || entry.value == "true" || entry.value == "1"
+                let autoOff = entry.value == "off" || entry.value == "false" || entry.value == "0"
+                if autoOff {
+                    manuallyRenamedTabIDs.insert(tabID)
+                } else if autoOn {
+                    manuallyRenamedTabIDs.remove(tabID)
+                }
             }
         }
         if changed { refreshSyncSiblings() }
+    }
+
+    static func normalizedRenameTitle(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    @discardableResult
+    func applyRenameTab(tabID: TabID, rawName: String) -> Bool {
+        guard let name = Self.normalizedRenameTitle(rawName) else { return false }
+        guard case .ok? = coord.requestDaemon(.renameTab(tabID: tabID, name: name)) else { return false }
+        manuallyRenamedTabIDs.insert(tabID)
+        coord.syncFromDaemon()
+        return true
     }
 
     func refreshSyncSiblings() {

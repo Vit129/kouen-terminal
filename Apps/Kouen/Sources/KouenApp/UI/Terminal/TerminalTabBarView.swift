@@ -890,7 +890,12 @@ private struct TabBarInlineIconButtonStyle: ButtonStyle {
 }
 
 @MainActor
-func tabDisplayTitle(_ tab: Tab) -> String {
+func tabDisplayTitle(_ tab: Tab, manuallyRenamedTabIDs: Set<TabID> = SessionCoordinator.shared.manuallyRenamedTabIDs) -> String {
+    let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    if manuallyRenamedTabIDs.contains(tab.id), !title.isEmpty {
+        return title
+    }
+
     if let parentRepo = tab.parentRepoPath?.trimmingCharacters(in: .whitespacesAndNewlines),
        !parentRepo.isEmpty {
         return ProjectGroupResolver.projectGroupDisplayName(forRootPath: parentRepo)
@@ -901,7 +906,6 @@ func tabDisplayTitle(_ tab: Tab) -> String {
         return ProjectGroupResolver.projectGroupDisplayName(forRootPath: cwd)
     }
 
-    let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
     return title.isEmpty ? "Shell" : title
 }
 
