@@ -563,12 +563,13 @@ public final class BrowserPaneView: NSView {
             )
             tabBarStack.insertArrangedSubview(btn, at: i)
         }
-        // Always show tab bar (like Chrome/Safari)
-        tabBar.isHidden = sectionChrome?.isListShown ?? false
         sectionChrome?.model.items = tabs.map {
             BrowserTabItem(id: $0.id, title: $0.title, url: $0.webView.url ?? $0.allowedLocalFileURL ?? $0.lastRequestedURL)
         }
         sectionChrome?.model.activeIndex = activeTabIndex
+        sectionChrome?.updateList(paneWidth: bounds.width)
+        // Always show tab bar (like Chrome/Safari), except when the left list replaces it.
+        tabBar.isHidden = sectionChrome?.isListShown ?? false
         onTabsChanged?()
         tabBar.layoutSubtreeIfNeeded()
         tabBarStack.layoutSubtreeIfNeeded()

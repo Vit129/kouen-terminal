@@ -524,8 +524,11 @@ final class BrowserPlacementTests: XCTestCase {
         f.repaintCounts[bID] = 0
 
         // The page stays where it is at full size, so nothing goes stale.
-        f.workbench.setFull(true)
         let page = try XCTUnwrap(f.workbench.contentView(for: .browser) as? BrowserPaneView)
+        XCTAssertFalse(page.sectionChrome.isListShown, "a single tab keeps the top row")
+        page.createTab(url: URL(string: "about:blank")!, skipLoad: true)
+        f.repaintCounts[bID] = 0
+        f.workbench.setFull(true)
         XCTAssertFalse(page.sectionChrome.isListShown, "at full size the tabs are above the page")
         f.workbench.setFull(false)
         XCTAssertTrue(page.sectionChrome.isListShown)

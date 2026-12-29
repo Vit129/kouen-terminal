@@ -302,7 +302,7 @@ final class PaletteModel {
         let limit = 5
         guard !showsAllOpen, ranked.count > limit + 1 else { return ranked }
         return ranked.prefix(limit) + [PaletteAction(
-            id: "tabs.all", title: "Show \(ranked.count - limit) more open sessions", subtitle: "Waiting and working ones come first",
+            id: "tabs.all", title: "Show \(ranked.count - limit) more open sessions", subtitle: "Waiting first",
             symbol: "ellipsis", shortcut: "", section: .tabs, stays: .openSessions
         ) {}]
     }

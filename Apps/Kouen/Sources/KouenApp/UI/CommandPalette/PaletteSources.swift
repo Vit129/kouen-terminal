@@ -25,10 +25,23 @@ extension CommandPaletteController {
     /// Every session of every workspace, under the name the sidebar shows.
     static func sessionActions(
         in snapshot: SessionSnapshot,
-        name: (Tab) -> SessionName = { tabSessionName($0) }
+        name: (Tab) -> SessionName = { tabSessionName($0) },
+        lastCommand: (Tab) -> String? = { defaultLastCommand(for: $0) }
     ) -> [PaletteAction] {
+        struct Draft {
+            let id: String
+            let title: String
+            let subtitle: String
+            let symbol: String
+            let shortcut: String
+            let urgency: Int
+            let tab: Tab
+            let workspaceID: WorkspaceID
+        }
+        struct RowKey: Hashable { let title: String; let subtitle: String }
+
         let activeSessionID = snapshot.activeWorkspace?.activeSessionID
-        return snapshot.workspaces.flatMap { workspace in
+        let drafts: [Draft] = snapshot.workspaces.flatMap { workspace in
             workspace.sessions.flatMap { session in
                 session.tabs.enumerated().map { index, tab in
                     let name = name(tab)
@@ -36,21 +49,62 @@ extension CommandPaletteController {
                     let status = tab.status == .waiting ? "Waiting for you" : (isWorking ? "Working" : nil)
                     var details = [status, name.subtitle, KouenDesign.shortenPath(tab.cwd)]
                     if snapshot.workspaces.count > 1 { details.append(workspace.name) }
-                    return PaletteAction(
+                    return Draft(
                         id: "tab.\(tab.id.uuidString)",
                         title: readable(name.title),
                         subtitle: details.compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · "),
                         symbol: tab.status == .waiting ? "bell.fill" : (tab.agent != nil ? "sparkles" : "terminal"),
                         // ⌘N reaches only the tabs of the active session.
                         shortcut: session.id == activeSessionID && index < 9 ? "⌘\(index + 1)" : "",
-                        section: .tabs,
-                        urgency: tab.status == .waiting ? 0 : (isWorking ? 1 : 2)
-                    ) {
-                        select(tabID: tab.id, in: workspace.id)
-                    }
+                        urgency: tab.status == .waiting ? 0 : (isWorking ? 1 : 2),
+                        tab: tab,
+                        workspaceID: workspace.id
+                    )
                 }
             }
         }
+        var counts: [RowKey: Int] = [:]
+        for draft in drafts { counts[RowKey(title: draft.title, subtitle: draft.subtitle), default: 0] += 1 }
+        return drafts.map { draft in
+            let isDuplicate = counts[RowKey(title: draft.title, subtitle: draft.subtitle), default: 0] > 1
+            let subtitle = isDuplicate ? appendingLastCommand(singleLineCommand(lastCommand(draft.tab)), to: draft.subtitle) : draft.subtitle
+            return PaletteAction(
+                id: draft.id,
+                title: draft.title,
+                subtitle: subtitle,
+                symbol: draft.symbol,
+                shortcut: draft.shortcut,
+                section: .tabs,
+                urgency: draft.urgency
+            ) {
+                select(tabID: draft.tab.id, in: draft.workspaceID)
+            }
+        }
+    }
+
+    static func defaultLastCommand(for tab: Tab) -> String? {
+        guard let surfaceID = activeSurfaceID(of: tab) else { return nil }
+        return SessionCoordinator.shared.terminalHosts.host(for: surfaceID)?.surfaceView.blocks.last?.command
+    }
+
+    static func singleLineCommand(_ command: String?) -> String? {
+        guard let command else { return nil }
+        let firstLine = command.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        let trimmed = firstLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private static func appendingLastCommand(_ command: String?, to subtitle: String) -> String {
+        guard let command else { return subtitle }
+        return subtitle.isEmpty ? "Last: \(command)" : "\(subtitle) · Last: \(command)"
+    }
+
+    private static func activeSurfaceID(of tab: Tab) -> SurfaceID? {
+        if let activePaneID = tab.activePaneID,
+           let leaf = tab.rootPane.allLeaves().first(where: { $0.id == activePaneID }) {
+            return leaf.activeSurfaceID ?? leaf.surfaceID
+        }
+        return tab.rootPane.surfaceID
     }
 
     /// A row that says only "~" says nothing.

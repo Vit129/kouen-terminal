@@ -63,9 +63,24 @@ final class BrowserSectionChrome {
         updateList(paneWidth: paneWidth)
     }
 
+    /// Returns the left list width, or nil when tabs belong above the page.
+    static func listWidth(
+        isInUse: Bool,
+        isFullSize: Bool,
+        tabCount: Int,
+        paneWidth: CGFloat,
+        dragged: CGFloat?
+    ) -> CGFloat? {
+        guard isInUse, !isFullSize, tabCount >= 2 else { return nil }
+        return SectionListColumn.width(inSection: paneWidth, dragged: dragged)
+    }
+
     func updateList(paneWidth: CGFloat) {
         self.paneWidth = paneWidth
-        let width = isInUse && !isFullSize ? SectionListColumn.width(inSection: paneWidth, dragged: draggedWidth) : nil
+        let width = Self.listWidth(
+            isInUse: isInUse, isFullSize: isFullSize, tabCount: model.items.count,
+            paneWidth: paneWidth, dragged: draggedWidth
+        )
         isListShown = width != nil
         list.isHidden = width == nil
         divider.isHidden = width == nil

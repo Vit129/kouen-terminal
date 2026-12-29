@@ -136,6 +136,36 @@ final class PaletteSearchTests: XCTestCase {
         XCTAssertTrue(actions[1].subtitle.hasSuffix("Wa"))
     }
 
+    func testDuplicateSessionRowsAppendLastCommandAndLeaveUniqueRowsAlone() {
+        let dupA = Tab(title: "zsh", cwd: "/tmp/same")
+        let dupB = Tab(title: "zsh", cwd: "/tmp/same")
+        let dupNoCmd = Tab(title: "zsh", cwd: "/tmp/same")
+        let unique = Tab(title: "zsh", cwd: "/tmp/other")
+        let workspace = Workspace(name: "W", sessions: [SessionGroup(name: "s", tabs: [dupA, dupB, dupNoCmd, unique])])
+        let snapshot = SessionSnapshot(workspaces: [workspace], activeWorkspaceID: workspace.id)
+        let commands: [TabID: String] = [
+            dupA.id: "\nnpm test\n--watch",
+            dupB.id: "  swift build  ",
+            dupNoCmd.id: "   \n  ",
+            unique.id: "should-not-appear",
+        ]
+        var lookedUp: [TabID] = []
+        let actions = CommandPaletteController.sessionActions(
+            in: snapshot,
+            name: { _ in SessionName(title: "Shell", subtitle: "⎇ main") },
+            lastCommand: { tab in
+                lookedUp.append(tab.id)
+                return commands[tab.id]
+            }
+        )
+        XCTAssertEqual(actions.count, 4)
+        XCTAssertEqual(actions[0].subtitle, "⎇ main · /tmp/same · Last: npm test")
+        XCTAssertEqual(actions[1].subtitle, "⎇ main · /tmp/same · Last: swift build")
+        XCTAssertEqual(actions[2].subtitle, "⎇ main · /tmp/same")
+        XCTAssertEqual(actions[3].subtitle, "⎇ main · /tmp/other")
+        XCTAssertFalse(lookedUp.contains(unique.id))
+    }
+
     func testProjectsAndFoldersLeaveOutWhatIsOpenOrListed() {
         var opened: [String] = []
         let candidates = [
