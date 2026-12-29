@@ -141,8 +141,10 @@ final class WorktreeSignatureTests: XCTestCase {
             guard case .sessionItem(let item) = row, item.isPrimaryCheckout else { return nil }
             return item
         }
-        XCTAssertEqual(primary.map(\.title), ["trunk"])
-        XCTAssertEqual(primary.map(\.projectPath), [repo.path])
+        // Without a session the header carries the branch and no primary row follows it.
+        XCTAssertEqual(header.branch, "trunk")
+        XCTAssertEqual(primary.map(\.title), listedRoot ? ["trunk"] : [])
+        XCTAssertEqual(primary.map(\.projectPath), listedRoot ? [repo.path] : [])
         if listedRoot {
             XCTAssertTrue(model.rows.contains { $0.id == "sess-\(session.id.uuidString)" })
         }
@@ -179,7 +181,7 @@ final class WorktreeSignatureTests: XCTestCase {
         let checkout = try XCTUnwrap(model.projectWorktrees[repo.path]?.first { !$0.isMain })
         XCTAssertEqual((checkout.path as NSString).lastPathComponent, "checkout")
         let checkoutID = "sess-wt-\(checkout.path)"
-        XCTAssertTrue(model.rows.contains { $0.id == "sess-idle-\(repo.path)" })
+        XCTAssertEqual(model.rows.map(\.id), ["proj-\(repo.path)", disclosureID])
         XCTAssertFalse(model.rows.contains { $0.id == checkoutID })
 
         model.toggleWorktreeCollapse(rootPath: repo.path)
@@ -194,7 +196,7 @@ final class WorktreeSignatureTests: XCTestCase {
             MainActor.assumeIsolated { !model.rows.contains { $0.id == disclosureID || $0.id == checkoutID } }
         }, object: nil)
         await fulfillment(of: [removed], timeout: 10)
-        XCTAssertTrue(model.rows.contains { $0.id == "sess-idle-\(repo.path)" })
+        XCTAssertEqual(model.rows.map(\.id), ["proj-\(repo.path)"])
     }
 
     @MainActor
@@ -238,7 +240,8 @@ final class WorktreeSignatureTests: XCTestCase {
         guard let row = model.rows.dropFirst().first, case .sessionItem(let primary) = row else {
             return XCTFail("Expected the primary checkout immediately below the repository header")
         }
-        XCTAssertEqual(primary.title, "trunk")
+        XCTAssertEqual(primary.title, "Task title")
+        XCTAssertEqual(primary.subtitle, "trunk")
         XCTAssertEqual(primary.sessionID, primarySession.id)
         XCTAssertTrue(primary.isPrimaryCheckout)
         XCTAssertTrue(primary.isRunning)

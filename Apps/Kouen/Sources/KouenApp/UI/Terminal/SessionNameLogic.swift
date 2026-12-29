@@ -59,14 +59,18 @@ enum SessionNameLogic {
         let project = root.map { ProjectGroupResolver.projectGroupDisplayName(forRootPath: $0) }
         let branch = tab.gitBranch.flatMap { $0.isEmpty ? nil : "⎇ \($0)" }
 
-        let taskName = trimmed(tab.taskName)
-        let ownTaskName = taskName == automationPlaceholder ? nil : taskName
-
-        if let title = (isUserNamed ? tabTitle : nil) ?? ownTaskName ?? trimmed(agentTitle) ?? taskName {
+        if let title = taskTitle(for: tab, isUserNamed: isUserNamed, agentTitle: agentTitle) {
             let subtitle = [project, branch].compactMap(\.self).joined(separator: " ")
             return SessionName(title: title, subtitle: subtitle.isEmpty ? nil : subtitle)
         }
         return SessionName(title: project ?? tabTitle ?? "Shell", subtitle: branch)
+    }
+
+    /// The name that says what the tab is doing, or nil when only its project or branch can.
+    static func taskTitle(for tab: KouenIPC.Tab, isUserNamed: Bool, agentTitle: String?) -> String? {
+        let taskName = trimmed(tab.taskName)
+        let ownTaskName = taskName == automationPlaceholder ? nil : taskName
+        return (isUserNamed ? trimmed(tab.title) : nil) ?? ownTaskName ?? trimmed(agentTitle) ?? taskName
     }
 
     private static func ref(for recovery: PaneRecoveryInfo) -> AgentSessionRef? {

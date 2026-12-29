@@ -259,66 +259,7 @@ struct SidebarSessionListView: View {
     }
 
     private var filteredProjectRows: [SidebarSessionRow] {
-        let query = projectSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return model.rows }
-
-        var result: [SidebarSessionRow] = []
-        var currentGroup: SidebarSessionRow?
-        var groupWasAdded = false
-        var index = 0
-
-        while index < model.rows.count {
-            let row = model.rows[index]
-            switch row {
-            case .groupHeader(_, _, _, _, _, _):
-                currentGroup = row
-                groupWasAdded = false
-                index += 1
-            case .divider:
-                if let last = result.last, case .divider = last { }
-                else if !result.isEmpty { result.append(row) }
-                currentGroup = nil
-                groupWasAdded = false
-                index += 1
-            case let .projectHeader(item):
-                var end = index + 1
-                while end < model.rows.count {
-                    switch model.rows[end] {
-                    case .projectHeader(_), .groupHeader(_, _, _, _, _, _), .divider: break
-                    default: end += 1; continue
-                    }
-                    break
-                }
-                let block = Array(model.rows[index..<end])
-                let projectMatches = contains(item.name, query) || contains(item.path, query)
-                let childMatches = block.dropFirst().contains { row in
-                    switch row {
-                    case let .sessionItem(card):
-                        return contains(card.title, query) || contains(card.branch, query)
-                            || contains(card.subtitle ?? "", query) || contains(card.worktreePath ?? "", query)
-                    case let .worktreeDisclosure(path, _, _):
-                        return contains(path, query)
-                    default:
-                        return false
-                    }
-                }
-                if projectMatches || childMatches {
-                    if let currentGroup, !groupWasAdded {
-                        result.append(currentGroup)
-                        groupWasAdded = true
-                    }
-                    result.append(contentsOf: block)
-                }
-                index = end
-            default:
-                index += 1
-            }
-        }
-        return result
-    }
-
-    private func contains(_ value: String, _ query: String) -> Bool {
-        value.localizedCaseInsensitiveContains(query)
+        SidebarSessionRowText.filter(model.rows, query: projectSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     @ViewBuilder
@@ -354,6 +295,12 @@ struct SidebarSessionListView: View {
                 },
                 onToggleCollapse: {
                     model.toggleProjectCollapse(path: item.path)
+                },
+                onOpenIdle: { name in
+                    if let wsID = model.activeWorkspaceID {
+                        SessionCoordinator.shared.addSession(to: wsID, cwd: item.path, name: name)
+                        model.scheduleRebuild()
+                    }
                 }
             )
             .frame(height: 26)
@@ -504,6 +451,7 @@ private struct SidebarProjectHeaderRow: View {
     var onAddSession: () -> Void
     var onRemoveProject: () -> Void
     var onToggleCollapse: () -> Void
+    var onOpenIdle: (String) -> Void
 
     @State private var isHovered = false
 
@@ -516,15 +464,16 @@ private struct SidebarProjectHeaderRow: View {
                 .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(isHovered ? Color(nsColor: c.textPrimary) : Color(nsColor: c.textTertiary))
                 .frame(width: 10, height: 10)
+                .opacity(item.isIdle ? 0 : 1)
 
             Image(systemName: "folder")
                 .font(.system(size: 11, weight: .regular))
-                .foregroundStyle(Color(nsColor: c.textSecondary))
+                .foregroundStyle(Color(nsColor: item.isIdle ? c.textTertiary : c.textSecondary))
                 .accessibilityHidden(true)
 
             Text(item.name)
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(Color(nsColor: c.textPrimary))
+                .foregroundStyle(Color(nsColor: item.isIdle ? c.textTertiary : c.textPrimary))
                 .lineLimit(1)
                 .truncationMode(.tail)
 
@@ -581,6 +530,18 @@ private struct SidebarProjectHeaderRow: View {
                     .help("Remove \(item.name) from workspace")
                 }
                 .padding(.trailing, 4)
+            } else if item.isIdle {
+                HStack(spacing: 5) {
+                    if let branch = item.branch {
+                        Text(branch).lineLimit(1).truncationMode(.middle)
+                    }
+                    if let lastActivityAt = item.lastActivityAt {
+                        Text(AgentListFormatter.age(from: lastActivityAt)).monospacedDigit().fixedSize()
+                    }
+                }
+                .font(.system(size: 9.5))
+                .foregroundStyle(Color(nsColor: c.textTertiary))
+                .padding(.trailing, 6)
             }
         }
         .padding(.leading, KouenDesign.horizontalInset + indent)
@@ -588,7 +549,10 @@ private struct SidebarProjectHeaderRow: View {
         .padding(.top, 4)
         .contentShape(Rectangle())
         .help(item.path)
-        .onTapGesture { onToggleCollapse() }
+        .onTapGesture {
+            if let name = item.sessionNameOnClick { onOpenIdle(name) } else { onToggleCollapse() }
+        }
+        .accessibilityAddTraits(item.sessionNameOnClick == nil ? [] : .isButton)
         .onHover { isHovered = $0 }
     }
 
@@ -769,18 +733,12 @@ private struct SidebarSessionCardRow: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
 
-                    HStack(spacing: 4) {
-                        if let sub = card.subtitle, !sub.isEmpty {
-                            Text(sub)
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(Color(nsColor: c.textTertiary))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        } else if card.isRunning {
-                            Text("Running")
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(Color(nsColor: c.textTertiary))
-                        }
+                    if let sub = card.subtitle, !sub.isEmpty {
+                        Text(sub)
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(Color(nsColor: c.textTertiary))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
 
@@ -925,6 +883,7 @@ private struct SidebarSessionCardRow: View {
         .padding(.trailing, KouenDesign.horizontalInset)
         .padding(.vertical, 1)
         .contentShape(Rectangle())
+        .help(card.help)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onTapGesture { onSelect() }
         .onHover { isHovered = $0 }
