@@ -33,7 +33,7 @@
     "Apps/Kouen/Sources/KouenApp/UI/History/AgentSessionHistoryView.swift": 38,
     "Apps/Kouen/Sources/KouenApp/UI/History/AgentSessionShortcutManagerView.swift": 12,
     "Apps/Kouen/Sources/KouenApp/UI/History/ExternalSessionsSection.swift": 4,
-    "Apps/Kouen/Sources/KouenApp/UI/History/HistorySearchEvidence.swift": 3,
+    "Apps/Kouen/Sources/KouenApp/UI/History/HistorySearchEvidence.swift": 2,
     "Apps/Kouen/Sources/KouenApp/UI/History/HistorySessionDetailsView.swift": 9,
     "Apps/Kouen/Sources/KouenApp/UI/Notifications/AgentInboxPanelView.swift": 7,
     "Apps/Kouen/Sources/KouenApp/UI/Notifications/NotificationDropdownPanel.swift": 5,

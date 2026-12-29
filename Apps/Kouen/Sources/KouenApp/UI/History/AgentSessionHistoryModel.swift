@@ -114,6 +114,8 @@ public final class AgentSessionHistoryModel: ObservableObject {
     }
 
     private var revealedRecordID: String?
+    private var hiddenRuns: [String: [AgentSessionRecord]] = [:]
+    private var unfoldedRunIDs: Set<String> = []
     private var cachedGroupedRecords: [Section] = []
     private var cachedDisplayRecords: [AgentSessionRecord] = []
 
@@ -341,6 +343,17 @@ public final class AgentSessionHistoryModel: ObservableObject {
         searchQuery = query
     }
 
+    /// Other runs of the same job behind this row; 0 when there are none.
+    func foldedRunCount(for record: AgentSessionRecord) -> Int { hiddenRuns[record.id]?.count ?? 0 }
+
+    func areRunsShown(of record: AgentSessionRecord) -> Bool { unfoldedRunIDs.contains(record.id) }
+
+    func toggleRuns(of record: AgentSessionRecord) {
+        objectWillChange.send()
+        if unfoldedRunIDs.remove(record.id) == nil { unfoldedRunIDs.insert(record.id) }
+        recomputeDerivedLists()
+    }
+
     private func recomputeDerivedLists() {
         let rawWindowed: [AgentSessionRecord]
         if !searchQuery.isEmpty {
@@ -363,6 +376,16 @@ public final class AgentSessionHistoryModel: ObservableObject {
             cachedGroupedRecords = projectSections(for: rawWindowed)
         }
 
+        hiddenRuns = [:]
+        cachedGroupedRecords = cachedGroupedRecords.map { section in
+            var folded = HistoryRunFolding.fold(section.records, unfolded: unfoldedRunIDs)
+            if let revealedRecordID, let leader = folded.leader(ofHidden: revealedRecordID) {
+                unfoldedRunIDs.insert(leader)
+                folded = HistoryRunFolding.fold(section.records, unfolded: unfoldedRunIDs)
+            }
+            hiddenRuns.merge(folded.hidden) { $1 }
+            return Section(id: section.id, title: section.title, records: folded.visible, projectRoot: section.projectRoot)
+        }
         cachedDisplayRecords = cachedGroupedRecords.flatMap(\.records)
         let revealed = cachedDisplayRecords.contains { $0.id == revealedRecordID } ? revealedRecordID : nil
         if revealed != nil { revealedRecordID = nil }
@@ -694,11 +717,16 @@ public final class AgentSessionHistoryModel: ObservableObject {
 
     public var hasMoreToLoad: Bool {
         guard searchQuery.isEmpty else { return false }
-        return cachedDisplayRecords.count < filteredRecords.count
+        return listedCount < filteredRecords.count
+    }
+
+    /// Folded runs count as listed: "Load More" must reach the sessions after them.
+    private var listedCount: Int {
+        cachedDisplayRecords.reduce(0) { $0 + 1 + (areRunsShown(of: $1) ? 0 : foldedRunCount(for: $1)) }
     }
 
     public func loadMore() {
-        extraRecordsShown = cachedDisplayRecords.count + loadMoreBatchSize
+        extraRecordsShown = listedCount + loadMoreBatchSize
     }
 
     /// Flat list of currently displayed records in section order

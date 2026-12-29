@@ -484,13 +484,15 @@ public struct AgentSessionHistoryView: View {
                                 .foregroundStyle(Color(nsColor: c.textTertiary))
                         }
 
-                        Text("\(record.messageCount) msgs")
-                            .font(.system(size: 9))
-                            .foregroundStyle(Color(nsColor: c.textTertiary))
+                        if model.searchQuery.isEmpty {
+                            Text("\(record.messageCount) msgs")
+                                .font(.system(size: 9))
+                                .foregroundStyle(Color(nsColor: c.textTertiary))
 
-                        Text("·")
-                            .font(.system(size: 8))
-                            .foregroundStyle(Color(nsColor: c.textTertiary))
+                            Text("·")
+                                .font(.system(size: 8))
+                                .foregroundStyle(Color(nsColor: c.textTertiary))
+                        }
 
                         Text(relativeDate(record.updatedAt))
                             .font(.system(size: 9))
@@ -553,7 +555,7 @@ public struct AgentSessionHistoryView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 2.5))
                         }
 
-                        if !model.searchQuery.isEmpty, let loc = model.matchLocation(for: record) {
+                        if !model.searchQuery.isEmpty, let loc = model.matchLocation(for: record), loc.turnIndex != nil {
                             Text("·")
                                 .font(.system(size: 8))
                                 .foregroundStyle(Color(nsColor: c.textTertiary))
@@ -568,10 +570,6 @@ public struct AgentSessionHistoryView: View {
 
                     HistorySearchEvidence(
                         query: model.searchQuery,
-                        title: record.title,
-                        branch: record.gitBranch,
-                        repo: model.projectName(for: record.projectPath),
-                        agent: record.agentKind.displayName,
                         file: model.matchMetadata(for: record, field: "File"),
                         tool: model.matchMetadata(for: record, field: "Tool"),
                         snippet: model.matchSnippet(for: record),
@@ -584,6 +582,10 @@ public struct AgentSessionHistoryView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+
+            HistoryRunsButton(count: model.foldedRunCount(for: record), isShown: model.areRunsShown(of: record)) {
+                model.toggleRuns(of: record)
+            }
 
             // Selected Row Details & Actions
             if isSelected {
