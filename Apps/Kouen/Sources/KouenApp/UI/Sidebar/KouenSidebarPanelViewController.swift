@@ -31,7 +31,8 @@ final class KouenSidebarPanelViewController: NSViewController {
     let sidebarSectionModel = SidebarSectionModel()
     private var sectionLabelHostingView: NSView!
     let fileTreeView = WorkspaceFileTreeView()
-    /// The session-first layout shows the tree beside the open file; it still follows the session from here.
+    /// The session-first layout shows the tree, History and Automations in the side panel; they still
+    /// follow the session from here.
     let isTreeInSidePanel = SidebarSessionRowMenu.sessionFirstAtLaunch
     private var opensFileInNextSession: (path: String, current: SessionID?)?
     private let fileViewerVC = FileViewerViewController()
@@ -39,9 +40,9 @@ final class KouenSidebarPanelViewController: NSViewController {
     private var footerHostingView: NSView!
     let sidebarListModel = SidebarListModel()
     private var sessionHostingView: NSView?
-    private var jobsHostingView: NSView?
-    private let jobsModel = AutomationsFleetModel()
-    private var sessionHistoryHostingView: NSView?
+    private(set) var jobsHostingView: NSHostingView<AutomationsFleetView>?
+    let jobsModel = AutomationsFleetModel()
+    private(set) var sessionHistoryHostingView: NSHostingView<AgentSessionHistoryView>?
     let sessionHistoryModel = AgentSessionHistoryModel()
     let externalSessionsModel = ExternalSessionsModel()
     let fleetModel = FleetViewModel()
@@ -98,7 +99,7 @@ final class KouenSidebarPanelViewController: NSViewController {
         sidebarListModel.projectStore = projectStore
         setupChromeHeader()
         setupWorkspaceBar()
-        setupSidebarTabs()
+        if !isTreeInSidePanel { setupSidebarTabs() }
         setupSectionLabel()
         setupFooterView()
         setupDropTarget()
@@ -576,7 +577,9 @@ final class KouenSidebarPanelViewController: NSViewController {
                 self?.teleportCloudSession()
             },
             isVisible: { [weak self] in
-                self?.sidebarSectionModel.selectedTab == 3 && self?.sidebarListModel.isSidebarVisible == true
+                guard let self else { return false }
+                if isTreeInSidePanel { return sidebarSectionModel.isHistoryInPanel }
+                return sidebarSectionModel.selectedTab == 3 && sidebarListModel.isSidebarVisible
             }
         )
         view.external = externalSessionsModel

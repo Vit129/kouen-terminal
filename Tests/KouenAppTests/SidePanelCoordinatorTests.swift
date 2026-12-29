@@ -96,39 +96,34 @@ final class SidePanelCoordinatorTests: XCTestCase {
         let draft = coordinator.reviewDraft(forTabID: "tab-A", cwd: tempDir.path)
         draft.notes = [ReviewNote(path: "notes.txt", kind: .unstaged, line: 1, text: "+initial", body: "Keep me")]
 
-        // Pull out Files -> exact same view objects, terminal still visible.
-        workbench.pullOut(.files)
-        XCTAssertTrue(coordinator.filesContentViewForTesting === filesWrapper)
-        XCTAssertTrue(coordinator.fileEditorViewForTesting === editor)
-        XCTAssertTrue(coordinator.reviewViewForTesting(tabID: "tab-A") === reviewHost)
-        XCTAssertEqual(editor.loadedText, "unsaved edit")
-        XCTAssertTrue(editor.isDirty)
-        XCTAssertFalse(terminalHost.isHidden)
-
-        // Full size Files -> terminal hidden (not removed), exact same views.
-        workbench.toggleFull(.files)
+        // Full size -> terminal hidden (not removed), exact same views.
+        workbench.activateTab(.files)
+        workbench.setFull(true)
         XCTAssertTrue(terminalHost.isHidden)
         XCTAssertNotNil(terminalHost.superview)
         XCTAssertTrue(coordinator.fileEditorViewForTesting === editor)
         XCTAssertEqual(editor.loadedText, "unsaved edit")
 
-        // Restore -> terminal shown again, exact same placement (Files in column, Changes in side).
-        workbench.toggleFull(.files)
+        // The tabs work at full size, and keep it.
+        workbench.activateTab(.changes)
+        XCTAssertTrue(terminalHost.isHidden)
+        XCTAssertTrue(workbench.isSectionVisible(.changes))
+        XCTAssertFalse(reviewHost.isHiddenOrHasHiddenAncestor)
+        workbench.activateTab(.files)
+        XCTAssertTrue(workbench.currentState.isFull)
+
+        workbench.setFull(false)
         XCTAssertFalse(terminalHost.isHidden)
-        XCTAssertEqual(workbench.currentState.placement(of: .files), .column)
-        XCTAssertEqual(workbench.currentState.placement(of: .changes), .side)
+        XCTAssertTrue(workbench.isSectionVisible(.files))
+        XCTAssertTrue(editor.isDirty)
         XCTAssertTrue(coordinator.fileEditorViewForTesting === editor)
         XCTAssertTrue(coordinator.reviewViewForTesting(tabID: "tab-A") === reviewHost)
-
-        // Put back -> Files returns to side panel, unsaved edit & review note intact.
-        workbench.putBack(.files)
-        XCTAssertEqual(workbench.currentState.placement(of: .files), .side)
-        XCTAssertEqual(editor.loadedText, "unsaved edit")
         XCTAssertEqual(draft.notes.map(\.body), ["Keep me"])
 
         // Switch to tab B (empty) and back to tab A -> exact same views & placement restored.
         coordinator.switchToTab(tabID: "tab-B")
-        XCTAssertFalse(coordinator.isFileEditorVisible)
+        XCTAssertTrue(workbench.isSectionVisible(.files), "the panel stays")
+        XCTAssertNil(coordinator.fileTabManager.activeFileTabID, "with the files of tab B")
         XCTAssertFalse(workbench.isSectionOpen(.changes))
 
         coordinator.switchToTab(tabID: "tab-A")
@@ -148,17 +143,19 @@ final class SidePanelCoordinatorTests: XCTestCase {
         coordinator.switchToTab(tabID: "tab-A")
         coordinator.openFileTab(path: fileA.path)
         coordinator.toggleReviewChanges(tabID: "tab-A", cwd: tempDir.path)
-        workbench.pullOut(.files)
+        workbench.setFull(true)
 
         coordinator.switchToTab(tabID: "tab-B")
         coordinator.openFileTab(path: fileB.path)
-        XCTAssertEqual(workbench.currentState.placement(of: .files), .side)
-        XCTAssertFalse(workbench.isSectionOpen(.changes))
+        XCTAssertFalse(workbench.currentState.isFull)
+        XCTAssertTrue(workbench.isSectionVisible(.files))
+        XCTAssertNil(workbench.contentView(for: .changes), "tab A's changes never show in tab B")
 
         coordinator.switchToTab(tabID: "tab-A")
-        XCTAssertEqual(workbench.currentState.placement(of: .files), .column)
-        XCTAssertEqual(workbench.currentState.placement(of: .changes), .side)
+        XCTAssertTrue(workbench.currentState.isFull)
+        XCTAssertEqual(workbench.currentState.openSections, [.files, .changes])
 
+        coordinator.switchToTab(tabID: "tab-B")
         coordinator.pruneFileTabManagers(keepingTabIDs: ["tab-B"])
         XCTAssertNil(coordinator.reviewViewForTesting(tabID: "tab-A"))
         XCTAssertTrue(workbench.state(forTabID: "tab-A").openSections.isEmpty)
@@ -228,51 +225,40 @@ final class SidePanelCoordinatorTests: XCTestCase {
         coordinator.openFileTab(path: file.path)
         let sidePanel = try XCTUnwrap(workbench.sidePanelViewForTesting)
 
-        let pullOut = try XCTUnwrap(findButton(identifier: "side_panel_pull_out_files", in: sidePanel))
-        let full = try XCTUnwrap(findButton(identifier: "side_panel_full_files", in: sidePanel))
+        let full = try XCTUnwrap(findButton(identifier: "side_panel_full", in: sidePanel))
         let hide = try XCTUnwrap(findButton(identifier: "side_panel_hide", in: sidePanel))
-        let xs = [pullOut, full, hide].map { $0.convert($0.bounds, to: sidePanel).minX }
-        XCTAssertEqual(xs, xs.sorted(), "pull out, resize, then put away at the right edge")
-        XCTAssertNotNil(pullOut.toolTip)
-        XCTAssertNotNil(pullOut.accessibilityLabel())
-        XCTAssertNotNil(full.toolTip)
-        XCTAssertNotNil(full.accessibilityLabel())
-        XCTAssertNotNil(hide.toolTip)
-        XCTAssertNotNil(hide.accessibilityLabel())
+        containerView.layoutSubtreeIfNeeded()
+        XCTAssertLessThan(full.convert(full.bounds, to: sidePanel).minX, hide.convert(hide.bounds, to: sidePanel).minX)
+        for button in [full, hide] {
+            XCTAssertNotNil(button.toolTip)
+            XCTAssertNotNil(button.accessibilityLabel())
+        }
 
-        workbench.pullOut(.files)
-        let column = try XCTUnwrap(workbench.columnContainerViewForTesting(for: .files))
-        XCTAssertNotNil(findButton(identifier: "side_panel_put_back_files", in: column))
-
-        workbench.toggleFull(.files)
-        let fullContainer = try XCTUnwrap(workbench.fullContainerViewForTesting)
-        XCTAssertNotNil(findButton(identifier: "side_panel_restore_files", in: fullContainer))
+        full.performClick(nil)
+        XCTAssertTrue(workbench.currentState.isFull)
+        for section in WorkbenchSection.allCases {
+            let tab = try XCTUnwrap(findButton(identifier: "side_panel_tab_\(section.rawValue)", in: sidePanel))
+            XCTAssertFalse(tab.isHiddenOrHasHiddenAncestor, "every tab stays at full size")
+        }
+        try XCTUnwrap(findButton(identifier: "side_panel_restore", in: sidePanel)).performClick(nil)
+        XCTAssertFalse(workbench.currentState.isFull)
+        hide.performClick(nil)
+        XCTAssertTrue(sidePanel.isHidden)
     }
 
-    func testBrowserHeaderUsesPaneTooltipAndNeverCreatesWorkbenchColumn() throws {
+    func testBrowserTabClosesTheBrowserPane() throws {
         let coordinator = makeCoordinator(sessionFirst: true)
         let workbench = try XCTUnwrap(coordinator.workbench)
-        var pullOutCalled = false
         var closeCalled = false
-        workbench.onRequestPullOutBrowser = { pullOutCalled = true }
         workbench.onRequestCloseBrowser = { closeCalled = true }
 
         coordinator.switchToTab(tabID: "tab-A")
         workbench.open(.browser, select: true)
         let sidePanel = try XCTUnwrap(workbench.sidePanelViewForTesting)
-
-        let pullOut = try XCTUnwrap(findButton(identifier: "side_panel_pull_out_browser", in: sidePanel))
-        let full = try XCTUnwrap(findButton(identifier: "side_panel_full_browser", in: sidePanel))
         let tab = try XCTUnwrap(findButton(identifier: "side_panel_tab_browser", in: sidePanel))
         let close = try XCTUnwrap(tab.menu?.items.first)
         XCTAssertTrue(close.isEnabled)
-        XCTAssertEqual(pullOut.toolTip, "Pull out as pane")
-        XCTAssertNotNil(full.toolTip)
         XCTAssertEqual(close.title, "Close Browser")
-
-        workbench.pullOut(.browser)
-        XCTAssertTrue(pullOutCalled)
-        XCTAssertNil(workbench.columnContainerViewForTesting(for: .browser))
 
         tab.menu?.performActionForItem(at: 0)
         XCTAssertTrue(closeCalled)
@@ -291,7 +277,7 @@ final class SidePanelCoordinatorTests: XCTestCase {
         coordinator.debugAutoShowReviewChanges(tabID: "tab-A", cwd: tempDir.path)
 
         XCTAssertTrue(workbench.isSectionOpen(.changes))
-        XCTAssertEqual(workbench.currentState.effectiveSelectedSideSection, .files)
+        XCTAssertEqual(workbench.currentState.visibleSection, .files)
         XCTAssertTrue(workbench.isSectionVisible(.files))
         XCTAssertFalse(workbench.isSectionVisible(.changes))
     }

@@ -56,7 +56,7 @@ Source: `KouenDesign.swift`
 
 ### Session History
 
-- Open session history in the sidebar’s History tab. View → Show Session History (⌃⌘H) expands the sidebar and selects that tab.
+- Open session history in the sidebar’s History tab. View → Show Session History (⌃⌘H) expands the sidebar and selects that tab. In the session-first layout History is a tab of the side panel.
 
 - Visible History refreshes from provider file changes, with a periodic refresh for external status. The selected session stays open as records move.
 - Workspace groups sessions by repository and shows the active tab's project first. All groups every project by most recent activity. Linked worktrees share their Git project, and each project's sessions appear newest first. Project groups sessions by date. Search results retain relevance order.
@@ -107,24 +107,30 @@ Steps, each usable alone and shipped alone:
 | 2 | Sidebar grouped by project with task names; idle projects take one row | Built, not yet seen on screen |
 | 3 | "N need you" panel: answer from any tab, oldest first | Built, not yet seen on screen |
 | 4 | File preview and Changes move to the right as one side panel with a full-size button; the tab strip becomes a title of the current session | Built, not yet seen on screen |
-| 5 | Files and Changes can be pulled out as a column as wide as a terminal | Built, not yet seen on screen |
-| 6 | Browser joins the side panel and can be pulled out as a pane | Built, not yet seen on screen |
+| 5 | Files and Changes show the old and the new lines, of the whole file or only around the changes | Built, not yet seen on screen |
+| 6 | Browser, History and Automations join the side panel; the sidebar lists only sessions | Built, not yet seen on screen |
 
 Steps 4-6 sit behind one setting, `sessionFirstLayout` (Settings › Appearance, off by default, read once at launch), so the old layout stays one click away while the new one is tried.
 
 ### Side panel (steps 4-6)
 
-- Four tabs, always all there: Changes, Checks, Files, Browser. One that is not open yet is dimmed and opens on a click. Each section lives in exactly one place at a time: the side panel (default), its own column, or full size over the terminals.
-- Row order, left to right: terminals, pulled-out columns, side panel. The side panel opens at 40% width, a pulled-out column takes the same width as the terminal area, and the terminals keep at least 320 pt.
-- When there is no room for all of them, the side panel gives way first and its sections stay one click away. Terminals never shrink below their minimum.
-- Every section header has the same buttons in the same order: pull out (only in the side panel), full size or restore, then put away: an arrow into the right edge that hides the panel, or puts a pulled-out section back. Close is in the context menu of the section's tab. A button at the right end of the title bar hides the panel and brings it back as it was; opening a section also brings it back. Escape does not leave full size, because terminals and vi editing use it.
+- Six tabs, always all there and in this order, also at full size: Files, Changes, Browser, History, Checks, Automations. One that is not open yet is dimmed and opens on a click. A narrow panel drops the counts first, then shows icons instead of titles; no tab ever goes away.
+- Terminals left, side panel right. The panel opens at 40% width and the terminals keep at least 320 pt. At full size it covers the terminals, and its tabs switch sections without leaving full size.
+- When there is no room for both, the side panel shrinks first and then becomes a strip whose sections stay one click away. Terminals never shrink below their minimum.
+- The panel header has two buttons in a fixed order: full size or restore, then an arrow into the right edge that hides the panel. Close is in the context menu of a section's tab. A button at the right end of the title bar hides the panel and brings it back as it was; opening a section also brings it back. Escape does not leave full size, because terminals and vi editing use it.
 - Changes, Files and Browser list what they hold on the left and show the chosen item on the right. Below 440 pt the list goes above the content (Browser uses its tab bar).
-- Files holds the file tree next to the open file, so choosing a session on the left shows its files on the right. The sidebar has no Files tab in this layout; Automations and History stay there. Closing the last file keeps the tree.
+- The sidebar lists only sessions. Its width is fixed, and the side panel is what the user resizes; ⌘\ still hides the sidebar.
+- Files holds the file tree next to the open file, so choosing a session on the left shows its files on the right. The branch is named on top of the tree; the folder is named only when it is not the session's own. Closing the last file keeps the tree.
+- A file with changes opens in Files as the whole file with its old and new lines; one button switches to the plain file, and editing does too. Changes shows only the lines around each change and can switch to the whole file. New files have no old lines, so they open plain.
+- History and Automations are the same in every session and also open when there is none.
 - More than five open files, or a panel narrower than 420 pt, turns the file tabs into one drop-down that names the current file; files with the same name show their folder.
-- Placement and open items belong to the session. Switching sessions restores them; moving a section never reloads a page, loses unsaved text or drops a review comment.
+- The panel stays open on the same section, at the same width, while the user goes from session to session, until they put it away. Its content is always that of the chosen session: its files, changes, page and checks. A session without a page shows Files instead of Browser, and a session just created starts with its terminal alone. Full size stays with the session it was set in.
+- Only the section on screen loads. Changes and Checks ask Git and GitHub after the user has stayed 150 ms on a session; one that was loaded before shows its last state at once.
+- Switching sections or sessions never reloads a page, loses unsaved text or drops a review comment.
 - Terminals keep running behind a full-size section; they are hidden, not closed.
 - Splitting (⌘D, ⌘⇧D) while a section is at full size restores that section and splits in the same press. The user presses full size again if they still want it.
 - A new session (⌘T) is never covered by the full-size section of the session it was opened from; that session keeps its own layout. New terminals always go before Files, Changes and Browser, which stay last.
+- The title bar names the session, not the app.
 - With the tab strip gone, everything it offered has another home: rename, pin, split, close and close others in the sidebar row's context menu, new session on the project row, reorder by dragging the sidebar row. The next/previous and number shortcuts do not change.
 
 ## Avoid

@@ -81,9 +81,6 @@ final class BrowserPlacementTests: XCTestCase {
             if sessionFirst {
                 lifecycle.sideBrowserHost = sideBrowserHost
             }
-            sideBrowserHost.onRequestReload = { [weak self] in
-                self?.lifecycle.reloadIfNeeded(force: false)
-            }
             sideBrowserHost.onCloseBrowserPane = { [weak self] paneID in
                 self?.closedPaneIDs.append(paneID)
                 SessionCoordinator.shared.splitPaneCoordinator.closeBrowserPane(paneID: paneID)
@@ -213,31 +210,16 @@ final class BrowserPlacementTests: XCTestCase {
         )
     }
 
-    func testBrowserPlacementStateFullRoundTripFromSideAndPulledOut() {
-        var state = BrowserPlacementState()
-        XCTAssertEqual(state.placement(forTabID: "A"), .side)
-
-        XCTAssertEqual(state.toggleFull(tabID: "A"), .full)
-        XCTAssertEqual(state.restoredPlacement(forTabID: "A"), .side)
-        XCTAssertEqual(state.toggleFull(tabID: "A"), .side)
-
-        state.pullOut(tabID: "A")
-        XCTAssertEqual(state.placement(forTabID: "A"), .pulledOut)
-        XCTAssertEqual(state.toggleFull(tabID: "A"), .full)
-        XCTAssertEqual(state.restoredPlacement(forTabID: "A"), .pulledOut)
-        XCTAssertEqual(state.toggleFull(tabID: "A"), .pulledOut)
-    }
-
     func testSessionFirstOffLeavesDisplayNodeUnchanged() {
         let term = PaneLeaf(id: UUID(), surfaceID: UUID(), surfaces: [], activeSurfaceID: nil)
         let browser = BrowserLeaf(id: UUID(), url: URL(string: "about:blank")!)
         let root = PaneNode.branch(direction: .horizontal, ratio: 0.6, first: .leaf(term), second: .browser(browser))
         let tab = Tab(id: UUID(), title: "Legacy", cwd: "/tmp", rootPane: root)
 
-        let display = BrowserPlacementLogic.displayNode(for: tab, zoomedNode: nil, placement: .side, sessionFirstLayout: false)
+        let display = BrowserPlacementLogic.displayNode(for: tab, zoomedNode: nil, sessionFirstLayout: false)
         XCTAssertEqual(display, root)
         XCTAssertEqual(
-            BrowserPlacementLogic.effectiveHosting(for: tab, placement: .side, sessionFirstLayout: false),
+            BrowserPlacementLogic.effectiveHosting(for: tab, sessionFirstLayout: false),
             .paneTree
         )
     }
@@ -248,11 +230,11 @@ final class BrowserPlacementTests: XCTestCase {
         let tab = Tab(id: UUID(), title: "OnlyBrowser", cwd: "/tmp", rootPane: root)
 
         XCTAssertEqual(
-            BrowserPlacementLogic.effectiveHosting(for: tab, placement: .side, sessionFirstLayout: true),
+            BrowserPlacementLogic.effectiveHosting(for: tab, sessionFirstLayout: true),
             .paneTree
         )
         XCTAssertEqual(
-            BrowserPlacementLogic.displayNode(for: tab, zoomedNode: nil, placement: .side, sessionFirstLayout: true),
+            BrowserPlacementLogic.displayNode(for: tab, zoomedNode: nil, sessionFirstLayout: true),
             root
         )
     }
@@ -268,14 +250,13 @@ final class BrowserPlacementTests: XCTestCase {
         f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [ses], activeSessionID: sID)], activeWorkspaceID: wsID), structureChanged: true)
 
         XCTAssertTrue(f.lifecycle.paneContainer?.collectBrowserPanes().isEmpty == true, "side browser must be pruned from PaneContainerView")
-        XCTAssertEqual(f.workbench.currentState.placement(of: .browser), .side)
-        XCTAssertEqual(f.workbench.currentState.effectiveSelectedSideSection, .browser)
+        XCTAssertEqual(f.workbench.currentState.visibleSection, .browser)
         XCTAssertTrue(f.workbench.isSectionVisible(.browser))
         XCTAssertNotNil(f.sideBrowserHost.sideHostedView(forTabID: tab.id.uuidString))
         XCTAssertEqual(Set(f.lifecycle.paneContainer?.collectTerminalHosts().keys.map { $0 } ?? []), [surf])
     }
 
-    func testUserOpenBrowserLeavesAnotherFullSectionWhileMCPOpenPreservesFullSize() {
+    func testAtFullSizeAUserOpenShowsTheBrowserAndAnMCPOpenOnlyAddsIt() {
         let f = Fixture(); defer { f.tearDown() }
         let (wsID, sID, surf, bID) = (UUID(), UUID(), UUID(), UUID())
         _ = f.makeHost(surf)
@@ -284,66 +265,52 @@ final class BrowserPlacementTests: XCTestCase {
         f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [ses], activeSessionID: sID)], activeWorkspaceID: wsID), structureChanged: true)
 
         f.workbench.open(.files, select: true)
-        f.workbench.toggleFull(.files)
-        XCTAssertEqual(f.workbench.currentState.fullSection, .files)
+        f.workbench.setFull(true)
 
-        // MCP open (non-user) must not exit another full section.
+        // One an agent opens gets its tab without replacing the file being read.
         f.sideBrowserHost.handleBrowserActivated(tabID: tab.id.uuidString, userInitiated: false)
-        XCTAssertEqual(f.workbench.currentState.fullSection, .files)
+        XCTAssertEqual(f.workbench.currentState.visibleSection, .files)
         XCTAssertTrue(f.workbench.isSectionOpen(.browser))
 
-        // User open must leave full size and select Browser.
         f.sideBrowserHost.handleBrowserActivated(tabID: tab.id.uuidString, userInitiated: true)
-        XCTAssertNil(f.workbench.currentState.fullSection)
-        XCTAssertEqual(f.workbench.currentState.effectiveSelectedSideSection, .browser)
-        XCTAssertFalse(f.terminalHost.isHidden)
+        XCTAssertEqual(f.workbench.currentState.visibleSection, .browser)
+        XCTAssertTrue(f.workbench.currentState.isFull)
         _ = bID
     }
 
     // MARK: - Behaviour 2
 
-    func testPullOutAndMoveBackPreserveSameBrowserInstanceAndButtonVisibility() throws {
+    func testClosingTheLastTerminalMovesTheSameBrowserToThePanesAndBack() throws {
         let f = Fixture(); defer { f.tearDown() }
         let (wsID, sID, surf, bID) = (UUID(), UUID(), UUID(), UUID())
         _ = f.makeHost(surf)
         let tab = Tab(id: UUID(), title: "T", cwd: "/tmp", rootPane: f.browserTabRoot(surfaceID: surf, browserID: bID))
-        let ses = SessionGroup(id: sID, name: "S", tabs: [tab], activeTabID: tab.id)
-        f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [ses], activeSessionID: sID)], activeWorkspaceID: wsID), structureChanged: true)
+        func apply(_ tab: Tab, structureChanged: Bool = false) {
+            let ses = SessionGroup(id: sID, name: "S", tabs: [tab], activeTabID: tab.id)
+            f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [ses], activeSessionID: sID)], activeWorkspaceID: wsID), structureChanged: structureChanged)
+        }
+        apply(tab, structureChanged: true)
+        let browser = try XCTUnwrap(f.sideBrowserHost.sideHostedView(forTabID: tab.id.uuidString))
+        XCTAssertTrue(browser.closePaneButton.isHidden, "the panel's tab closes it")
 
-        let tabID = tab.id.uuidString
-        let browser = try XCTUnwrap(f.sideBrowserHost.sideHostedView(forTabID: tabID))
-        XCTAssertTrue(browser.sectionChrome.header.isHidden, "the panel draws the header while the browser is in it")
-        XCTAssertNotNil(f.findButton(identifier: "side_panel_pull_out_browser", in: try XCTUnwrap(f.workbench.sidePanelViewForTesting)))
-        let initialTabs = browser.tabCount
-
-        // Pull out via workbench header action -> moves to pane tree, no workbench column.
-        f.workbench.pullOut(.browser)
-        XCTAssertEqual(f.sideBrowserHost.placement(forTabID: tabID), .pulledOut)
+        var browserOnly = tab
+        browserOnly.rootPane = .browser(BrowserLeaf(id: bID, url: URL(string: "about:blank")!))
+        apply(browserOnly)
+        XCTAssertTrue(f.lifecycle.paneContainer?.collectBrowserPanes()[bID] === browser)
+        XCTAssertFalse(browser.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(browser.closePaneButton.isHidden, "as a pane it needs its own Close")
         XCTAssertFalse(f.workbench.isSectionOpen(.browser))
-        XCTAssertTrue(f.workbench.currentState.columnSections.isEmpty)
-        XCTAssertNil(f.workbench.columnContainerViewForTesting(for: .browser))
-        let pulledOut = try XCTUnwrap(f.lifecycle.paneContainer?.collectBrowserPanes()[bID])
-        XCTAssertTrue(pulledOut === browser)
-        XCTAssertEqual(pulledOut.tabCount, initialTabs)
-        XCTAssertFalse(pulledOut.sectionChrome.header.isHidden, "a pulled-out browser carries its own section header")
-        XCTAssertNotNil(f.findButton(identifier: "side_panel_put_back_browser", in: pulledOut))
-        XCTAssertFalse(pulledOut.isHiddenOrHasHiddenAncestor, "pulled-out browser must be visible")
-        XCTAssertTrue(BrowserPaneRegistry.shared.get(bID) === browser)
 
-        // Move back via the pane button callback -> returns exact same instance to side panel.
-        pulledOut.sectionChrome.header.onPutBack?(.browser)
-        XCTAssertEqual(f.sideBrowserHost.placement(forTabID: tabID), .side)
-        XCTAssertTrue(f.lifecycle.paneContainer?.collectBrowserPanes().isEmpty == true)
-        let backInSide = try XCTUnwrap(f.sideBrowserHost.sideHostedView(forTabID: tabID))
-        XCTAssertTrue(backInSide === browser)
-        XCTAssertTrue(backInSide.sectionChrome.header.isHidden)
+        apply(tab)
+        XCTAssertTrue(f.sideBrowserHost.sideHostedView(forTabID: tab.id.uuidString) === browser)
         XCTAssertTrue(f.workbench.isSectionVisible(.browser))
         XCTAssertTrue(BrowserPaneRegistry.shared.get(bID) === browser)
+        XCTAssertGreaterThan(browser.tabCount, 0)
     }
 
     // MARK: - Behaviour 3
 
-    func testFullSizeAndRestoreKeepSameInstanceAndReturnToPreviousPlacement() throws {
+    func testFullSizeAndRestoreKeepSameInstance() throws {
         let f = Fixture(); defer { f.tearDown() }
         let (wsID, sID, surf, bID) = (UUID(), UUID(), UUID(), UUID())
         _ = f.makeHost(surf)
@@ -354,34 +321,15 @@ final class BrowserPlacementTests: XCTestCase {
         let tabID = tab.id.uuidString
         let browser = try XCTUnwrap(f.sideBrowserHost.sideHostedView(forTabID: tabID))
 
-        // Side -> Full -> Side
-        f.workbench.toggleFull(.browser)
-        XCTAssertEqual(f.sideBrowserHost.placement(forTabID: tabID), .full)
-        XCTAssertEqual(f.workbench.currentState.fullSection, .browser)
+        f.workbench.setFull(true)
         XCTAssertTrue(f.terminalHost.isHidden)
+        XCTAssertTrue(f.workbench.isSectionVisible(.browser))
         XCTAssertTrue(f.sideBrowserHost.sideHostedView(forTabID: tabID) === browser)
 
-        f.workbench.toggleFull(.browser)
-        XCTAssertEqual(f.sideBrowserHost.placement(forTabID: tabID), .side)
-        XCTAssertNil(f.workbench.currentState.fullSection)
+        f.workbench.setFull(false)
         XCTAssertFalse(f.terminalHost.isHidden)
+        XCTAssertTrue(f.workbench.isSectionVisible(.browser))
         XCTAssertTrue(f.sideBrowserHost.sideHostedView(forTabID: tabID) === browser)
-
-        // Pulled out -> Full -> Pulled out
-        f.workbench.pullOut(.browser)
-        XCTAssertTrue(f.lifecycle.paneContainer?.collectBrowserPanes()[bID] === browser)
-
-        f.sideBrowserHost.toggleFull(tabID: tabID)
-        XCTAssertEqual(f.sideBrowserHost.placement(forTabID: tabID), .full)
-        XCTAssertEqual(f.workbench.currentState.fullSection, .browser)
-        XCTAssertTrue(f.lifecycle.paneContainer?.collectBrowserPanes().isEmpty == true)
-        XCTAssertTrue(f.sideBrowserHost.sideHostedView(forTabID: tabID) === browser)
-
-        f.workbench.toggleFull(.browser)
-        XCTAssertEqual(f.sideBrowserHost.placement(forTabID: tabID), .pulledOut)
-        XCTAssertNil(f.workbench.currentState.fullSection)
-        XCTAssertFalse(f.workbench.isSectionOpen(.browser))
-        XCTAssertTrue(f.lifecycle.paneContainer?.collectBrowserPanes()[bID] === browser)
     }
 
     // MARK: - Behaviour 4
@@ -459,13 +407,14 @@ final class BrowserPlacementTests: XCTestCase {
 
     func testPruningClosedTabDisposesBrowserInEveryPlacement() throws {
         let f = Fixture(); defer { f.tearDown() }
-        let (wsID, s1, s2, s3, surf1, surf2, surf3) = (UUID(), UUID(), UUID(), UUID(), UUID(), UUID(), UUID())
+        let (wsID, s1, s2, s3, surf1, surf2) = (UUID(), UUID(), UUID(), UUID(), UUID(), UUID())
         let (b1, b2, b3) = (UUID(), UUID(), UUID())
-        _ = f.makeHost(surf1); _ = f.makeHost(surf2); _ = f.makeHost(surf3)
+        _ = f.makeHost(surf1); _ = f.makeHost(surf2)
 
         let tSide = Tab(id: UUID(), title: "Side", cwd: "/tmp", rootPane: f.browserTabRoot(surfaceID: surf1, browserID: b1))
         let tFull = Tab(id: UUID(), title: "Full", cwd: "/tmp", rootPane: f.browserTabRoot(surfaceID: surf2, browserID: b2))
-        let tOut = Tab(id: UUID(), title: "Out", cwd: "/tmp", rootPane: f.browserTabRoot(surfaceID: surf3, browserID: b3))
+        f.createdBrowserIDs.append(b3)
+        let tOut = Tab(id: UUID(), title: "Out", cwd: "/tmp", rootPane: .browser(BrowserLeaf(id: b3, url: URL(string: "about:blank")!)))
         let ses1 = SessionGroup(id: s1, name: "1", tabs: [tSide], activeTabID: tSide.id)
         let ses2 = SessionGroup(id: s2, name: "2", tabs: [tFull], activeTabID: tFull.id)
         let ses3 = SessionGroup(id: s3, name: "3", tabs: [tOut], activeTabID: tOut.id)
@@ -477,11 +426,10 @@ final class BrowserPlacementTests: XCTestCase {
         // Visit Full
         f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [ses1, ses2, ses3], activeSessionID: s2)], activeWorkspaceID: wsID), structureChanged: false)
         let vFull = try XCTUnwrap(f.sideBrowserHost.sideHostedView(forTabID: tFull.id.uuidString))
-        f.workbench.toggleFull(.browser)
+        f.workbench.setFull(true)
 
-        // Visit Pulled out
+        // Visit one whose terminal closed
         f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [ses1, ses2, ses3], activeSessionID: s3)], activeWorkspaceID: wsID), structureChanged: false)
-        f.workbench.pullOut(.browser)
         let vOut = try XCTUnwrap(f.lifecycle.paneContainer?.collectBrowserPanes()[b3])
 
         // Close all three tabs in snapshot.
@@ -495,7 +443,6 @@ final class BrowserPlacementTests: XCTestCase {
             XCTAssertEqual(view.tabCount, 0)
             XCTAssertNil(BrowserPaneRegistry.shared.get(id))
         }
-        XCTAssertTrue(f.sideBrowserHost.placementState.trackedTabIDs.isEmpty)
     }
 
     // MARK: - Behaviour 7
@@ -537,30 +484,15 @@ final class BrowserPlacementTests: XCTestCase {
         f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [sesZoom], activeSessionID: sID)], activeWorkspaceID: wsID), structureChanged: false)
         XCTAssertTrue(f.sideBrowserHost.sideHostedView(forTabID: tabID) === browser)
 
-        // Zoom terminal while browser is pulled out -> unzoom brings exact same instance back.
-        f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [sesSplit], activeSessionID: sID)], activeWorkspaceID: wsID), structureChanged: false)
-        f.workbench.pullOut(.browser)
-        XCTAssertTrue(f.lifecycle.paneContainer?.collectBrowserPanes()[bID] === browser)
-        f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [sesZoom], activeSessionID: sID)], activeWorkspaceID: wsID), structureChanged: false)
-        XCTAssertTrue(f.lifecycle.paneContainer?.collectBrowserPanes().isEmpty == true)
-        XCTAssertTrue(BrowserPaneRegistry.shared.get(bID) === browser)
-        f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [sesSplit], activeSessionID: sID)], activeWorkspaceID: wsID), structureChanged: false)
-        XCTAssertTrue(f.lifecycle.paneContainer?.collectBrowserPanes()[bID] === browser)
-
-        // Splitting while any section is at full size first restores it.
-        f.workbench.open(.files, select: true)
-        f.workbench.toggleFull(.files)
-        XCTAssertEqual(f.workbench.currentState.fullSection, .files)
-        f.sideBrowserHost.restoreFullSectionBeforeSplit(tabID: tabID)
-        XCTAssertNil(f.workbench.currentState.fullSection)
-        XCTAssertFalse(f.terminalHost.isHidden)
-
-        // Also when Browser itself is full size.
-        f.sideBrowserHost.toggleFull(tabID: tabID)
-        XCTAssertEqual(f.workbench.currentState.fullSection, .browser)
-        f.sideBrowserHost.restoreFullSectionBeforeSplit(tabID: tabID)
-        XCTAssertNil(f.workbench.currentState.fullSection)
-        XCTAssertEqual(f.sideBrowserHost.placement(forTabID: tabID), .pulledOut)
+        // Splitting while a section is at full size restores the panel in the same press.
+        for section in [WorkbenchSection.files, .browser] {
+            f.workbench.open(section, select: true)
+            f.workbench.setFull(true)
+            XCTAssertTrue(f.terminalHost.isHidden)
+            NotificationCenter.default.post(name: .kouenWillSplitPane, object: tabID)
+            XCTAssertFalse(f.terminalHost.isHidden)
+            XCTAssertTrue(f.workbench.isSectionVisible(section))
+        }
     }
 
     // MARK: - Behaviour 8
@@ -579,7 +511,7 @@ final class BrowserPlacementTests: XCTestCase {
 
     // MARK: - Behaviour 9
 
-    func testForceRepaintRunsOncePerMoveAndSessionSwitchBack() {
+    func testForceRepaintRunsOnceEachTimeThePageShowsAgain() {
         let f = Fixture(); defer { f.tearDown() }
         let (wsID, sAID, sBID, surfA, surfB, bID) = (UUID(), UUID(), UUID(), UUID(), UUID(), UUID())
         _ = f.makeHost(surfA); _ = f.makeHost(surfB)
@@ -591,27 +523,27 @@ final class BrowserPlacementTests: XCTestCase {
         f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [sesA, sesB], activeSessionID: sAID)], activeWorkspaceID: wsID), structureChanged: true)
         f.repaintCounts[bID] = 0
 
-        // Move side -> pulledOut
-        f.workbench.pullOut(.browser)
+        // The page stays where it is at full size, so nothing goes stale.
+        f.workbench.setFull(true)
+        f.workbench.setFull(false)
+        XCTAssertEqual(f.repaintCounts[bID], 0)
+
+        // Another section takes its place, then it comes back.
+        f.workbench.open(.files)
+        XCTAssertEqual(f.repaintCounts[bID], 0)
+        f.workbench.open(.browser)
         XCTAssertEqual(f.repaintCounts[bID], 1)
 
-        // Move pulledOut -> side
-        f.sideBrowserHost.moveToSide(tabID: tabA.id.uuidString)
+        // Hidden with the panel, then back.
+        f.workbench.hideSidePanel()
+        f.workbench.toggleSidePanel()
         XCTAssertEqual(f.repaintCounts[bID], 2)
-
-        // Move side -> full
-        f.workbench.toggleFull(.browser)
-        XCTAssertEqual(f.repaintCounts[bID], 3)
-
-        // Move full -> side
-        f.workbench.toggleFull(.browser)
-        XCTAssertEqual(f.repaintCounts[bID], 4)
 
         // Switch away to B (0 repaints for A) and back to A (1 repaint for A).
         f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [sesA, sesB], activeSessionID: sBID)], activeWorkspaceID: wsID), structureChanged: false)
-        XCTAssertEqual(f.repaintCounts[bID], 4)
+        XCTAssertEqual(f.repaintCounts[bID], 2)
         f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [sesA, sesB], activeSessionID: sAID)], activeWorkspaceID: wsID), structureChanged: false)
-        XCTAssertEqual(f.repaintCounts[bID], 5)
+        XCTAssertEqual(f.repaintCounts[bID], 3)
     }
 
     // MARK: - Behaviour 10
@@ -625,7 +557,6 @@ final class BrowserPlacementTests: XCTestCase {
         f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [ses], activeSessionID: sID)], activeWorkspaceID: wsID), structureChanged: true)
 
         let browser = try XCTUnwrap(f.lifecycle.paneContainer?.collectBrowserPanes()[bID])
-        XCTAssertTrue(browser.sectionChrome.header.isHidden)
         XCTAssertFalse(browser.closePaneButton.isHidden)
         browser.setFrameSize(NSSize(width: 1000, height: 600))
         XCTAssertFalse(browser.sectionChrome.isListShown, "the old layout keeps its tab strip")

@@ -66,6 +66,11 @@ struct ReviewChangesView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task {
+            // Back in a session: its last diff shows at once, and Git runs only if the user stays.
+            if changes != nil {
+                try? await Task.sleep(for: SectionLoadDelay.afterSwitch)
+                if Task.isCancelled { return }
+            }
             await refresh()
             // The agent may have kept editing while the first diff loaded.
             if hasPendingChanges { await refreshLive() }
@@ -148,7 +153,8 @@ struct ReviewChangesView: View {
     private func selectedDiff(_ changes: ReviewDiff) -> some View {
         if let file = selectedFile(in: changes) {
             ReviewFileDiffView(
-                file: file, selectedLine: $selectedLine, selectedRangeEnd: $selectedRangeEnd,
+                file: file, root: changes.root, showsWholeFile: $draft.showsWholeFile,
+                selectedLine: $selectedLine, selectedRangeEnd: $selectedRangeEnd,
                 isSelected: isSelected
             ) { openFile(changes.root + "/" + file.path) }
             // A new file starts from its first line, not where the last one was scrolled to.

@@ -812,15 +812,15 @@ public final class BrowserPaneView: NSView {
         ])
     }
 
-    /// Dresses the pane as a section of the session-first layout. Its header holds Close.
-    func showAsSection(pulledOut: Bool) {
-        closePaneButton.isHidden = true
+    /// Dresses the pane for the session-first layout. In the side panel, the panel's tab holds Close.
+    func showAsSection(isInPanel: Bool) {
+        closePaneButton.isHidden = isInPanel
         for button in [backButton, forwardButton, reloadStopButton, viewSourceButton, darkModeButton, designModeButton] {
             button.isPlain = true
         }
         urlFieldMaxWidth.isActive = false
         urlFieldFill.isActive = true
-        sectionChrome.show(pulledOut: pulledOut, paneWidth: bounds.width)
+        sectionChrome.show(paneWidth: bounds.width)
         refreshTabBar()
     }
 

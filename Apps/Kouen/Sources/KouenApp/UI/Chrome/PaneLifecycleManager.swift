@@ -38,11 +38,10 @@ final class PaneLifecycleManager {
         let tabID = tab.id.uuidString
         let zoomed = zoomedNode(for: tab)
         let displayNode: PaneNode
-        if let sideBrowserHost {
+        if sideBrowserHost != nil {
             displayNode = BrowserPlacementLogic.displayNode(
                 for: tab,
                 zoomedNode: zoomed,
-                placement: sideBrowserHost.placement(forTabID: tabID),
                 sessionFirstLayout: true
             )
         } else {
@@ -95,7 +94,7 @@ final class PaneLifecycleManager {
                         zoomedNode: zoomed,
                         harvestedPaneBrowsers: [:]
                     )
-                    sideBrowserHost.didBuildPaneContainer(tab: tab, containerBrowsers: cachedBrowsers)
+                    sideBrowserHost.didBuildPaneContainer(containerBrowsers: cachedBrowsers)
                     cachedBrowsers.values.forEach { sideBrowserHost.repaintBrowser($0) }
                 } else {
                     // WKWebView's remote layer can go stale/black across the isHidden
@@ -228,7 +227,7 @@ final class PaneLifecycleManager {
         // once layout is committed so their remote layer does not stay black.
         let builtBrowsers = container.collectBrowserPanes()
         if let sideBrowserHost {
-            sideBrowserHost.didBuildPaneContainer(tab: tab, containerBrowsers: builtBrowsers)
+            sideBrowserHost.didBuildPaneContainer(containerBrowsers: builtBrowsers)
             builtBrowsers.values.forEach { sideBrowserHost.repaintBrowser($0) }
         } else {
             builtBrowsers.values.forEach { $0.forceRepaint() }

@@ -53,25 +53,25 @@ final class SectionListTests: XCTestCase {
         var state = SessionWorkbenchState()
         state.open(.changes)
         state.open(.files)
-        state.toggleSideHidden()
+        state.hide()
         let size = CGSize(width: 1200, height: 800)
         let hidden = WorkbenchLayoutEngine.layout(state: state, in: size)
         XCTAssertNil(hidden.sidePanelFrame)
-        XCTAssertNil(hidden.collapsedSideStripFrame)
-        XCTAssertEqual(state.sideSections, [.changes, .files])
+        XCTAssertNil(hidden.collapsedStripFrame)
+        XCTAssertEqual(state.openSections, [.changes, .files])
 
         state.close(.files)
-        XCTAssertTrue(state.isSideHidden, "closing a section must not bring the panel back")
-        state.toggleSideHidden()
-        XCTAssertEqual(WorkbenchLayoutEngine.layout(state: state, in: size).visibleSideSection, .changes)
+        XCTAssertTrue(state.isHidden, "closing a section must not bring the panel back")
+        state.show()
+        XCTAssertEqual(state.visibleSection, .changes)
 
-        state.toggleSideHidden()
+        state.hide()
         state.open(.files)
-        XCTAssertEqual(WorkbenchLayoutEngine.layout(state: state, in: size).visibleSideSection, .files)
-        state.toggleSideHidden()
+        XCTAssertEqual(state.visibleSection, .files)
+        state.hide()
         state.close(.files)
         state.close(.changes)
-        XCTAssertFalse(state.isSideHidden, "an empty panel starts visible next time")
+        XCTAssertFalse(state.isHidden, "an empty panel starts visible next time")
     }
 
     func testClosingTheLastFileKeepsTheTreeOnScreen() throws {
@@ -107,9 +107,9 @@ final class SectionListTests: XCTestCase {
         workbench.toggleSidePanel()
         XCTAssertTrue(workbench.isSectionVisible(.files))
 
-        workbench.toggleFull(.files)
+        workbench.setFull(true)
         workbench.hideSidePanel()
-        XCTAssertNil(workbench.currentState.fullSection, "hiding from full size shows the terminals")
+        XCTAssertFalse(workbench.currentState.isFull, "hiding from full size shows the terminals")
         XCTAssertFalse(workbench.isSectionVisible(.files))
     }
 
@@ -126,18 +126,77 @@ final class SectionListTests: XCTestCase {
         workbench.onRequestOpenSection = { requested.append($0) }
 
         let ids = buttons(in: container).map { $0.accessibilityIdentifier() }.filter { $0.hasPrefix("side_panel_tab_") }
-        XCTAssertEqual(ids, ["changes", "checks", "files", "browser"].map { "side_panel_tab_" + $0 })
-        XCTAssertEqual(WorkbenchSection.allCases.map(\.title), ["Changes", "Checks", "Files", "Browser"])
+        XCTAssertEqual(ids, ["files", "changes", "browser", "history", "checks", "automations"].map { "side_panel_tab_" + $0 })
+        XCTAssertEqual(WorkbenchSection.allCases.map(\.title), ["Files", "Changes", "Browser", "History", "Checks", "Automations"])
 
         workbench.activateTab(.checks)
         XCTAssertEqual(requested, [.checks])
         workbench.open(.files)
         workbench.activateTab(.changes)
-        XCTAssertEqual(workbench.currentState.effectiveSelectedSideSection, .changes)
-        workbench.pullOut(.files)
-        workbench.activateTab(.files)
-        XCTAssertEqual(workbench.currentState.placement(of: .files), .side, "the tab of a pulled-out section brings it back")
+        XCTAssertEqual(workbench.currentState.visibleSection, .changes)
         XCTAssertEqual(requested, [.checks])
+    }
+
+    func testTabsDropTheirCountsAndThenTheirTitles() {
+        func style(_ width: CGFloat) -> SidePanelTabStyle {
+            .fitting(width: width, titles: [40, 60], titlesWithCounts: [50, 70])
+        }
+        XCTAssertEqual(style(120), .titlesWithCounts)
+        XCTAssertEqual(style(119), .titles)
+        XCTAssertEqual(style(100), .titles)
+        XCTAssertEqual(style(99), .icons)
+        XCTAssertEqual(WorkbenchSection.changes.title(count: 3), "Changes 3")
+        XCTAssertEqual(WorkbenchSection.changes.title(count: nil), "Changes")
+        for section in WorkbenchSection.allCases {
+            XCTAssertNotNil(NSImage(systemSymbolName: section.symbol, accessibilityDescription: nil), section.symbol)
+        }
+    }
+
+    func testEveryTabFitsTheNarrowestPanel() throws {
+        for width in [WorkbenchLayoutEngine.minSidePanelWidth, 320, 480, 900] {
+            let header = SidePanelHeaderView(frame: NSRect(x: 0, y: 0, width: width, height: 32))
+            header.translatesAutoresizingMaskIntoConstraints = true
+            header.configure(selected: .files, isFull: false, open: [.files], counts: [.changes: 12, .history: 3])
+            header.layoutSubtreeIfNeeded()
+            let frames = buttons(in: header).map { $0.convert($0.bounds, to: header) }
+            XCTAssertEqual(frames.count, WorkbenchSection.allCases.count + 2)
+            for (left, right) in zip(frames, frames.dropFirst()) {
+                XCTAssertLessThanOrEqual(left.maxX, right.minX, "\(width)")
+            }
+            for button in buttons(in: header) {
+                XCTAssertGreaterThanOrEqual(button.frame.width, min(button.intrinsicContentSize.width, 22), "\(width)")
+            }
+            XCTAssertLessThanOrEqual(try XCTUnwrap(frames.last).maxX, width)
+        }
+    }
+
+    func testHistoryOpensWithoutASessionAndStaysAliveBehindAnotherSection() {
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 1200, height: 800))
+        let (terminal, divider) = (NSView(), NSView())
+        container.addSubview(terminal)
+        container.addSubview(divider)
+        let workbench = WorkbenchLayoutController(containerView: container, terminalHost: terminal, topAnchorView: divider)
+        workbench.setupTerminalConstraints()
+        let (history, files) = (NSView(), NSView())
+        workbench.setContentView(history, for: .history)
+        workbench.setContentView(files, for: .files)
+        var shown: [WorkbenchSection?] = []
+        workbench.onShownSectionChanged = { shown.append($0) }
+
+        workbench.open(.history)
+        XCTAssertFalse(history.isHiddenOrHasHiddenAncestor)
+        let slot = history.superview
+
+        workbench.switchToTab(tabID: "t")
+        XCTAssertTrue(workbench.isSectionVisible(.history), "the panel stays when a session is chosen")
+        workbench.open(.files)
+        XCTAssertTrue(history.isHidden)
+        XCTAssertTrue(history.superview === slot, "it keeps running while another section shows")
+        XCTAssertFalse(files.isHiddenOrHasHiddenAncestor)
+        workbench.open(.history)
+        XCTAssertFalse(history.isHiddenOrHasHiddenAncestor)
+        XCTAssertNil(files.superview)
+        XCTAssertEqual(shown, [.history, .files, .history])
     }
 
     private func buttons(in view: NSView) -> [NSButton] {

@@ -12,16 +12,14 @@ final class WorkbenchLayoutTests: XCTestCase {
 
         let plan = WorkbenchLayoutEngine.layout(state: state, in: wideSize)
         XCTAssertFalse(plan.terminalHidden)
-        XCTAssertNil(plan.fullFrame)
-        XCTAssertNil(plan.collapsedSideStripFrame)
-        XCTAssertTrue(plan.columns.isEmpty)
+        XCTAssertNil(plan.collapsedStripFrame)
 
         let side = try! XCTUnwrap(plan.sidePanelFrame)
         XCTAssertEqual(side.width, 480, accuracy: 0.5)
         XCTAssertEqual(plan.terminalFrame.minX, 0, accuracy: 0.5)
         XCTAssertGreaterThan(side.minX, plan.terminalFrame.maxX - 0.1)
         XCTAssertEqual(side.maxX, wideSize.width, accuracy: 0.5)
-        XCTAssertEqual(plan.visibleSideSection, .files)
+        XCTAssertEqual(state.visibleSection, .files)
     }
 
     func testSidePanelResizingClampsToMinimumTerminalAndPanelWidths() {
@@ -29,12 +27,12 @@ final class WorkbenchLayoutTests: XCTestCase {
         state.open(.files)
 
         // Attempt to make side panel way too wide — terminal must stay >= 320.
-        state.resizeSidePanel(toWidth: 1100, availableWidth: 1000)
+        state.resize(toWidth: 1100, availableWidth: 1000)
         let widePlan = WorkbenchLayoutEngine.layout(state: state, in: CGSize(width: 1000, height: 600))
         XCTAssertGreaterThanOrEqual(widePlan.terminalFrame.width, WorkbenchLayoutEngine.minTerminalWidth)
 
         // Attempt to make side panel way too narrow — panel stays >= 200.
-        state.resizeSidePanel(toWidth: 50, availableWidth: 1000)
+        state.resize(toWidth: 50, availableWidth: 1000)
         let narrowPlan = WorkbenchLayoutEngine.layout(state: state, in: CGSize(width: 1000, height: 600))
         XCTAssertGreaterThanOrEqual(narrowPlan.sidePanelFrame?.width ?? 0, WorkbenchLayoutEngine.minSidePanelWidth)
     }
@@ -42,101 +40,80 @@ final class WorkbenchLayoutTests: XCTestCase {
     func testBothSideSectionsOpenAndSelectWithoutCovering() {
         var state = SessionWorkbenchState()
         state.open(.files, select: true)
-        XCTAssertEqual(state.effectiveSelectedSideSection, .files)
+        XCTAssertEqual(state.visibleSection, .files)
 
         // Review opening by itself adds its tab without covering Files.
         state.open(.changes, select: false)
-        XCTAssertEqual(state.sideSections, [.files, .changes])
-        XCTAssertEqual(state.effectiveSelectedSideSection, .files)
+        XCTAssertEqual(state.openSections, [.files, .changes])
+        XCTAssertEqual(state.visibleSection, .files)
 
         // Explicitly selecting Changes switches the visible side section.
-        state.selectSide(.changes)
-        XCTAssertEqual(state.effectiveSelectedSideSection, .changes)
+        state.open(.changes)
+        XCTAssertEqual(state.visibleSection, .changes)
 
         // Re-opening Files selects Files again.
         state.open(.files, select: true)
-        XCTAssertEqual(state.effectiveSelectedSideSection, .files)
+        XCTAssertEqual(state.visibleSection, .files)
     }
 
-    func testPullOutTwoColumnsAndPutBackMaintainSinglePlacementAndOrder() {
+    func testFullSizeCoversTheTerminalsAndSwitchingSectionsKeepsTheSize() {
         var state = SessionWorkbenchState()
+        state.setFull(true)
+        XCTAssertFalse(state.isFull, "there is nothing to show at full size")
+
         state.open(.files)
         state.open(.changes)
-        state.open(.browser)
+        state.setFull(true)
+        let full = WorkbenchLayoutEngine.layout(state: state, in: wideSize)
+        XCTAssertTrue(full.terminalHidden)
+        XCTAssertEqual(full.terminalFrame, CGRect(origin: .zero, size: wideSize))
+        XCTAssertEqual(full.sidePanelFrame, CGRect(origin: .zero, size: wideSize))
+        XCTAssertNil(full.dividerFrame)
 
-        // Pull out Files -> row order: terminals, Files column, side panel (Changes/Browser).
-        state.pullOut(.files)
-        XCTAssertEqual(state.placement(of: .files), .column)
-        XCTAssertEqual(state.placement(of: .changes), .side)
-        XCTAssertEqual(state.placement(of: .browser), .side)
+        state.open(.files)
+        XCTAssertTrue(state.isFull)
+        XCTAssertEqual(state.visibleSection, .files)
+        state.open(.browser, select: false)
+        XCTAssertEqual(state.visibleSection, .files, "a background open must not replace what is being read")
 
-        let oneColPlan = WorkbenchLayoutEngine.layout(state: state, in: CGSize(width: 1400, height: 800))
-        XCTAssertEqual(oneColPlan.columns.map(\.section), [.files])
-        let colFrame = oneColPlan.columns[0].frame
-        XCTAssertEqual(colFrame.width, oneColPlan.terminalFrame.width, accuracy: 0.5)
-        let sideFrame = try! XCTUnwrap(oneColPlan.sidePanelFrame)
-        XCTAssertLessThan(oneColPlan.terminalFrame.maxX, colFrame.minX)
-        XCTAssertLessThan(colFrame.maxX, sideFrame.minX)
+        state.close(.files)
+        XCTAssertTrue(state.isFull)
+        XCTAssertEqual(state.visibleSection, .changes)
 
-        // Pull out Changes too -> two columns can be out at once.
-        state.pullOut(.changes)
-        XCTAssertEqual(state.columnSections, [.files, .changes])
-        XCTAssertEqual(state.sideSections, [.browser])
-
-        let twoColPlan = WorkbenchLayoutEngine.layout(state: state, in: CGSize(width: 1800, height: 800))
-        XCTAssertEqual(twoColPlan.columns.map(\.section), [.files, .changes])
-        XCTAssertEqual(twoColPlan.columns[0].frame.width, twoColPlan.terminalFrame.width, accuracy: 0.5)
-        XCTAssertEqual(twoColPlan.columns[1].frame.width, twoColPlan.terminalFrame.width, accuracy: 0.5)
-
-        // Every open section lives in exactly one place.
-        let allPlaced = twoColPlan.columns.map(\.section) + state.sideSections + (state.fullSection.map { [$0] } ?? [])
-        XCTAssertEqual(Set(allPlaced), Set(state.openSections))
-        XCTAssertEqual(allPlaced.count, state.openSections.count)
-
-        // Put back returns Files to side panel and selects it.
-        state.putBack(.files)
-        XCTAssertEqual(state.placement(of: .files), .side)
-        XCTAssertEqual(state.effectiveSelectedSideSection, .files)
-        XCTAssertEqual(state.columnSections, [.changes])
+        state.setFull(false)
+        let restored = WorkbenchLayoutEngine.layout(state: state, in: wideSize)
+        XCTAssertFalse(restored.terminalHidden)
+        XCTAssertEqual(restored.sidePanelFrame?.width ?? 0, 480, accuracy: 0.5)
     }
 
-    func testToggleFullCoversEverythingAndRestoresExactPreviousArrangement() {
+    func testHidingThePanelShowsTheTerminalsAndKeepsItsSections() {
         var state = SessionWorkbenchState()
+        state.hide()
+        state.open(.browser, select: false)
+        XCTAssertNil(state.visibleSection, "a background open does not bring back a panel that was put away")
+        state.close(.browser)
+
         state.open(.files)
         state.open(.changes)
-        state.selectSide(.files)
-        state.pullOut(.files)
+        state.setFull(true)
+        state.hide()
+        XCTAssertNil(state.visibleSection)
+        XCTAssertFalse(state.isFull)
+        XCTAssertFalse(WorkbenchLayoutEngine.layout(state: state, in: wideSize).terminalHidden)
+        state.close(.changes)
+        XCTAssertNil(state.visibleSection, "closing one must not bring the panel back")
+
+        state.show()
+        XCTAssertEqual(state.visibleSection, .files)
+        state.hide()
         state.open(.browser)
-        state.selectSide(.changes)
+        XCTAssertEqual(state.visibleSection, .browser)
 
-        // Make Browser (unselected side section) full size.
-        state.toggleFull(.browser)
-        XCTAssertEqual(state.fullSection, .browser)
-        let fullPlan = WorkbenchLayoutEngine.layout(state: state, in: wideSize)
-        XCTAssertTrue(fullPlan.terminalHidden)
-        XCTAssertEqual(fullPlan.terminalFrame, CGRect(origin: .zero, size: wideSize))
-        XCTAssertEqual(fullPlan.fullFrame, CGRect(origin: .zero, size: wideSize))
-        XCTAssertTrue(fullPlan.columns.isEmpty)
-        XCTAssertNil(fullPlan.sidePanelFrame)
-
-        // Restore brings back Files in column and Changes selected in side.
-        state.toggleFull(.browser)
-        XCTAssertNil(state.fullSection)
-        XCTAssertEqual(state.placement(of: .files), .column)
-        XCTAssertEqual(state.placement(of: .changes), .side)
-        XCTAssertEqual(state.placement(of: .browser), .side)
-        XCTAssertEqual(state.effectiveSelectedSideSection, .changes)
-
-        // At most one section can be full at a time.
-        state.toggleFull(.files)
-        XCTAssertEqual(state.fullSection, .files)
-        state.toggleFull(.changes)
-        XCTAssertEqual(state.fullSection, .changes)
-        XCTAssertEqual(state.placement(of: .files), .column)
-        state.toggleFull(.changes)
-        XCTAssertNil(state.fullSection)
-        XCTAssertEqual(state.placement(of: .files), .column)
-        XCTAssertEqual(state.placement(of: .changes), .side)
+        state.setFull(true)
+        state.close(.browser)
+        state.close(.browser)
+        state.close(.files)
+        XCTAssertFalse(state.isFull)
     }
 
     func testNarrowWindowGivesWayFromSidePanelFirstAndShowsReachableStrip() {
@@ -148,19 +125,19 @@ final class WorkbenchLayoutTests: XCTestCase {
         let tight = WorkbenchLayoutEngine.layout(state: state, in: CGSize(width: 560, height: 600))
         XCTAssertGreaterThanOrEqual(tight.terminalFrame.width, WorkbenchLayoutEngine.minTerminalWidth)
         XCTAssertNotNil(tight.sidePanelFrame)
-        XCTAssertNil(tight.collapsedSideStripFrame)
+        XCTAssertNil(tight.collapsedStripFrame)
 
         // Too narrow for side panel at minSidePanelWidth + terminal at minTerminalWidth.
         let collapsed = WorkbenchLayoutEngine.layout(state: state, in: CGSize(width: 480, height: 600))
         XCTAssertNil(collapsed.sidePanelFrame)
-        let strip = try! XCTUnwrap(collapsed.collapsedSideStripFrame)
+        let strip = try! XCTUnwrap(collapsed.collapsedStripFrame)
         XCTAssertEqual(strip.maxX, 480, accuracy: 0.5)
         XCTAssertGreaterThanOrEqual(collapsed.terminalFrame.width, WorkbenchLayoutEngine.minTerminalWidth)
 
         // Window itself smaller than 320 pt: terminal gets positive usable width without negative frames.
         let tiny = WorkbenchLayoutEngine.layout(state: state, in: CGSize(width: 260, height: 600))
         XCTAssertNil(tiny.sidePanelFrame)
-        XCTAssertNotNil(tiny.collapsedSideStripFrame)
+        XCTAssertNotNil(tiny.collapsedStripFrame)
         XCTAssertGreaterThan(tiny.terminalFrame.width, 0)
     }
 
@@ -172,25 +149,9 @@ final class WorkbenchLayoutTests: XCTestCase {
         let plan = WorkbenchLayoutEngine.layout(state: state, in: wideSize)
         XCTAssertFalse(plan.terminalHidden)
         XCTAssertEqual(plan.terminalFrame, CGRect(origin: .zero, size: wideSize))
-        XCTAssertTrue(plan.columns.isEmpty)
         XCTAssertNil(plan.sidePanelFrame)
-        XCTAssertNil(plan.collapsedSideStripFrame)
-        XCTAssertTrue(plan.dividers.isEmpty)
-    }
-
-    func testOpeningAnotherSectionLeavesFullSizeSoItIsNotHiddenBehind() {
-        var state = SessionWorkbenchState()
-        state.open(.changes)
-        state.pullOut(.changes)
-        state.toggleFull(.changes)
-
-        state.open(.files, select: false)
-        XCTAssertEqual(state.fullSection, .changes, "a background open must not disturb full size")
-
-        state.open(.files)
-        XCTAssertNil(state.fullSection)
-        XCTAssertEqual(state.placement(of: .changes), .column)
-        XCTAssertEqual(state.effectiveSelectedSideSection, .files)
+        XCTAssertNil(plan.collapsedStripFrame)
+        XCTAssertNil(plan.dividerFrame)
     }
 
     @MainActor
@@ -215,7 +176,7 @@ final class WorkbenchLayoutTests: XCTestCase {
         let width = terminal.frame.width
         XCTAssertLessThan(width, 1000)
 
-        controller.toggleFull(.changes)
+        controller.setFull(true)
         container.layoutSubtreeIfNeeded()
         XCTAssertTrue(terminal.isHidden)
         XCTAssertEqual(terminal.frame.width, width)
@@ -228,9 +189,10 @@ final class WorkbenchLayoutTests: XCTestCase {
         [top, terminal].forEach(container.addSubview)
         let controller = WorkbenchLayoutController(containerView: container, terminalHost: terminal, topAnchorView: top)
         controller.setupTerminalConstraints()
+        controller.pruneStates(keepingTabIDs: ["first"])
         controller.switchToTab(tabID: "first")
         controller.open(.files)
-        controller.toggleFull(.files)
+        controller.setFull(true)
         XCTAssertTrue(terminal.isHidden)
 
         controller.switchToTab(tabID: "new")
@@ -238,7 +200,7 @@ final class WorkbenchLayoutTests: XCTestCase {
         XCTAssertTrue(controller.currentState.openSections.isEmpty)
 
         controller.switchToTab(tabID: "first")
-        XCTAssertEqual(controller.currentState.fullSection, .files)
+        XCTAssertTrue(controller.currentState.isFull)
         XCTAssertTrue(terminal.isHidden)
     }
 

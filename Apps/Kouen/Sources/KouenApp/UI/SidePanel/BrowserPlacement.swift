@@ -6,83 +6,11 @@ extension Notification.Name {
     static let kouenWillSplitPane = Notification.Name("KouenWillSplitPane")
 }
 
-/// Where a tab's browser leaf is drawn when `sessionFirstLayout` is enabled.
-/// `.pulledOut` leaves it inside the terminal split tree; `.side` and `.full` prune it
-/// from the split tree and host the same `BrowserPaneView` inside the workbench.
-enum BrowserPlacement: Equatable, Hashable, Sendable {
-    case side
-    case pulledOut
-    case full
-
-    var asSectionPlacement: SectionPlacement {
-        switch self {
-        case .side: return .side
-        case .pulledOut: return .column
-        case .full: return .full
-        }
-    }
-}
-
-/// Computed rendering target for a tab's browser leaf.
+/// Where a tab's browser leaf is drawn.
 enum BrowserHosting: Equatable, Sendable {
     case none
     case paneTree
-    case workbench(SectionPlacement)
-}
-
-/// In-memory per-tab browser placement state. Restored tabs default to `.side`.
-struct BrowserPlacementState: Equatable, Sendable {
-    private(set) var placementsByTabID: [String: BrowserPlacement] = [:]
-    private(set) var previousBeforeFullByTabID: [String: BrowserPlacement] = [:]
-
-    var trackedTabIDs: Set<String> {
-        Set(placementsByTabID.keys).union(previousBeforeFullByTabID.keys)
-    }
-
-    func placement(forTabID tabID: String) -> BrowserPlacement {
-        placementsByTabID[tabID] ?? .side
-    }
-
-    func restoredPlacement(forTabID tabID: String) -> BrowserPlacement {
-        let current = placement(forTabID: tabID)
-        if current == .full {
-            return previousBeforeFullByTabID[tabID] ?? .side
-        }
-        return current
-    }
-
-    mutating func pullOut(tabID: String) {
-        previousBeforeFullByTabID.removeValue(forKey: tabID)
-        placementsByTabID[tabID] = .pulledOut
-    }
-
-    mutating func moveToSide(tabID: String) {
-        previousBeforeFullByTabID.removeValue(forKey: tabID)
-        placementsByTabID[tabID] = .side
-    }
-
-    @discardableResult
-    mutating func toggleFull(tabID: String) -> BrowserPlacement {
-        let current = placement(forTabID: tabID)
-        if current == .full {
-            let restored = previousBeforeFullByTabID.removeValue(forKey: tabID) ?? .side
-            placementsByTabID[tabID] = restored
-            return restored
-        }
-        previousBeforeFullByTabID[tabID] = current
-        placementsByTabID[tabID] = .full
-        return .full
-    }
-
-    mutating func clear(tabID: String) {
-        placementsByTabID.removeValue(forKey: tabID)
-        previousBeforeFullByTabID.removeValue(forKey: tabID)
-    }
-
-    mutating func prune(keepingTabIDs liveTabIDs: Set<String>) {
-        placementsByTabID = placementsByTabID.filter { liveTabIDs.contains($0.key) }
-        previousBeforeFullByTabID = previousBeforeFullByTabID.filter { liveTabIDs.contains($0.key) }
-    }
+    case workbench
 }
 
 /// Pure tree pruning and hosting decisions shared by `PaneLifecycleManager` and `SideBrowserHost`.
@@ -128,21 +56,12 @@ enum BrowserPlacementLogic {
 
     static func effectiveHosting(
         for tab: Tab,
-        placement: BrowserPlacement,
         sessionFirstLayout: Bool
     ) -> BrowserHosting {
         guard hasBrowserLeaf(in: tab.rootPane) else { return .none }
         guard sessionFirstLayout else { return .paneTree }
         // A browser-only tab cannot be pruned to an empty split tree, so keep it in the pane tree.
-        guard pruningBrowsers(from: tab.rootPane) != nil else { return .paneTree }
-        switch placement {
-        case .side:
-            return .workbench(.side)
-        case .full:
-            return .workbench(.full)
-        case .pulledOut:
-            return .paneTree
-        }
+        return pruningBrowsers(from: tab.rootPane) == nil ? .paneTree : .workbench
     }
 
     /// Returns the pane tree node passed to `PaneContainerView`.
@@ -150,21 +69,11 @@ enum BrowserPlacementLogic {
     static func displayNode(
         for tab: Tab,
         zoomedNode: PaneNode?,
-        placement: BrowserPlacement,
         sessionFirstLayout: Bool
     ) -> PaneNode {
-        guard sessionFirstLayout else {
-            return zoomedNode ?? tab.rootPane
-        }
-        if let zoomedNode {
-            return zoomedNode
-        }
-        switch placement {
-        case .pulledOut:
-            return tab.rootPane
-        case .side, .full:
-            return pruningBrowsers(from: tab.rootPane) ?? tab.rootPane
-        }
+        if let zoomedNode { return zoomedNode }
+        guard sessionFirstLayout else { return tab.rootPane }
+        return pruningBrowsers(from: tab.rootPane) ?? tab.rootPane
     }
 }
 
@@ -177,13 +86,10 @@ final class SideBrowserHost {
     private unowned let workbench: WorkbenchLayoutController
     private let parkingView = NSView()
 
-    private(set) var placementState = BrowserPlacementState()
     private var sideViewsByTabID: [String: BrowserPaneView] = [:]
-    private var parkedForZoomByTabID: [String: BrowserPaneView] = [:]
     private var activeTabID: String?
     private var observers: [NSObjectProtocol] = []
 
-    var onRequestReload: (() -> Void)?
     var onCloseBrowserPane: @MainActor (PaneID) -> Void = { paneID in
         SessionCoordinator.shared.splitPaneCoordinator.closeBrowserPane(paneID: paneID)
     }
@@ -198,12 +104,10 @@ final class SideBrowserHost {
 
     init(
         containerView: NSView,
-        workbench: WorkbenchLayoutController,
-        onRequestReload: (() -> Void)? = nil
+        workbench: WorkbenchLayoutController
     ) {
         self.containerView = containerView
         self.workbench = workbench
-        self.onRequestReload = onRequestReload
 
         parkingView.isHidden = true
         parkingView.translatesAutoresizingMaskIntoConstraints = false
@@ -234,18 +138,6 @@ final class SideBrowserHost {
             guard let browser = view as? BrowserPaneView else { return }
             self?.repaintBrowser(browser)
         }
-        workbench.onRequestPullOutBrowser = { [weak self] in
-            guard let self, let tabID = self.activeTabID else { return }
-            self.pullOut(tabID: tabID)
-        }
-        workbench.onRequestPutBackBrowser = { [weak self] in
-            guard let self, let tabID = self.activeTabID else { return }
-            self.moveToSide(tabID: tabID)
-        }
-        workbench.onRequestToggleFullBrowser = { [weak self] in
-            guard let self, let tabID = self.activeTabID else { return }
-            self.toggleFull(tabID: tabID)
-        }
         workbench.onRequestCloseBrowser = { [weak self] in
             self?.requestCloseActiveBrowser()
         }
@@ -270,10 +162,6 @@ final class SideBrowserHost {
     }
 
     // MARK: - Queries
-
-    func placement(forTabID tabID: String) -> BrowserPlacement {
-        placementState.placement(forTabID: tabID)
-    }
 
     func sideHostedView(forTabID tabID: String) -> BrowserPaneView? {
         sideViewsByTabID[tabID]
@@ -314,27 +202,6 @@ final class SideBrowserHost {
             let liveLeafID = liveTabsByID[tabID].flatMap { BrowserPlacementLogic.firstBrowserLeaf(in: $0.rootPane)?.id }
             if liveLeafID != view.paneID {
                 disposeSideView(forTabID: tabID)
-                placementState.clear(tabID: tabID)
-                workbench.close(.browser, inTabID: tabID)
-            }
-        }
-
-        for (tabID, view) in parkedForZoomByTabID {
-            let liveLeafID = liveTabsByID[tabID].flatMap { BrowserPlacementLogic.firstBrowserLeaf(in: $0.rootPane)?.id }
-            if liveLeafID != view.paneID {
-                parkedForZoomByTabID.removeValue(forKey: tabID)
-                view.prepareForDisposal()
-                view.removeFromSuperview()
-            }
-        }
-
-        for tabID in placementState.trackedTabIDs {
-            guard let tab = liveTabsByID[tabID] else {
-                placementState.clear(tabID: tabID)
-                continue
-            }
-            if !BrowserPlacementLogic.hasBrowserLeaf(in: tab.rootPane) {
-                placementState.clear(tabID: tabID)
                 workbench.close(.browser, inTabID: tabID)
             }
         }
@@ -343,7 +210,6 @@ final class SideBrowserHost {
             let tabID = activeTab.id.uuidString
             let hosting = BrowserPlacementLogic.effectiveHosting(
                 for: activeTab,
-                placement: placementState.placement(forTabID: tabID),
                 sessionFirstLayout: true
             )
             if case .none = hosting {
@@ -358,14 +224,6 @@ final class SideBrowserHost {
         for tabID in staleSide {
             disposeSideView(forTabID: tabID)
         }
-        let staleZoom = parkedForZoomByTabID.keys.filter { !liveTabIDs.contains($0) }
-        for tabID in staleZoom {
-            if let view = parkedForZoomByTabID.removeValue(forKey: tabID) {
-                view.prepareForDisposal()
-                view.removeFromSuperview()
-            }
-        }
-        placementState.prune(keepingTabIDs: liveTabIDs)
     }
 
     // MARK: - PaneLifecycle Integration
@@ -386,29 +244,24 @@ final class SideBrowserHost {
         let tabID = tab.id.uuidString
         activeTabID = tabID
         var remainingBrowsers = harvestedPaneBrowsers
-        let placement = placementState.placement(forTabID: tabID)
         let hosting = BrowserPlacementLogic.effectiveHosting(
             for: tab,
-            placement: placement,
             sessionFirstLayout: true
         )
         let displayNode = BrowserPlacementLogic.displayNode(
             for: tab,
             zoomedNode: zoomedNode,
-            placement: placement,
             sessionFirstLayout: true
         )
 
         switch hosting {
-        case let .workbench(sectionPlacement):
+        case .workbench:
             guard let leaf = BrowserPlacementLogic.firstBrowserLeaf(in: tab.rootPane) else {
                 break
             }
             let view: BrowserPaneView
             if let harvested = remainingBrowsers.removeValue(forKey: leaf.id) {
                 view = harvested
-            } else if let parked = parkedForZoomByTabID.removeValue(forKey: tabID), parked.paneID == leaf.id {
-                view = parked
             } else if let existing = sideViewsByTabID[tabID], existing.paneID == leaf.id {
                 view = existing
             } else {
@@ -418,47 +271,25 @@ final class SideBrowserHost {
                 }
                 view = browserViewFactory(leaf)
             }
-            configureView(view, paneID: leaf.id, tabID: tabID, pulledOut: false)
+            configureView(view, paneID: leaf.id, isInPanel: true)
             sideViewsByTabID[tabID] = view
-            applyWorkbenchPlacement(sectionPlacement, view: view, tabID: tabID)
+            if !workbench.state(forTabID: tabID).isOpen(.browser) {
+                // `handleBrowserActivated` brings a page that was just opened to the front.
+                workbench.open(.browser, inTabID: tabID, select: false)
+            }
+            workbench.setContentView(view, for: .browser, parkReplaced: true)
 
         case .paneTree:
-            guard let leaf = BrowserPlacementLogic.firstBrowserLeaf(in: tab.rootPane) else {
-                break
-            }
-            let viewInDisplayNode = BrowserPlacementLogic.hasBrowserLeaf(in: displayNode)
-            if let sideView = sideViewsByTabID.removeValue(forKey: tabID), sideView.paneID == leaf.id {
+            // The tab's last terminal closed: its browser is all that is left of it.
+            if let sideView = sideViewsByTabID.removeValue(forKey: tabID) {
                 workbench.setContentView(nil, for: .browser, parkReplaced: false)
-                workbench.close(.browser, inTabID: tabID)
-                if viewInDisplayNode {
-                    configureView(sideView, paneID: leaf.id, tabID: tabID, pulledOut: true)
-                    remainingBrowsers[leaf.id] = sideView
-                } else {
-                    // Terminal pane is zoomed over a pulled-out browser; keep it alive until unzoom.
-                    park(sideView)
-                    parkedForZoomByTabID[tabID] = sideView
-                }
-            } else if viewInDisplayNode,
-                      let parked = parkedForZoomByTabID.removeValue(forKey: tabID),
-                      parked.paneID == leaf.id {
-                configureView(parked, paneID: leaf.id, tabID: tabID, pulledOut: true)
-                remainingBrowsers[leaf.id] = parked
-            } else if !viewInDisplayNode,
-                      let harvested = remainingBrowsers.removeValue(forKey: leaf.id) {
-                park(harvested)
-                parkedForZoomByTabID[tabID] = harvested
-            } else {
-                workbench.setContentView(nil, for: .browser, parkReplaced: true)
-                workbench.close(.browser, inTabID: tabID)
+                remainingBrowsers[sideView.paneID] = sideView
             }
+            workbench.close(.browser, inTabID: tabID)
 
         case .none:
             if sideViewsByTabID[tabID] != nil {
                 disposeSideView(forTabID: tabID)
-            }
-            if let parked = parkedForZoomByTabID.removeValue(forKey: tabID) {
-                parked.prepareForDisposal()
-                parked.removeFromSuperview()
             }
             workbench.setContentView(nil, for: .browser, parkReplaced: true)
             workbench.close(.browser, inTabID: tabID)
@@ -471,92 +302,29 @@ final class SideBrowserHost {
         )
     }
 
-    func didBuildPaneContainer(tab: Tab, containerBrowsers: [PaneID: BrowserPaneView]) {
-        let tabID = tab.id.uuidString
+    func didBuildPaneContainer(containerBrowsers: [PaneID: BrowserPaneView]) {
         for (paneID, view) in containerBrowsers {
             // Closing the section or parking the view hid it; as a pane it is always shown.
             view.isHidden = false
-            configureView(view, paneID: paneID, tabID: tabID, pulledOut: true)
+            configureView(view, paneID: paneID, isInPanel: false)
         }
     }
 
     // MARK: - Actions
 
-    func pullOut(tabID: String) {
-        let wasFull = placementState.placement(forTabID: tabID) == .full
-        placementState.pullOut(tabID: tabID)
-        if wasFull, workbench.state(forTabID: tabID).fullSection == .browser {
-            workbench.close(.browser, inTabID: tabID, restorePreviousSide: true)
-        } else {
-            workbench.close(.browser, inTabID: tabID)
-        }
-        onRequestReload?()
-    }
-
-    func moveToSide(tabID: String) {
-        placementState.moveToSide(tabID: tabID)
-        workbench.open(.browser, inTabID: tabID, select: true)
-        onRequestReload?()
-    }
-
-    /// Returns false when the active tab has no pulled-out browser.
-    func putBackPulledOutBrowser() -> Bool {
-        guard let tabID = activeTabID, placementState.placement(forTabID: tabID) == .pulledOut else { return false }
-        moveToSide(tabID: tabID)
-        return true
-    }
-
-    func toggleFull(tabID: String) {
-        let oldPlacement = placementState.placement(forTabID: tabID)
-        let newPlacement = placementState.toggleFull(tabID: tabID)
-        switch (oldPlacement, newPlacement) {
-        case (.side, .full), (.full, .side):
-            workbench.setBrowserRestoredPlacement(.side, inTabID: tabID)
-            workbench.toggleFull(.browser, inTabID: tabID)
-        case (.pulledOut, .full):
-            workbench.setBrowserRestoredPlacement(.column, inTabID: tabID)
-            workbench.open(.browser, inTabID: tabID, select: true)
-            workbench.toggleFull(.browser, inTabID: tabID)
-            onRequestReload?()
-        case (.full, .pulledOut):
-            workbench.close(.browser, inTabID: tabID, restorePreviousSide: true)
-            onRequestReload?()
-        default:
-            break
-        }
-    }
-
     func handleBrowserActivated(tabID: String, userInitiated: Bool) {
-        let placement = placementState.placement(forTabID: tabID)
-        switch placement {
-        case .side:
-            let hasOtherFull = workbench.state(forTabID: tabID).fullSection.map { $0 != .browser } ?? false
-            let select = userInitiated || !hasOtherFull
-            workbench.open(.browser, inTabID: tabID, select: select)
-        case .full:
-            workbench.open(.browser, inTabID: tabID, select: true)
-        case .pulledOut:
-            if userInitiated, let full = workbench.state(forTabID: tabID).fullSection {
-                workbench.toggleFull(full, inTabID: tabID)
-            }
-        }
+        // One that an agent opens must not replace what someone reads at full size.
+        workbench.open(.browser, inTabID: tabID, select: userInitiated || !workbench.state(forTabID: tabID).isFull)
     }
 
     func restoreFullSectionBeforeSplit(tabID: String?) {
-        let targetTabID = tabID ?? activeTabID
-        guard let targetTabID else { return }
-        if let full = workbench.state(forTabID: targetTabID).fullSection {
-            if full == .browser {
-                toggleFull(tabID: targetTabID)
-            } else {
-                workbench.toggleFull(full, inTabID: targetTabID)
-            }
-        }
+        guard let tabID = tabID ?? activeTabID else { return }
+        workbench.setFull(false, inTabID: tabID)
     }
 
     func requestCloseActiveBrowser() {
         guard let tabID = activeTabID else { return }
-        if let paneID = sideViewsByTabID[tabID]?.paneID ?? parkedForZoomByTabID[tabID]?.paneID {
+        if let paneID = sideViewsByTabID[tabID]?.paneID {
             onCloseBrowserPane(paneID)
         } else {
             workbench.close(.browser, inTabID: tabID)
@@ -565,36 +333,10 @@ final class SideBrowserHost {
 
     // MARK: - Private Helpers
 
-    private func applyWorkbenchPlacement(_ sectionPlacement: SectionPlacement, view: BrowserPaneView, tabID: String) {
-        workbench.setBrowserRestoredPlacement(
-            placementState.restoredPlacement(forTabID: tabID).asSectionPlacement,
-            inTabID: tabID
-        )
-        let isAlreadyOpen = workbench.state(forTabID: tabID).isOpen(.browser)
-        if !isAlreadyOpen {
-            workbench.open(.browser, inTabID: tabID, select: true)
-        }
-        if sectionPlacement == .full, workbench.state(forTabID: tabID).fullSection != .browser {
-            workbench.toggleFull(.browser, inTabID: tabID)
-        } else if sectionPlacement == .side, workbench.state(forTabID: tabID).fullSection == .browser {
-            workbench.toggleFull(.browser, inTabID: tabID)
-        }
-        workbench.setContentView(view, for: .browser, parkReplaced: true)
-    }
-
-    private func configureView(
-        _ view: BrowserPaneView,
-        paneID: PaneID,
-        tabID: String,
-        pulledOut: Bool
-    ) {
+    private func configureView(_ view: BrowserPaneView, paneID: PaneID, isInPanel: Bool) {
         BrowserIntegrationController.configureCallbacks(for: view, paneID: paneID)
         view.onTabsChanged = { [weak self] in self?.workbench.refreshCounts() }
-        view.showAsSection(pulledOut: pulledOut)
-        let header = view.sectionChrome.header
-        header.onPutBack = { [weak self] _ in self?.moveToSide(tabID: tabID) }
-        header.onToggleFull = { [weak self] _ in self?.toggleFull(tabID: tabID) }
-        header.onClose = { [weak view] _ in view?.closePaneClicked() }
+        view.showAsSection(isInPanel: isInPanel)
     }
 
     private func park(_ view: BrowserPaneView) {

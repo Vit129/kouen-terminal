@@ -31,22 +31,23 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
     func openFilesSection() { filePreview.openFilesSection() }
     func toggleSidePanel() { filePreview.workbench?.toggleSidePanel() }
     func useFileTree(_ tree: NSView) { filePreview.fileTreeView = tree }
+    var workbench: WorkbenchLayoutController? { filePreview.workbench }
+    func countHistory(_ count: @escaping () -> Int) { filePreview.historyCount = count }
     private func activeTabAndCWD() -> (tabID: String, cwd: String)? {
         guard let tab = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab else { return nil }
         let pane = tab.rootPane.allLeaves().first { $0.id == tab.activePaneID }
         return (tab.id.uuidString, pane?.surfaces.first { $0.id == pane?.activeSurfaceID }?.cwd ?? tab.cwd)
     }
     /// Opens a section whose tab was clicked in the side panel.
-    private func openSection(_ section: WorkbenchSection) {
+    func openSection(_ section: WorkbenchSection) {
         switch section {
         case .changes: toggleReviewChanges()
         case .checks:
             guard let active = activeTabAndCWD() else { return }
             filePreview.openChecks(tabID: active.tabID, cwd: active.cwd)
         case .files: filePreview.openFilesSection()
+        case .history, .automations: filePreview.workbench?.open(section)
         case .browser:
-            // Pulled out as a pane it has no place in the panel; its tab brings it back.
-            if sideBrowserHost?.putBackPulledOutBrowser() == true { return }
             let home = SessionCoordinator.shared.settings.browserHomePage
             SessionCoordinator.shared.splitPaneCoordinator.openBrowserPane(
                 url: URL(string: home) ?? URL(string: "https://www.google.com")!, direction: .horizontal
@@ -108,15 +109,10 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         )
         paneLifecycle = PaneLifecycleManager(terminalHost: terminalHost, containerView: view)
         if sessionFirstLayout, let workbench = filePreview.workbench {
-            let host = SideBrowserHost(
-                containerView: view,
-                workbench: workbench,
-                onRequestReload: { [weak self] in
-                    self?.paneLifecycle.reloadIfNeeded(force: false)
-                }
-            )
+            let host = SideBrowserHost(containerView: view, workbench: workbench)
             sideBrowserHost = host
             workbench.onRequestOpenSection = { [weak self] in self?.openSection($0) }
+            filePreview.activeTabAndCWD = { [weak self] in self?.activeTabAndCWD() }
             paneLifecycle.sideBrowserHost = host
             filePreview.onRequestCloseBrowserSection = { [weak host] in
                 host?.requestCloseActiveBrowser()

@@ -127,6 +127,19 @@ struct AutomationsFleetView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Refresh jobs")
+
+                // The sidebar has this button in its section label.
+                if SidebarSessionRowMenu.sessionFirstAtLaunch, let onAddJob {
+                    Button(action: onAddJob) {
+                        Image(systemName: "plus")
+                            .font(KouenDesign.Typography.SUI.sectionLabel)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Create automation")
+                    .accessibilityLabel("Create automation")
+                    .accessibilityIdentifier("btn_createAutomation_automationsSection")
+                }
             }
 
             // Compact Search bar

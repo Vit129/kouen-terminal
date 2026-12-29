@@ -1,15 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// What the session-first layout adds around a browser: the section header while it is pulled out
-/// (the side panel and full size draw their own), and the tab list beside a wide enough page.
+/// The tab list the session-first layout puts beside a wide enough page.
 /// Nothing is added until `show` is called, so the old layout keeps its look.
 @MainActor
 final class BrowserSectionChrome {
-    let header = SidePanelHeaderView()
     let model = BrowserTabListModel()
     private let list: NSHostingView<BrowserTabListView>
-    private let contentTop: NSLayoutConstraint
     private let contentLeading: NSLayoutConstraint
     private let listWidth: NSLayoutConstraint
     private var isInUse = false
@@ -24,18 +21,13 @@ final class BrowserSectionChrome {
         list = NSHostingView(rootView: BrowserTabListView(model: model, select: select, close: close, newTab: newTab))
         list.sizingOptions = []
         list.isHidden = true
-        header.isHidden = true
         list.translatesAutoresizingMaskIntoConstraints = false
-        pane.addSubview(header)
         pane.addSubview(list)
-        contentTop = content.topAnchor.constraint(equalTo: pane.topAnchor)
         contentLeading = content.leadingAnchor.constraint(equalTo: pane.leadingAnchor)
         listWidth = list.widthAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
-            contentTop, contentLeading,
-            header.topAnchor.constraint(equalTo: pane.topAnchor),
-            header.leadingAnchor.constraint(equalTo: pane.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: pane.trailingAnchor),
+            content.topAnchor.constraint(equalTo: pane.topAnchor),
+            contentLeading,
             list.topAnchor.constraint(equalTo: content.topAnchor),
             list.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             list.leadingAnchor.constraint(equalTo: pane.leadingAnchor),
@@ -43,11 +35,8 @@ final class BrowserSectionChrome {
         ])
     }
 
-    func show(pulledOut: Bool, paneWidth: CGFloat) {
+    func show(paneWidth: CGFloat) {
         isInUse = true
-        header.isHidden = !pulledOut
-        contentTop.constant = pulledOut ? SidePanelHeaderView.headerHeight : 0
-        header.configure(tabs: [.browser], activeSection: .browser, placement: .column, restoredPlacement: .column)
         updateList(paneWidth: paneWidth)
     }
 

@@ -241,33 +241,9 @@ struct FileTreeSwiftUIView: View {
     /// Which folder the tree shows: the session's project, a Settings › File search folder, a
     /// recent project, or any folder. Picking one pins it until "back to project" or a session switch.
     private var rootPicker: some View {
-        let extra = SessionCoordinator.shared.settings.fileSearchRoots
-        let recents = RecentProjectsStore.load()
-        return HStack(spacing: 4) {
+        HStack(spacing: 4) {
             Menu {
-                Button("Project: \((context.projectRoot as NSString).lastPathComponent)") { context.onPickRoot?(nil) }
-                    .disabled(context.pinnedRoot == nil)
-                if !extra.isEmpty {
-                    Section("File search folders") {
-                        ForEach(extra, id: \.self) { root in Button(root) { context.onPickRoot?(root) } }
-                    }
-                }
-                let others = recents.filter { $0 != context.projectRoot && !extra.contains($0) }
-                if !others.isEmpty {
-                    Section("Recent projects") {
-                        ForEach(others, id: \.self) { root in Button(root) { context.onPickRoot?(root) } }
-                    }
-                }
-                Divider()
-                Button("Pasted Images Folder…") {
-                    context.onPickRoot?(KouenPaths.pastedImagesDirectory.path)
-                }
-                Button("Choose Folder…") {
-                    let panel = NSOpenPanel()
-                    panel.canChooseFiles = false
-                    panel.canChooseDirectories = true
-                    if panel.runModal() == .OK, let url = panel.url { context.onPickRoot?(url.path) }
-                }
+                rootMenuItems
             } label: {
                 Label((context.rootPath as NSString).lastPathComponent,
                       systemImage: context.pinnedRoot == nil ? "folder" : "pin.fill")
@@ -289,10 +265,55 @@ struct FileTreeSwiftUIView: View {
         .padding(.top, 4)
     }
 
+    @ViewBuilder
+    private var rootMenuItems: some View {
+        let extra = SessionCoordinator.shared.settings.fileSearchRoots
+        let recents = RecentProjectsStore.load()
+        Button("Project: \((context.projectRoot as NSString).lastPathComponent)") { context.onPickRoot?(nil) }
+            .disabled(context.pinnedRoot == nil)
+        if !extra.isEmpty {
+            Section("File search folders") {
+                ForEach(extra, id: \.self) { root in Button(root) { context.onPickRoot?(root) } }
+            }
+        }
+        let others = recents.filter { $0 != context.projectRoot && !extra.contains($0) }
+        if !others.isEmpty {
+            Section("Recent projects") {
+                ForEach(others, id: \.self) { root in Button(root) { context.onPickRoot?(root) } }
+            }
+        }
+        Divider()
+        Button("Pasted Images Folder…") {
+            context.onPickRoot?(KouenPaths.pastedImagesDirectory.path)
+        }
+        Button("Choose Folder…") {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            if panel.runModal() == .OK, let url = panel.url { context.onPickRoot?(url.path) }
+        }
+    }
+
+    private var shownBranch: String? { gitBranch.flatMap { $0.isEmpty ? nil : $0 } }
+
+    /// The side panel names the branch on top instead of the folder, which the session already
+    /// says. The folder shows when it is another one than the session's, or has no branch.
+    private var branchOnTop: String? {
+        SidebarSessionRowMenu.sessionFirstAtLaunch && context.pinnedRoot == nil ? shownBranch : nil
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
-                rootPicker
+                if let branchOnTop {
+                    branchChip(branchOnTop)
+                        .contextMenu { rootMenuItems }
+                        .help(context.rootPath)
+                        .padding(.horizontal, KouenDesign.Spacing.sm)
+                        .padding(.top, KouenDesign.Spacing.xs)
+                } else {
+                    rootPicker
+                }
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11))
@@ -329,8 +350,8 @@ struct FileTreeSwiftUIView: View {
 
             ScrollViewReader { proxy in
                 List {
-                    if let gitBranch, !gitBranch.isEmpty {
-                        branchChip(gitBranch)
+                    if branchOnTop == nil, let shownBranch {
+                        branchChip(shownBranch)
                     }
                     if !pastedImageNodes.isEmpty && trimmedSearchText.isEmpty {
                         pastedImagesSection

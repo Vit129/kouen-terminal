@@ -14,6 +14,11 @@ final class FilePreviewCoordinator {
 
     let sessionFirstLayout: Bool
     let workbench: WorkbenchLayoutController?
+    /// The terminal tab on screen and the folder its active pane is in.
+    var activeTabAndCWD: (() -> (tabID: String, cwd: String)?)?
+    private var contentLoad: Task<Void, Never>?
+    /// Sessions from mobile and Desktop that were not opened yet.
+    var historyCount: (() -> Int)?
     var onRequestCloseBrowserSection: (() -> Void)?
 
     // One FileTabManager per terminal tab so file previews opened in one tab never appear in another.
@@ -98,7 +103,8 @@ final class FilePreviewCoordinator {
                 switch section {
                 case .files: return self.fileTabManager.openTabs.count
                 case .changes: return self.currentTabID.flatMap { self.changedFileCounts[$0] }
-                case .checks, .browser: return nil
+                case .history: return self.historyCount?()
+                case .checks, .browser, .automations: return nil
                 }
             }
         } else {
@@ -201,9 +207,13 @@ final class FilePreviewCoordinator {
     /// Shows the file tree and whatever files are open, also when none is.
     func openFilesSection() {
         guard let workbench else { return }
-        ensureFilesContentView()
-        workbench.setContentView(filesContentView, for: .files)
+        openFilesContent()
         workbench.open(.files, select: true)
+    }
+
+    private func openFilesContent() {
+        ensureFilesContentView()
+        workbench?.setContentView(filesContentView, for: .files)
         updateFilesPlaceholder()
     }
 
@@ -213,12 +223,16 @@ final class FilePreviewCoordinator {
 
     func openChecks(tabID: String, cwd: String) {
         guard let workbench else { return }
+        mountChecks(tabID: tabID, cwd: cwd)
+        workbench.open(.checks, select: true)
+    }
+
+    private func mountChecks(tabID: String, cwd: String) {
         let host = checksViewsByTab[tabID]
             ?? NSHostingView(rootView: ReviewChecksView(cwd: cwd, draft: reviewDraft(forTabID: tabID, cwd: cwd)))
         host.sizingOptions = []
         checksViewsByTab[tabID] = host
-        workbench.setContentView(host, for: .checks)
-        workbench.open(.checks, select: true)
+        workbench?.setContentView(host, for: .checks)
     }
 
     private func closeChecks() {
@@ -241,11 +255,36 @@ final class FilePreviewCoordinator {
         openReviewChanges(tabID: tabID, cwd: cwd, activate: !isEditing)
     }
 
+    private func mountReviewChanges(tabID: String, cwd: String) {
+        let host = reviewViewsByTab[tabID] ?? makeReviewHostingView(tabID: tabID, cwd: cwd)
+        reviewViewsByTab[tabID] = host
+        workbench?.setContentView(host, for: .changes)
+    }
+
+    /// The panel stays on its section when the session changes, so that section may have nothing
+    /// loaded yet. Git and GitHub are asked only once the user stays, not for every session
+    /// passed on the way.
+    private func loadShownSection() {
+        contentLoad?.cancel()
+        guard let workbench, let tabID = currentTabID, let section = workbench.currentState.visibleSection,
+              workbench.contentView(for: section) == nil else { return }
+        if section == .files { return openFilesContent() }
+        guard section == .changes || section == .checks else { return }
+        contentLoad = Task { [weak self] in
+            try? await Task.sleep(for: SectionLoadDelay.afterSwitch)
+            guard !Task.isCancelled, let self, let active = activeTabAndCWD?(),
+                  active.tabID == tabID, currentTabID == tabID else { return }
+            if section == .changes {
+                mountReviewChanges(tabID: tabID, cwd: active.cwd)
+            } else {
+                mountChecks(tabID: tabID, cwd: active.cwd)
+            }
+        }
+    }
+
     private func openReviewChanges(tabID: String, cwd: String, activate: Bool) {
         if let workbench {
-            let host = reviewViewsByTab[tabID] ?? makeReviewHostingView(tabID: tabID, cwd: cwd)
-            reviewViewsByTab[tabID] = host
-            workbench.setContentView(host, for: .changes)
+            mountReviewChanges(tabID: tabID, cwd: cwd)
             workbench.open(.changes, select: activate)
             persistEditorState()
             return
@@ -343,6 +382,8 @@ final class FilePreviewCoordinator {
             closeReviewChanges()
         case .checks:
             closeChecks()
+        case .history, .automations:
+            workbench?.close(section)
         case .browser:
             if let onRequestCloseBrowserSection {
                 onRequestCloseBrowserSection()
@@ -498,6 +539,7 @@ final class FilePreviewCoordinator {
             } else {
                 refreshTabBarDirtyState()
             }
+            loadShownSection()
             return
         }
 
@@ -569,6 +611,7 @@ final class FilePreviewCoordinator {
 
         let editor = FileEditorView(frame: .zero)
         editor.translatesAutoresizingMaskIntoConstraints = false
+        if workbench != nil { editor.enableChanges() }
         host.addSubview(editor)
         editor.onDirtyChange = { [weak self] in self?.refreshTabBarDirtyState() }
         editor.confirmOverwriteExternalChange = { [weak self] name in
