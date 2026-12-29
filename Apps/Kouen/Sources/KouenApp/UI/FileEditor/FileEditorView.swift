@@ -52,6 +52,10 @@ final class FileEditorView: NSView {
     private(set) var hasExternalDiskChange = false
     /// Notice text recorded when an external change is detected while dirty.
     private(set) var externalChangeNotice: String?
+    /// Counts loads, so a read that finishes late cannot replace newer content.
+    private var loadGeneration = 0
+    /// True while a newly opened file is being read: the views still hold the previous file's text.
+    private var isAwaitingContent = false
     /// Asks before overwriting a file that changed on disk. Override in tests to avoid modal alerts.
     var confirmOverwriteExternalChange: @MainActor (String) -> Bool = { FileEditorView.defaultConfirmOverwriteExternalChange(fileName: $0) }
     /// Notifies the user when an external change is detected while dirty.
@@ -93,6 +97,7 @@ final class FileEditorView: NSView {
     /// read-only WKWebView render) — nothing to be dirty about otherwise.
     /// Edits made in text mode stay unsaved while the preview or table shows.
     var isDirty: Bool {
+        guard !isAwaitingContent else { return false }
         if isShowingMarkdownPreview || isShowingTable { return currentMarkdownRaw != savedRaw }
         return isShowingSyntaxView && syntaxView.isDirty
     }
@@ -145,6 +150,9 @@ final class FileEditorView: NSView {
         }
         let isReloadingSamePath = filePath == cleanPath
         filePath = cleanPath
+        loadGeneration += 1
+        let holdsAnotherFile = !isReloadingSamePath || isAwaitingContent
+        isAwaitingContent = false
         if !isReloadingSamePath {
             partialWindow = PartialFileReader.initialWindow
             setPart(nil)
@@ -179,17 +187,7 @@ final class FileEditorView: NSView {
             externalChangeNotice = unsaved.externalChangeNotice
 
             let diskText = FileEditorPersistence.load(from: url).flatMap { String(data: $0, encoding: .utf8) }
-            if diskText == nil || diskText != unsaved.savedBaseline {
-                if !hasExternalDiskChange {
-                    hasExternalDiskChange = true
-                    let name = (cleanPath as NSString).lastPathComponent
-                    let message = diskText == nil
-                        ? "\(name) changed or was removed on disk — unsaved edits kept"
-                        : "\(name) changed on disk — unsaved edits kept"
-                    externalChangeNotice = message
-                    onExternalChangeNotice(message)
-                }
-            }
+            noteDiskText(diskText)
 
             applyLoadedContent(
                 contents: unsaved.text,
@@ -217,6 +215,7 @@ final class FileEditorView: NSView {
         guard size <= Self.maxPreviewBytes else {
             // Until the part arrives the view may still hold the previous file's text.
             syntaxView.isReadOnly = true
+            isAwaitingContent = holdsAnotherFile
             loadPart(url: url, ext: ext, cleanPath: cleanPath, isReloadingSamePath: isReloadingSamePath)
             return
         }
@@ -242,6 +241,9 @@ final class FileEditorView: NSView {
         }
 
         // Heavy files (> 128 KB up to 5 MB): read & decode asynchronously off the main thread
+        isAwaitingContent = holdsAnotherFile
+        syntaxView.isReadOnly = holdsAnotherFile
+        let generation = loadGeneration
         Task { @MainActor [weak self, cleanPath, ext, url, isReloadingSamePath] in
             let result = await Task.detached(priority: .userInitiated) { () -> (contents: String?, isBinary: Bool) in
                 guard let data = FileEditorPersistence.load(from: url) else {
@@ -253,7 +255,14 @@ final class FileEditorView: NSView {
                 return (contents: contents, isBinary: false)
             }.value
 
-            guard let self, self.filePath == cleanPath else { return }
+            guard let self, self.loadGeneration == generation else { return }
+            // Typed while the same file was being read again: the edits win.
+            if self.isDirty {
+                self.noteDiskText(result.contents)
+                return
+            }
+            self.isAwaitingContent = false
+            self.syntaxView.isReadOnly = false
 
             if result.isBinary {
                 self.showMessage("Binary file — cannot preview.")
@@ -383,11 +392,13 @@ final class FileEditorView: NSView {
     private func loadPart(url: URL, ext: String, cleanPath: String, isReloadingSamePath: Bool, keepEnd: Bool = false) {
         let window = partialWindow
         let edge = PartialFileReader.edge(forExtension: ext)
+        let generation = loadGeneration
         Task { @MainActor [weak self] in
             let result = await Task.detached(priority: .userInitiated) {
                 Result { try PartialFileReader.read(url, edge: edge, maxBytes: window) }
             }.value
-            guard let self, self.filePath == cleanPath, self.partialWindow == window else { return }
+            guard let self, self.loadGeneration == generation, self.partialWindow == window else { return }
+            self.isAwaitingContent = false
             switch result {
             case .failure:
                 self.setPart(nil)
@@ -438,7 +449,7 @@ final class FileEditorView: NSView {
 
         syntaxView.translatesAutoresizingMaskIntoConstraints = false
         syntaxView.onSave = { [weak self] text in
-            guard let self, !self.filePath.isEmpty else { return false }
+            guard let self, !self.filePath.isEmpty, !self.isAwaitingContent else { return false }
             let name = (self.filePath as NSString).lastPathComponent
             let expanded = Self.resolveSavePath(self.filePath)
             let url = URL(fileURLWithPath: expanded).resolvingSymlinksInPath()
@@ -933,26 +944,26 @@ final class FileEditorView: NSView {
             return
         }
         if isDirty && !isPartial {
-            let diskText = FileEditorPersistence.load(from: url).flatMap { String(data: $0, encoding: .utf8) }
-            if let diskText, diskText == savedRaw {
-                return
-            }
-            if !hasExternalDiskChange {
-                hasExternalDiskChange = true
-                let name = (cleanPath as NSString).lastPathComponent
-                let message = diskText == nil
-                    ? "\(name) changed or was removed on disk — unsaved edits kept"
-                    : "\(name) changed on disk — unsaved edits kept"
-                externalChangeNotice = message
-                onExternalChangeNotice(message)
-            }
-            // Re-arm watcher because atomic writes rename a new file over the watched fd.
+            // Re-arm first: an atomic write renames a new file over the watched fd, even with the same text.
             startWatching(cleanPath: cleanPath, expanded: expanded, url: url)
+            noteDiskText(FileEditorPersistence.load(from: url).flatMap { String(data: $0, encoding: .utf8) })
             return
         }
         hasExternalDiskChange = false
         externalChangeNotice = nil
         load(path: cleanPath)
+    }
+
+    /// Records, and tells the user once, that the file changed under unsaved edits. `nil` means unreadable.
+    private func noteDiskText(_ diskText: String?) {
+        guard diskText != savedRaw, !hasExternalDiskChange else { return }
+        hasExternalDiskChange = true
+        let name = (filePath as NSString).lastPathComponent
+        let message = diskText == nil
+            ? "\(name) changed or was removed on disk — unsaved edits kept"
+            : "\(name) changed on disk — unsaved edits kept"
+        externalChangeNotice = message
+        onExternalChangeNotice(message)
     }
 
     private func diskContentDiffersFromSaved(url: URL) -> Bool {

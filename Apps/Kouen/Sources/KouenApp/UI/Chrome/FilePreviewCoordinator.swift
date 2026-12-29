@@ -67,10 +67,11 @@ final class FilePreviewCoordinator {
     // MARK: - File Tab API
 
     func openFileTab(path: String) {
-        let alreadyActive = fileTabManager.activeTab()?.path == path
-            && fileEditorView != nil
+        // A clean file is read again: it may have been unreadable, or missing, the first time.
+        let holdsActiveEdits = fileTabManager.activeTab()?.path == path
             && fileEditorView?.filePath == path
-        if alreadyActive {
+            && fileEditorView?.isDirty == true
+        if holdsActiveEdits {
             showReviewView(false)
             fileEditorView?.focusActiveView()
             return
@@ -291,7 +292,7 @@ final class FilePreviewCoordinator {
             fileEditorView?.focusActiveView()
             return
         }
-        if id == fileTabManager.activeFileTabID && fileEditorView != nil {
+        if id == fileTabManager.activeFileTabID && fileEditorView?.isDirty == true {
             fileEditorView?.focusActiveView()
             return
         }
