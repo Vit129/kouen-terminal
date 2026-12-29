@@ -32,6 +32,7 @@ final class MainSplitViewController: NSViewController {
     private let sidebarToggle = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
     private let previousSessionButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
     private let nextSessionButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
+    let searchButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
     private var headerGroupLeadingConstraint: NSLayoutConstraint?
     // params valid while sidebarDisplayLink is non-nil
     private var _sidebarStart: CGFloat = 0
@@ -661,10 +662,10 @@ final class MainSplitViewController: NSViewController {
 
     private var collapsedTabBarInset: CGFloat {
         // title label + sidebar/history toggles + 6pt gaps.
-        // +56 = previousSessionButton + nextSessionButton (26pt each + 2pt gap, ×2) — without
+        // +84 = previous, next and search buttons (26pt each + 2pt gap, ×3) — without
         // this, the collapsed-sidebar tab bar's leading inset stays too narrow and slides on top
-        // of nextSessionButton, covering it and stealing its clicks.
-        effectiveHeaderLeading + appTitleWidth + 26 + 28 + 56 + 12
+        // of the last button, covering it and stealing its clicks.
+        effectiveHeaderLeading + appTitleWidth + 26 + 28 + 84 + 12
     }
 
     /// Inset the tab bar by however much of the top-left header group the sidebar doesn't cover:
@@ -731,10 +732,18 @@ final class MainSplitViewController: NSViewController {
         nextSessionButton.setSymbol("chevron.right", accessibilityDescription: "Next Session", pointSize: 12, weight: .medium)
         nextSessionButton.toolTip = "Next Session (⌘⇧])"
 
+        searchButton.target = self
+        searchButton.action = #selector(searchButtonClicked)
+        searchButton.translatesAutoresizingMaskIntoConstraints = false
+        searchButton.setSymbol("magnifyingglass", accessibilityDescription: "Search Everything", pointSize: 12, weight: .medium)
+        searchButton.toolTip = "Search Everything (\(BannerShortcutRegistry.commandPalette.displayKey))"
+        searchButton.setAccessibilityIdentifier("btn_search_mainWindow")
+
         headerGroup.addSubview(appTitleLabel)
         headerGroup.addSubview(sidebarToggle)
         headerGroup.addSubview(previousSessionButton)
         headerGroup.addSubview(nextSessionButton)
+        headerGroup.addSubview(searchButton)
 
         view.addSubview(headerGroup)
 
@@ -764,7 +773,12 @@ final class MainSplitViewController: NSViewController {
             nextSessionButton.centerYAnchor.constraint(equalTo: headerGroup.centerYAnchor),
             nextSessionButton.widthAnchor.constraint(equalToConstant: 26),
             nextSessionButton.heightAnchor.constraint(equalToConstant: 26),
-            nextSessionButton.trailingAnchor.constraint(equalTo: headerGroup.trailingAnchor),
+
+            searchButton.leadingAnchor.constraint(equalTo: nextSessionButton.trailingAnchor, constant: 2),
+            searchButton.centerYAnchor.constraint(equalTo: headerGroup.centerYAnchor),
+            searchButton.widthAnchor.constraint(equalToConstant: 26),
+            searchButton.heightAnchor.constraint(equalToConstant: 26),
+            searchButton.trailingAnchor.constraint(equalTo: headerGroup.trailingAnchor),
         ])
         updateSidebarToggleIcon()
     }
@@ -793,6 +807,10 @@ final class MainSplitViewController: NSViewController {
 
     @objc private func toggleSidebarPositionFromMenu() {
         toggleSidebarPosition()
+    }
+
+    @objc private func searchButtonClicked() {
+        CommandPaletteController.present(relativeTo: view.window, from: searchButton)
     }
 
     @objc private func toggleSidebarButtonClicked() {

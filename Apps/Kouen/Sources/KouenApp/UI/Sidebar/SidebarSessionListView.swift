@@ -410,6 +410,14 @@ private struct SidebarGroupHeaderRow: View {
 
             ProjectAddMenu(scope: .group(name: name, id: id), onSelect: onAdd)
 
+            // The old layout refreshes from the Projects header.
+            if SidebarSessionRowMenu.sessionFirstAtLaunch {
+                RefreshProjectsButton(identifier: "btn_refreshProjects-\(id)_projectsSidebar") {
+                    await model.refreshProjects()
+                }
+                .frame(width: 20, height: 20)
+            }
+
             Menu {
                 Button("Browse folder…") { onAdd(.browse) }
                 Button("Review Moved Repositories…") { onReviewMoves() }

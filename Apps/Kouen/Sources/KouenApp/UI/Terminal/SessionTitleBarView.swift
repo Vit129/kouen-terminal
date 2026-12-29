@@ -70,7 +70,8 @@ struct SessionTitleBarBody: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            TitleBarSearchField(isCompact: isCompact)
+            // A narrow window keeps the search button beside the window controls.
+            if !isCompact { TitleBarSearchField() }
 
             HStack(spacing: KouenDesign.Spacing.xs) {
                 if let summary = model.activeSessionID.flatMap({ resourcePoller.summary(for: $0) }) {

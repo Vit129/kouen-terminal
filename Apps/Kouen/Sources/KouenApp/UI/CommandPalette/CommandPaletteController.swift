@@ -52,7 +52,7 @@ private final class PalettePanel: NSPanel {
 enum CommandPaletteController {
     private static var panel: NSPanel?
     private static var windowDelegate: PaletteWindowDelegate?
-    /// The search field of the title bar. The window drops out of it.
+    /// The search field of the title bar, gone while the window is narrow.
     static weak var searchField: NSView?
 
     fileprivate static func clearReferences() {
@@ -87,7 +87,7 @@ enum CommandPaletteController {
         case grep(query: String, isRegex: Bool = false)
     }
 
-    static func present(relativeTo parent: NSWindow?, mode: PaletteMode = .normal) {
+    static func present(relativeTo parent: NSWindow?, mode: PaletteMode = .normal, from source: NSView? = nil) {
         // ⌘P in the open window: the window it belongs to, not itself.
         let parent = parent is PalettePanel ? NSApp.mainWindow : parent
         panel?.close()
@@ -142,11 +142,12 @@ enum CommandPaletteController {
         panel.delegate = delegate
         windowDelegate = delegate
 
-        // Under the search field; without one, centered on the parent window. With no parent the
+        // Under what was clicked, else the search field or button; without one, centered on the parent window. With no parent the
         // screen center keeps it usable from an empty-app launch. Origins are rounded so the
         // borderless panel lands on whole points (no half-pixel blur on its text).
-        if let field = searchField, let window = field.window, window === parent, window.isVisible {
-            let anchor = window.convertToScreen(field.convert(field.bounds, to: nil))
+        let anchors = [source, searchField, split(of: parent)?.searchButton].compactMap(\.self)
+        if let origin = anchors.first(where: { $0.window === parent }), let window = origin.window, window.isVisible {
+            let anchor = window.convertToScreen(origin.convert(origin.bounds, to: nil))
             let visible = window.screen?.visibleFrame ?? window.frame
             let x = min(max(anchor.midX - panel.frame.width / 2, visible.minX), visible.maxX - panel.frame.width)
             panel.setFrameOrigin(NSPoint(

@@ -5,8 +5,6 @@ import SwiftUI
 /// Looks like a field and opens the search window (⌘P) under itself.
 @MainActor
 struct TitleBarSearchField: View {
-    let isCompact: Bool
-
     var body: some View {
         let c = KouenDesign.chrome
         let shortcut = BannerShortcutRegistry.commandPalette.displayKey
@@ -16,19 +14,17 @@ struct TitleBarSearchField: View {
         } label: {
             HStack(spacing: KouenDesign.Spacing.sm) {
                 Image(systemName: "magnifyingglass")
-                if !isCompact {
-                    Text("Search")
-                    Spacer(minLength: 0)
-                    Text(shortcut)
-                }
+                Text("Search")
+                Spacer(minLength: 0)
+                Text(shortcut)
             }
             .font(KouenDesign.Typography.SUI.caption)
             .foregroundStyle(Color(c.textTertiary))
-            .padding(.horizontal, isCompact ? 0 : KouenDesign.Spacing.md)
-            .frame(width: isCompact ? KouenDesign.tabPillHeight : 240, height: KouenDesign.tabPillHeight)
+            .padding(.horizontal, KouenDesign.Spacing.md)
+            .frame(width: 240, height: KouenDesign.tabPillHeight)
             .background(
                 RoundedRectangle(cornerRadius: KouenDesign.Radius.control, style: .continuous)
-                    .fill(Color(c.textPrimary).opacity(isCompact ? 0 : 0.06))
+                    .fill(Color(c.textPrimary).opacity(0.06))
             )
             .contentShape(Rectangle())
         }
