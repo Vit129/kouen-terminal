@@ -539,8 +539,9 @@ public final class TerminalHostView: NSView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window?.firstResponder !== nativeView {
-            window?.makeFirstResponder(nativeView)
+        guard let window else { return }
+        if window.firstResponder === window || window.firstResponder == nil {
+            window.makeFirstResponder(nativeView)
         }
     }
 
