@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import KouenCore
 import KouenIPC
@@ -22,6 +23,7 @@ final class NeedYouModel {
 
     private(set) var items: [NeedYouItem] = []
     private(set) var entryStates: [TabID: EntryState] = [:]
+    private(set) var dirtyStates: [TabID: Bool] = [:]
     var isPopoverPresented = false
 
     @ObservationIgnored private let readScreen: @MainActor (SurfaceID) async -> String?
@@ -29,22 +31,31 @@ final class NeedYouModel {
     @ObservationIgnored private let openTerminal: @MainActor (NeedYouItem) -> Void
     @ObservationIgnored private let nameForTab: @MainActor (Tab) -> SessionName
     @ObservationIgnored let now: @MainActor () -> Date
+    @ObservationIgnored private let checkDirty: @MainActor (String) async -> Bool
+    @ObservationIgnored private let openChangesSection: @MainActor (NeedYouItem) -> Void
 
     @ObservationIgnored private var readGenerations: [TabID: Int] = [:]
     @ObservationIgnored private var readTasks: [TabID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var nextDirtyGeneration = 0
+    @ObservationIgnored private var dirtyGenerations: [TabID: Int] = [:]
+    @ObservationIgnored private var dirtyTasks: [TabID: Task<Void, Never>] = [:]
 
     init(
         readScreen: @escaping @MainActor (SurfaceID) async -> String?,
         sendData: @escaping @MainActor (SurfaceID, Data, WriteOrigin) async -> Bool,
         openTerminal: @escaping @MainActor (NeedYouItem) -> Void,
         nameForTab: @escaping @MainActor (Tab) -> SessionName = { tabSessionName($0) },
-        now: @escaping @MainActor () -> Date = { Date() }
+        now: @escaping @MainActor () -> Date = { Date() },
+        checkDirty: @escaping @MainActor (String) async -> Bool = { _ in false },
+        openChangesSection: @escaping @MainActor (NeedYouItem) -> Void = { _ in }
     ) {
         self.readScreen = readScreen
         self.sendData = sendData
         self.openTerminal = openTerminal
         self.nameForTab = nameForTab
         self.now = now
+        self.checkDirty = checkDirty
+        self.openChangesSection = openChangesSection
     }
 
     static func live() -> NeedYouModel {
@@ -80,12 +91,39 @@ final class NeedYouModel {
                     coord.selectWorkspace(item.workspaceID)
                     coord.selectTab(workspaceID: item.workspaceID, tabID: item.tabID)
                 }
+            },
+            checkDirty: { cwd in
+                guard SidebarSessionRowMenu.sessionFirstAtLaunch, !cwd.isEmpty, !Task.isCancelled else {
+                    return false
+                }
+                let job = Task.detached(priority: .utility) {
+                    guard !Task.isCancelled else { return false }
+                    return WorktreeManager().isDirty(worktreePath: cwd)
+                }
+                return await withTaskCancellationHandler {
+                    await job.value
+                } onCancel: {
+                    job.cancel()
+                }
+            },
+            openChangesSection: { item in
+                let windows = [NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 } + NSApp.windows
+                for window in windows {
+                    if let split = window.contentViewController as? MainSplitViewController {
+                        split.contentVC.openChangesSection(for: item.tabID)
+                        return
+                    }
+                }
             }
         )
     }
 
     func state(for item: NeedYouItem) -> EntryState {
         entryStates[item.tabID] ?? EntryState()
+    }
+
+    func isDirty(for item: NeedYouItem) -> Bool? {
+        dirtyStates[item.tabID]
     }
 
     func update(from snapshot: SessionSnapshot) {
@@ -96,16 +134,26 @@ final class NeedYouModel {
         for removedID in readTasks.keys where !liveIDs.contains(removedID) {
             readTasks.removeValue(forKey: removedID)?.cancel()
         }
+        for removedID in dirtyTasks.keys where !liveIDs.contains(removedID) {
+            dirtyTasks.removeValue(forKey: removedID)?.cancel()
+        }
         entryStates = entryStates.filter { liveIDs.contains($0.key) }
         readGenerations = readGenerations.filter { liveIDs.contains($0.key) }
+        dirtyStates = dirtyStates.filter { liveIDs.contains($0.key) }
+        dirtyGenerations = dirtyGenerations.filter { liveIDs.contains($0.key) }
 
         var changedItems: [NeedYouItem] = []
+        var dirtyChangedItems: [NeedYouItem] = []
         for item in newItems {
-            if previousByID[item.id]?.signature != item.signature {
+            let previous = previousByID[item.id]
+            if previous?.signature != item.signature {
                 changedItems.append(item)
                 if entryStates[item.id] != nil {
                     entryStates[item.id] = EntryState()
                 }
+            }
+            if (previous?.cwd != item.cwd) || (dirtyStates[item.id] == nil && dirtyTasks[item.id] == nil) {
+                dirtyChangedItems.append(item)
             }
         }
 
@@ -117,11 +165,15 @@ final class NeedYouModel {
         // Closes after the last answer; a panel the user opened while empty stays open.
         if hadItems && newItems.isEmpty && isPopoverPresented {
             isPopoverPresented = false
+            cancelAllDirtyChecks()
         }
 
         guard isPopoverPresented else { return }
         for item in changedItems {
             refreshScreen(for: item)
+        }
+        for item in dirtyChangedItems {
+            refreshDirty(for: item)
         }
     }
 
@@ -131,18 +183,26 @@ final class NeedYouModel {
         if presented {
             for item in items {
                 refreshScreen(for: item)
+                refreshDirty(for: item)
             }
         } else {
             for task in readTasks.values {
                 task.cancel()
             }
             readTasks.removeAll()
+            cancelAllDirtyChecks()
         }
     }
 
     func open(_ item: NeedYouItem) {
         setPopoverPresented(false)
         openTerminal(item)
+    }
+
+    func openChanges(_ item: NeedYouItem) {
+        setPopoverPresented(false)
+        openTerminal(item)
+        openChangesSection(item)
     }
 
     func respond(to item: NeedYouItem, allow: Bool) async {
@@ -245,6 +305,43 @@ final class NeedYouModel {
               items.contains(where: { $0.tabID == item.tabID })
         else { return }
         applyScreen(screen, to: item)
+    }
+
+    private func refreshDirty(for item: NeedYouItem) {
+        dirtyTasks.removeValue(forKey: item.tabID)?.cancel()
+        dirtyStates.removeValue(forKey: item.tabID)
+        guard isPopoverPresented else { return }
+        guard !item.cwd.isEmpty else {
+            dirtyStates[item.tabID] = false
+            return
+        }
+
+        nextDirtyGeneration += 1
+        let generation = nextDirtyGeneration
+        let cwd = item.cwd
+        let check = checkDirty
+        dirtyGenerations[item.tabID] = generation
+
+        dirtyTasks[item.tabID] = Task { @MainActor [weak self] in
+            let dirty = await check(cwd)
+            guard !Task.isCancelled,
+                  let self,
+                  self.isPopoverPresented,
+                  self.dirtyGenerations[item.tabID] == generation,
+                  self.items.contains(where: { $0.tabID == item.tabID && $0.cwd == cwd })
+            else { return }
+            self.dirtyTasks.removeValue(forKey: item.tabID)
+            self.dirtyStates[item.tabID] = dirty
+        }
+    }
+
+    private func cancelAllDirtyChecks() {
+        for task in dirtyTasks.values {
+            task.cancel()
+        }
+        dirtyTasks.removeAll()
+        dirtyGenerations.removeAll()
+        dirtyStates.removeAll()
     }
 
     private func applyScreen(_ screen: String?, to item: NeedYouItem) {

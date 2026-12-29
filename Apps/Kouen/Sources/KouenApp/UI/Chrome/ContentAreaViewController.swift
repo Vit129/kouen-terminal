@@ -53,6 +53,17 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
             )
         }
     }
+    /// Switches the side panel to `tabID` before `snapshotChanged` arrives, then shows Changes without toggling it closed.
+    func openChangesSection(for tabID: TabID) {
+        guard sessionFirstLayout, let workbench = filePreview.workbench else { return }
+        guard let activeTab = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab, activeTab.id == tabID else { return }
+        workbench.withOneLayout {
+            sideBrowserHost?.prepareForTabSwitch(to: activeTab)
+            filePreview.switchToTab(tabID: activeTab.id.uuidString)
+        }
+        guard !workbench.isSectionVisible(.changes) else { return }
+        openSection(.changes)
+    }
     func resolveTerminalLinkPath(_ path: String) -> String? { filePreview.resolveTerminalLinkPath(path) }
     func closeFileTab(id: FileTabID) { filePreview.closeFileTab(id: id) }
     func selectFileTab(id: FileTabID) { filePreview.selectFileTab(id: id) }

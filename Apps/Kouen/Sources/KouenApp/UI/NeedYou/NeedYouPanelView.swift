@@ -95,8 +95,10 @@ private struct NeedYouPopoverContent: View {
                             NeedYouRowView(
                                 item: item,
                                 state: model.state(for: item),
+                                isDirty: model.isDirty(for: item),
                                 ageText: NeedYouLogic.formatAge(since: item.lastActivityAt, now: model.now()),
                                 onOpen: { model.open(item) },
+                                onOpenChanges: { model.openChanges(item) },
                                 onAllow: {
                                     Task { @MainActor in
                                         await model.respond(to: item, allow: true)
@@ -124,14 +126,17 @@ private struct NeedYouPopoverContent: View {
 private struct NeedYouRowView: View {
     let item: NeedYouItem
     let state: NeedYouModel.EntryState
+    let isDirty: Bool?
     let ageText: String?
     let onOpen: () -> Void
+    let onOpenChanges: () -> Void
     let onAllow: () -> Void
     let onDeny: () -> Void
 
     var body: some View {
         let c = KouenDesign.chrome
         let statusColor = Color(nsColor: item.status == .error ? c.danger : c.waiting)
+        let reason = NeedYouLogic.reasonLabel(status: item.status, hasPrompt: state.prompt != nil)
 
         VStack(alignment: .leading, spacing: KouenDesign.Spacing.sm) {
             HStack(spacing: KouenDesign.Spacing.sm) {
@@ -144,6 +149,12 @@ private struct NeedYouRowView: View {
                     .foregroundStyle(Color(nsColor: c.textPrimary))
                     .lineLimit(1)
                     .truncationMode(.tail)
+
+                Text(reason)
+                    .font(KouenDesign.Typography.SUI.caption)
+                    .foregroundStyle(Color(nsColor: c.textSecondary))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
 
                 Spacer(minLength: KouenDesign.Spacing.sm)
 
@@ -181,6 +192,14 @@ private struct NeedYouRowView: View {
             HStack(spacing: KouenDesign.Spacing.sm) {
                 Button("Open terminal", action: onOpen)
                     .buttonStyle(NeedYouSecondaryButtonStyle())
+
+                if NeedYouLogic.shouldShowChangesButton(
+                    isSessionFirstLayout: SidebarSessionRowMenu.sessionFirstAtLaunch,
+                    isDirty: isDirty
+                ) {
+                    Button("Changes", action: onOpenChanges)
+                        .buttonStyle(NeedYouSecondaryButtonStyle())
+                }
 
                 Spacer()
 

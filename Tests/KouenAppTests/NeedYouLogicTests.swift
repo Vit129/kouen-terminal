@@ -181,4 +181,21 @@ final class NeedYouLogicTests: XCTestCase {
         XCTAssertEqual(NeedYouLogic.formatAge(since: now.addingTimeInterval(-7200), now: now), "2h")
         XCTAssertEqual(NeedYouLogic.formatAge(since: now.addingTimeInterval(-172800), now: now), "2d")
     }
+
+    func testReasonLabelForErrorPromptAndFallback() {
+        XCTAssertEqual(NeedYouLogic.reasonLabel(status: .error, hasPrompt: false), "Failed")
+        XCTAssertEqual(NeedYouLogic.reasonLabel(status: .error, hasPrompt: true), "Failed")
+        XCTAssertEqual(NeedYouLogic.reasonLabel(status: .waiting, hasPrompt: true), "Needs approval")
+        XCTAssertEqual(NeedYouLogic.reasonLabel(status: .waiting, hasPrompt: false), "Waiting for you")
+        XCTAssertEqual(NeedYouLogic.reasonLabel(status: .running, hasPrompt: false), "Waiting for you")
+    }
+
+    func testShouldShowChangesButton() {
+        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: true, isDirty: nil))
+        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: true, isDirty: false))
+        XCTAssertTrue(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: true, isDirty: true))
+        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: false, isDirty: true))
+        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: false, isDirty: false))
+        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: false, isDirty: nil))
+    }
 }

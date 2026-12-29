@@ -18,6 +18,7 @@ struct NeedYouItem: Identifiable, Equatable, Sendable {
     let agentKind: AgentKind?
     let name: String
     let projectAndBranch: String?
+    let cwd: String
     let notificationText: String?
     let lastActivityAt: Date?
 
@@ -66,6 +67,7 @@ enum NeedYouLogic {
                         agentKind: target.agentKind,
                         name: sessionName.title,
                         projectAndBranch: sessionName.subtitle,
+                        cwd: tab.cwd,
                         notificationText: notification,
                         lastActivityAt: target.lastActivityAt
                     ))
@@ -93,6 +95,16 @@ enum NeedYouLogic {
                 return trimmedEnd.trimmingCharacters(in: .whitespaces).isEmpty ? nil : trimmedEnd
             }
         return Array(nonEmpty.suffix(limit))
+    }
+
+    static func reasonLabel(status: TabStatus, hasPrompt: Bool) -> String {
+        if status == .error { return "Failed" }
+        if hasPrompt { return "Needs approval" }
+        return "Waiting for you"
+    }
+
+    static func shouldShowChangesButton(isSessionFirstLayout: Bool, isDirty: Bool?) -> Bool {
+        isSessionFirstLayout && isDirty == true
     }
 
     static func formatAge(since date: Date?, now: Date) -> String? {

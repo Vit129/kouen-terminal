@@ -264,4 +264,183 @@ final class NeedYouModelTests: XCTestCase {
         XCTAssertTrue(state.screenLines.isEmpty)
         XCTAssertEqual(item.notificationText, "Build error")
     }
+
+    func testDirtyCheckDoesNotRunWhilePanelIsClosed() async {
+        var checkCount = 0
+        let model = NeedYouModel(
+            readScreen: { _ in nil },
+            sendData: { _, _, _ in true },
+            openTerminal: { _ in },
+            nameForTab: { SessionName(title: $0.title, subtitle: nil) },
+            checkDirty: { _ in
+                checkCount += 1
+                return true
+            }
+        )
+
+        model.update(from: makeSnapshot())
+        await Task.yield()
+
+        let item = model.items[0]
+        XCTAssertEqual(checkCount, 0)
+        XCTAssertNil(model.isDirty(for: item))
+        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: true, isDirty: model.isDirty(for: item)))
+    }
+
+    func testChangesButtonHiddenUntilKnownThenShownWhenDirty() async {
+        let started = expectation(description: "dirty check started")
+        var continuation: CheckedContinuation<Bool, Never>?
+        let model = NeedYouModel(
+            readScreen: { _ in nil },
+            sendData: { _, _, _ in true },
+            openTerminal: { _ in },
+            nameForTab: { SessionName(title: $0.title, subtitle: nil) },
+            checkDirty: { _ in
+                await withCheckedContinuation { cont in
+                    continuation = cont
+                    started.fulfill()
+                }
+            }
+        )
+
+        model.update(from: makeSnapshot())
+        let item = model.items[0]
+        model.setPopoverPresented(true)
+        await fulfillment(of: [started], timeout: 1.0)
+
+        XCTAssertNil(model.isDirty(for: item))
+        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: true, isDirty: model.isDirty(for: item)))
+
+        continuation?.resume(returning: true)
+        await waitUntil { model.isDirty(for: item) == true }
+
+        XCTAssertEqual(model.isDirty(for: item), true)
+        XCTAssertTrue(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: true, isDirty: model.isDirty(for: item)))
+    }
+
+    func testChangesButtonHiddenWhenClean() async {
+        let checked = expectation(description: "dirty check ran")
+        let model = NeedYouModel(
+            readScreen: { _ in nil },
+            sendData: { _, _, _ in true },
+            openTerminal: { _ in },
+            nameForTab: { SessionName(title: $0.title, subtitle: nil) },
+            checkDirty: { _ in
+                checked.fulfill()
+                return false
+            }
+        )
+
+        model.update(from: makeSnapshot())
+        let item = model.items[0]
+        model.setPopoverPresented(true)
+        await fulfillment(of: [checked], timeout: 1.0)
+        await waitUntil { model.isDirty(for: item) == false }
+
+        XCTAssertEqual(model.isDirty(for: item), false)
+        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: true, isDirty: model.isDirty(for: item)))
+    }
+
+    func testStaleDirtyResultAfterPanelCloseOrItemRemovalIsIgnored() async {
+        let firstStarted = expectation(description: "first dirty check started")
+        let secondStarted = expectation(description: "second dirty check started")
+        var continuations: [CheckedContinuation<Bool, Never>] = []
+        let model = NeedYouModel(
+            readScreen: { _ in nil },
+            sendData: { _, _, _ in true },
+            openTerminal: { _ in },
+            nameForTab: { SessionName(title: $0.title, subtitle: nil) },
+            checkDirty: { path in
+                guard path == "/tmp/demo" else { return false }
+                return await withCheckedContinuation { cont in
+                    continuations.append(cont)
+                    if continuations.count == 1 {
+                        firstStarted.fulfill()
+                    } else if continuations.count == 2 {
+                        secondStarted.fulfill()
+                    }
+                }
+            }
+        )
+
+        model.update(from: makeSnapshot())
+        let item = model.items[0]
+        model.setPopoverPresented(true)
+        await fulfillment(of: [firstStarted], timeout: 1.0)
+
+        model.setPopoverPresented(false)
+        continuations[0].resume(returning: true)
+        await Task.yield()
+        await Task.yield()
+        XCTAssertNil(model.isDirty(for: item))
+
+        // Reopen and remove the item while the second check is still in flight.
+        let otherSurface = SurfaceID()
+        let otherLeaf = PaneLeaf(
+            id: UUID(),
+            surfaceID: otherSurface,
+            surfaces: [PaneSurface(id: otherSurface, title: "Other")],
+            activeSurfaceID: otherSurface
+        )
+        let otherTab = KouenIPC.Tab(
+            id: UUID(),
+            title: "Other tab",
+            cwd: "/tmp/other",
+            status: .waiting,
+            rootPane: .leaf(otherLeaf),
+            agent: AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 11, activity: .awaiting, lastActivityAt: Date(timeIntervalSince1970: 200))
+        )
+        var snapshot = makeSnapshot()
+        let originalItemTabID = snapshot.workspaces[0].sessions[0].tabs[0].id
+        snapshot.workspaces[0].sessions[0].tabs.append(otherTab)
+        model.update(from: snapshot)
+        model.setPopoverPresented(true)
+        await fulfillment(of: [secondStarted], timeout: 1.0)
+
+        // Drop the original tab while the popover stays open for otherTab.
+        snapshot.workspaces[0].sessions[0].tabs.removeAll { $0.id == originalItemTabID }
+        model.update(from: snapshot)
+        XCTAssertTrue(model.isPopoverPresented)
+
+        continuations[1].resume(returning: true)
+        await Task.yield()
+        await Task.yield()
+        XCTAssertNil(model.dirtyStates[originalItemTabID])
+    }
+
+    func testOpenChangesClosesPanelOpensTerminalThenOpensChanges() {
+        var events: [String] = []
+        var modelRef: NeedYouModel?
+        let model = NeedYouModel(
+            readScreen: { _ in nil },
+            sendData: { _, _, _ in true },
+            openTerminal: {
+                XCTAssertEqual(modelRef?.isPopoverPresented, false)
+                events.append("terminal:\($0.tabID)")
+            },
+            nameForTab: { SessionName(title: $0.title, subtitle: nil) },
+            openChangesSection: {
+                XCTAssertEqual(modelRef?.isPopoverPresented, false)
+                events.append("changes:\($0.tabID)")
+            }
+        )
+        modelRef = model
+
+        model.update(from: makeSnapshot())
+        let item = model.items[0]
+        model.isPopoverPresented = true
+
+        model.openChanges(item)
+
+        XCTAssertFalse(model.isPopoverPresented)
+        XCTAssertEqual(events, ["terminal:\(item.tabID)", "changes:\(item.tabID)"])
+    }
+
+    private func waitUntil(timeout: TimeInterval = 1.0, _ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() && Date() < deadline {
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
 }
