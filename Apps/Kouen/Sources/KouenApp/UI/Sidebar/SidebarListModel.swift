@@ -425,7 +425,7 @@ final class SidebarListModel {
                 ))
                 if !isCollapsed {
                     for project in catProjects.sorted(by: { $0.path.lowercased() < $1.path.lowercased() }) {
-                        appendProjectAndSessions(project, into: &newRows)
+                        appendProjectAndSessions(project, into: &newRows, identity: identity)
                     }
                 }
             }
@@ -438,7 +438,7 @@ final class SidebarListModel {
                 newRows.append(.divider)
             }
             for project in uncategorized.sorted(by: { $0.path.lowercased() < $1.path.lowercased() }) {
-                appendProjectAndSessions(project, into: &newRows)
+                appendProjectAndSessions(project, into: &newRows, identity: identity)
             }
         } else {
             // Standalone repos without groups: render directly as project headers
@@ -454,7 +454,7 @@ final class SidebarListModel {
                 if let activeIdentity, activeIdentity == rootIdentity {
                     activeProject = entry
                 }
-                appendProjectAndSessions(entry, into: &newRows)
+                appendProjectAndSessions(entry, into: &newRows, identity: identity)
             }
         }
 
@@ -463,7 +463,13 @@ final class SidebarListModel {
         rows = newRows
     }
 
-    private func appendProjectAndSessions(_ project: ProjectEntry, into result: inout [SidebarSessionRow], preferredSession: SessionGroup? = nil) {
+    private func appendProjectAndSessions(
+        _ project: ProjectEntry,
+        into result: inout [SidebarSessionRow],
+        preferredSession: SessionGroup? = nil,
+        identity: (String) -> String
+    ) {
+        let projectIdentity = identity(project.path)
 
         // 1. Gather all active sessions belonging to this project
         let matchingSessions: [SessionGroup]
@@ -471,10 +477,16 @@ final class SidebarListModel {
             matchingSessions = [preferred]
         } else {
             matchingSessions = sessions.filter { sess in
-                if repoRootForSession(sess) == project.path { return true }
+                if identity(repoRootForSession(sess)) == projectIdentity { return true }
                 return sess.tabs.contains { tab in
-                    tab.cwd == project.path || tab.cwd.hasPrefix(project.path + "/")
-                        || tab.parentRepoPath == project.path
+                    let tabCWD = identity(tab.cwd)
+                    if tabCWD == projectIdentity || tabCWD.hasPrefix(projectIdentity + "/") {
+                        return true
+                    }
+                    if let parentRepo = tab.parentRepoPath, identity(parentRepo) == projectIdentity {
+                        return true
+                    }
+                    return false
                 }
             }
         }
@@ -506,12 +518,16 @@ final class SidebarListModel {
 
         let primary = rawWorktrees.first(where: \.isMain)
         let primaryPath = primary?.path ?? project.path
+        let primaryIdentity = identity(primaryPath)
         let primarySessions = matchingSessions.filter { session in
             guard let tab = session.activeTab else { return false }
-            if let worktreePath = tab.worktreePath { return worktreePath == primaryPath }
-            return (tab.cwd == primaryPath || tab.cwd.hasPrefix(primaryPath + "/"))
+            if let worktreePath = tab.worktreePath { return identity(worktreePath) == primaryIdentity }
+            let tabCWD = identity(tab.cwd)
+            return (tabCWD == primaryIdentity || tabCWD.hasPrefix(primaryIdentity + "/"))
                 && !rawWorktrees.contains { worktree in
-                    !worktree.isMain && (tab.cwd == worktree.path || tab.cwd.hasPrefix(worktree.path + "/"))
+                    guard !worktree.isMain else { return false }
+                    let wtIdentity = identity(worktree.path)
+                    return tabCWD == wtIdentity || tabCWD.hasPrefix(wtIdentity + "/")
                 }
         }
         // Wait for discovery before claiming this path is a primary checkout.
