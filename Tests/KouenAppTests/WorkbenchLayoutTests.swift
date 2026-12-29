@@ -220,4 +220,25 @@ final class WorkbenchLayoutTests: XCTestCase {
         XCTAssertTrue(terminal.isHidden)
         XCTAssertEqual(terminal.frame.width, width)
     }
+
+    @MainActor
+    func testNewSessionIsVisibleWhileAnotherSessionKeepsItsFullSizeSection() {
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 1400, height: 800))
+        let top = NSView(), terminal = NSView()
+        [top, terminal].forEach(container.addSubview)
+        let controller = WorkbenchLayoutController(containerView: container, terminalHost: terminal, topAnchorView: top)
+        controller.setupTerminalConstraints()
+        controller.switchToTab(tabID: "first")
+        controller.open(.files)
+        controller.toggleFull(.files)
+        XCTAssertTrue(terminal.isHidden)
+
+        controller.switchToTab(tabID: "new")
+        XCTAssertFalse(terminal.isHidden)
+        XCTAssertTrue(controller.currentState.openSections.isEmpty)
+
+        controller.switchToTab(tabID: "first")
+        XCTAssertEqual(controller.currentState.fullSection, .files)
+        XCTAssertTrue(terminal.isHidden)
+    }
 }

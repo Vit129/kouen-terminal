@@ -120,7 +120,8 @@ Steps 4-6 sit behind one setting, `sessionFirstLayout` (Settings › Appearance,
 - More than five open files, or a panel narrower than 420 pt, turns the file tabs into one drop-down that names the current file; files with the same name show their folder.
 - Placement and open items belong to the session. Switching sessions restores them; moving a section never reloads a page, loses unsaved text or drops a review comment.
 - Terminals keep running behind a full-size section; they are hidden, not closed.
-- Splitting (⌘D, ⌘⇧D) while a section is at full size only restores that section. The next press splits, so the user sees which terminal is about to be divided.
+- Splitting (⌘D, ⌘⇧D) while a section is at full size restores that section and splits in the same press. The user presses full size again if they still want it.
+- A new session (⌘T) is never covered by the full-size section of the session it was opened from; that session keeps its own layout. New terminals always go before Files, Changes and Browser, which stay last.
 - With the tab strip gone, everything it offered has another home: rename, pin, split, close and close others in the sidebar row's context menu, new session on the project row, reorder by dragging the sidebar row. The next/previous and number shortcuts do not change.
 
 ## Avoid
