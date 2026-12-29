@@ -41,6 +41,7 @@ public final class BrowserPaneView: NSView {
     internal let reloadStopButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     internal let urlTextField = SelectAllOnClickTextField()
     internal let closePaneButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+    internal let moveToSidePanelButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     internal let viewSourceButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     internal let darkModeButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     private var isWebDarkModeForced = false
@@ -68,6 +69,11 @@ public final class BrowserPaneView: NSView {
     public static var lastDesignModeInfo: [String: Any]?
     /// Called when user taps the close (×) button in the toolbar.
     public var onClosePaneRequested: (() -> Void)?
+    /// Called when user taps "Move to side panel" on a pulled-out browser pane.
+    public var onMoveToSidePanelRequested: (() -> Void)?
+    internal var showsMoveToSidePanelButton: Bool = false {
+        didSet { moveToSidePanelButton.isHidden = !showsMoveToSidePanelButton }
+    }
     /// Called when user taps "View Source" while showing a local .html/.htm file:// URL.
     public var onViewSourceRequested: ((URL) -> Void)?
 
@@ -348,7 +354,7 @@ public final class BrowserPaneView: NSView {
         closePaneButton.setAccessibilityIdentifier("browser-close-button")
         closePaneButton.toolTip = "Close Browser Pane"
 
-        for btn in [backButton, forwardButton, reloadStopButton, closePaneButton, viewSourceButton, darkModeButton, designModeButton] {
+        for btn in [backButton, forwardButton, reloadStopButton, closePaneButton, moveToSidePanelButton, viewSourceButton, darkModeButton, designModeButton] {
             btn.setContentHuggingPriority(.required, for: .horizontal)
             btn.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
@@ -365,6 +371,11 @@ public final class BrowserPaneView: NSView {
         configureNavigationButton(designModeButton, symbolName: "cursorarrow.square", action: #selector(designModeClicked))
         designModeButton.setAccessibilityIdentifier("browser-design-mode-button")
         designModeButton.toolTip = "Pick Element (DOM) — click any element (including iframes) to comment (select text or ⌥⌘M)"
+
+        configureNavigationButton(moveToSidePanelButton, symbolName: "rectangle.portrait.and.arrow.backward", action: #selector(moveToSidePanelClicked))
+        moveToSidePanelButton.setAccessibilityIdentifier("browser-move-to-side-panel-button")
+        moveToSidePanelButton.toolTip = "Move to side panel"
+        moveToSidePanelButton.isHidden = true
 
         // URL Text Field container & configuration
         let urlContainer = NSView()
@@ -414,7 +425,7 @@ public final class BrowserPaneView: NSView {
         trailingSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
         trailingSpacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
 
-        let toolbarStack = NSStackView(views: [backButton, forwardButton, reloadStopButton, leadingSpacer, urlContainer, trailingSpacer, viewSourceButton, darkModeButton, designModeButton, closePaneButton])
+        let toolbarStack = NSStackView(views: [backButton, forwardButton, reloadStopButton, leadingSpacer, urlContainer, trailingSpacer, viewSourceButton, darkModeButton, designModeButton, moveToSidePanelButton, closePaneButton])
         toolbarStack.orientation = .horizontal
         toolbarStack.spacing = 6
         toolbarStack.edgeInsets = NSEdgeInsets(top: 2, left: 2, bottom: 2, right: 8)
@@ -432,6 +443,7 @@ public final class BrowserPaneView: NSView {
             reloadStopButton.widthAnchor.constraint(equalToConstant: 24),
             darkModeButton.widthAnchor.constraint(equalToConstant: 24),
             designModeButton.widthAnchor.constraint(equalToConstant: 24),
+            moveToSidePanelButton.widthAnchor.constraint(equalToConstant: 24),
             closePaneButton.widthAnchor.constraint(equalToConstant: 24),
             urlContainer.widthAnchor.constraint(greaterThanOrEqualToConstant: 240),
             urlContainer.widthAnchor.constraint(lessThanOrEqualToConstant: 600),
@@ -1477,6 +1489,8 @@ public final class BrowserPaneView: NSView {
     }
 
     // MARK: - Actions
+
+    @objc private func moveToSidePanelClicked() { onMoveToSidePanelRequested?() }
 
     @objc private func closePaneClicked() {
         teardownDesignModeIfActive()

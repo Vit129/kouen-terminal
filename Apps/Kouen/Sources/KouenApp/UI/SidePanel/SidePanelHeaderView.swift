@@ -152,9 +152,10 @@ final class SidePanelHeaderView: NSView {
                 identifier: "side_panel_put_back_\(seg)"
             )
         } else {
+            let pullOutTooltip = section == .browser ? "Pull out as pane" : "Pull out as column"
             moveButton.configure(
                 symbol: "rectangle.portrait.and.arrow.right",
-                tooltip: "Pull out as column",
+                tooltip: pullOutTooltip,
                 accessibilityLabel: "Pull out \(section.title)",
                 identifier: "side_panel_pull_out_\(seg)"
             )

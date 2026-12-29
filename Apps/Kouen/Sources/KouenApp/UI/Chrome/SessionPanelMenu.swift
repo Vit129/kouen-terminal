@@ -113,7 +113,14 @@ final class SessionPanelMenu: NSObject {
         let coordinator = SessionCoordinator.shared
         if let tab = coordinator.snapshot.activeWorkspace?.activeTab,
            let paneID = DaemonSyncService.existingBrowserPaneID(inTab: tab),
-           BrowserPaneRegistry.shared.get(paneID)?.selectTab(showing: url) == true { return }
+           BrowserPaneRegistry.shared.get(paneID)?.selectTab(showing: url) == true {
+            NotificationCenter.default.post(
+                name: .kouenBrowserActivated,
+                object: tab.id.uuidString,
+                userInfo: ["userInitiated": true]
+            )
+            return
+        }
         _ = coordinator.splitPaneCoordinator.openBrowserPane(url: url, direction: .horizontal)
     }
 }

@@ -241,4 +241,36 @@ final class WorkbenchLayoutTests: XCTestCase {
         XCTAssertEqual(controller.currentState.fullSection, .files)
         XCTAssertTrue(terminal.isHidden)
     }
+
+    /// Every agent status change arrives as a snapshot, so a snapshot that moves nothing must not
+    /// lay the window out again.
+    @MainActor
+    func testRepeatingTheSameStateDoesNotLayOutAgain() {
+        let container = LayoutCountingView(frame: NSRect(x: 0, y: 0, width: 1400, height: 800))
+        let top = NSView(), terminal = NSView(), content = NSView()
+        [top, terminal].forEach(container.addSubview)
+        let controller = WorkbenchLayoutController(containerView: container, terminalHost: terminal, topAnchorView: top)
+        controller.setupTerminalConstraints()
+        controller.switchToTab(tabID: "a")
+        controller.setContentView(content, for: .files)
+        controller.open(.files)
+        let before = container.layoutCount
+
+        controller.setContentView(nil, for: .browser)
+        controller.close(.browser, inTabID: "a")
+        controller.setContentView(content, for: .files)
+        controller.open(.files)
+        XCTAssertEqual(container.layoutCount, before)
+
+        controller.close(.files)
+        XCTAssertGreaterThan(container.layoutCount, before)
+    }
+}
+
+private final class LayoutCountingView: NSView {
+    private(set) var layoutCount = 0
+    override func layout() {
+        layoutCount += 1
+        super.layout()
+    }
 }

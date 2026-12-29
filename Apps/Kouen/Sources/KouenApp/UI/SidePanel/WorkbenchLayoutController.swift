@@ -11,10 +11,19 @@ final class WorkbenchLayoutController {
 
     var onRequestCloseSection: ((WorkbenchSection) -> Void)?
     var onSectionSelectionChanged: ((WorkbenchSection?) -> Void)?
+    var onParkBrowserView: ((BrowserPaneView) -> Void)?
+    var onBrowserPresented: ((NSView) -> Void)?
+    var onRequestPullOutBrowser: (() -> Void)?
+    var onRequestPutBackBrowser: (() -> Void)?
+    var onRequestToggleFullBrowser: (() -> Void)?
+    var onRequestCloseBrowser: (() -> Void)?
 
     private var statesByTabID: [String: SessionWorkbenchState] = [:]
+    private var browserRestoredPlacementsByTabID: [String: SectionPlacement] = [:]
     private var currentTabID: String?
     private var contentViews: [WorkbenchSection: NSView] = [:]
+    private weak var lastPresentedBrowserView: NSView?
+    private weak var lastPresentedBrowserContainer: NSView?
 
     private var columnContainers: [WorkbenchSection: SectionContainerView] = [:]
     private var sidePanelContainer: SectionContainerView?
@@ -54,11 +63,20 @@ final class WorkbenchLayoutController {
 
     // MARK: - Section Content Registration
 
-    /// Registers the view representing a section (`.files`, `.changes`, or future `.browser`).
+    /// Registers the view representing a section (`.files`, `.changes`, or `.browser`).
     /// The same NSView instance is reparented whenever its placement changes.
-    func setContentView(_ view: NSView?, for section: WorkbenchSection) {
+    func setContentView(_ view: NSView?, for section: WorkbenchSection, parkReplaced: Bool = true) {
+        guard contentViews[section] !== view else { return }
         if let existing = contentViews[section], existing !== view {
-            existing.removeFromSuperview()
+            if section == .browser, parkReplaced, let browser = existing as? BrowserPaneView, let onParkBrowserView {
+                onParkBrowserView(browser)
+            } else {
+                existing.removeFromSuperview()
+            }
+            if section == .browser, lastPresentedBrowserView === existing {
+                lastPresentedBrowserView = nil
+                lastPresentedBrowserContainer = nil
+            }
         }
         contentViews[section] = view
         applyLayout()
@@ -102,6 +120,14 @@ final class WorkbenchLayoutController {
 
     func pruneStates(keepingTabIDs liveTabIDs: Set<String>) {
         statesByTabID = statesByTabID.filter { liveTabIDs.contains($0.key) }
+        browserRestoredPlacementsByTabID = browserRestoredPlacementsByTabID.filter { liveTabIDs.contains($0.key) }
+    }
+
+    func setBrowserRestoredPlacement(_ placement: SectionPlacement, inTabID tabID: String) {
+        browserRestoredPlacementsByTabID[tabID] = placement
+        var state = statesByTabID[tabID] ?? SessionWorkbenchState()
+        state.setRestoredPlacementBeforeFull(placement, for: .browser)
+        statesByTabID[tabID] = state
     }
 
     // MARK: - Transitions
@@ -110,8 +136,16 @@ final class WorkbenchLayoutController {
         updateState { $0.open(section, select: select) }
     }
 
+    func open(_ section: WorkbenchSection, inTabID tabID: String, select: Bool = true) {
+        updateState(forTabID: tabID) { $0.open(section, select: select) }
+    }
+
     func close(_ section: WorkbenchSection) {
         updateState { $0.close(section) }
+    }
+
+    func close(_ section: WorkbenchSection, inTabID tabID: String, restorePreviousSide: Bool = false) {
+        updateState(forTabID: tabID) { $0.close(section, restorePreviousSide: restorePreviousSide) }
     }
 
     func selectSide(_ section: WorkbenchSection) {
@@ -120,15 +154,31 @@ final class WorkbenchLayoutController {
     }
 
     func pullOut(_ section: WorkbenchSection) {
+        if section == .browser, let onRequestPullOutBrowser {
+            onRequestPullOutBrowser()
+            return
+        }
         updateState { $0.pullOut(section) }
     }
 
     func putBack(_ section: WorkbenchSection) {
+        if section == .browser, let onRequestPutBackBrowser {
+            onRequestPutBackBrowser()
+            return
+        }
         updateState { $0.putBack(section) }
     }
 
     func toggleFull(_ section: WorkbenchSection) {
+        if section == .browser, let onRequestToggleFullBrowser {
+            onRequestToggleFullBrowser()
+            return
+        }
         updateState { $0.toggleFull(section) }
+    }
+
+    func toggleFull(_ section: WorkbenchSection, inTabID tabID: String) {
+        updateState(forTabID: tabID) { $0.toggleFull(section) }
     }
 
     func resizeSidePanel(toWidth width: CGFloat) {
@@ -139,10 +189,18 @@ final class WorkbenchLayoutController {
 
     private func updateState(_ mutate: (inout SessionWorkbenchState) -> Void) {
         guard let currentTabID else { return }
-        var state = statesByTabID[currentTabID] ?? SessionWorkbenchState()
+        updateState(forTabID: currentTabID, mutate)
+    }
+
+    private func updateState(forTabID tabID: String, _ mutate: (inout SessionWorkbenchState) -> Void) {
+        var state = statesByTabID[tabID] ?? SessionWorkbenchState()
+        let before = state
         mutate(&state)
-        statesByTabID[currentTabID] = state
-        applyLayout()
+        guard state != before else { return }
+        statesByTabID[tabID] = state
+        if tabID == currentTabID {
+            applyLayout()
+        }
     }
 
     // MARK: - Layout Application
@@ -226,16 +284,22 @@ final class WorkbenchLayoutController {
         }
 
         // Full-size container
+        var presentedBrowser: (view: NSView, container: NSView)?
         if let fullSection = state.fullSection, let fullFrame = plan.fullFrame {
             let full = ensureFullContainer()
             full.isHidden = false
+            let restored = (fullSection == .browser ? currentTabID.flatMap { browserRestoredPlacementsByTabID[$0] } : nil)
+                ?? state.restoredPlacement(of: fullSection)
             full.header.configure(
                 tabs: [fullSection],
                 activeSection: fullSection,
                 placement: .full,
-                restoredPlacement: state.restoredPlacement(of: fullSection)
+                restoredPlacement: restored
             )
             mountContentView(for: fullSection, into: full)
+            if fullSection == .browser, let browserView = contentViews[.browser] {
+                presentedBrowser = (browserView, full)
+            }
             applyFrame(fullFrame, to: full)
             if containerView.subviews.last !== full {
                 containerView.addSubview(full, positioned: .above, relativeTo: nil)
@@ -273,6 +337,9 @@ final class WorkbenchLayoutController {
                 restoredPlacement: .side
             )
             mountContentView(for: visibleSection, into: panel)
+            if visibleSection == .browser, let browserView = contentViews[.browser] {
+                presentedBrowser = (browserView, panel)
+            }
             applyFrame(sideFrame, to: panel)
         } else {
             sidePanelContainer?.isHidden = true
@@ -303,6 +370,18 @@ final class WorkbenchLayoutController {
         let justUnhidTerminal = wasTerminalHidden && !plan.terminalHidden
         wasTerminalHidden = plan.terminalHidden
         performSynchronizedLayout(repaintTerminals: justUnhidTerminal)
+
+        if let presentedBrowser {
+            if lastPresentedBrowserView !== presentedBrowser.view
+                || lastPresentedBrowserContainer !== presentedBrowser.container {
+                lastPresentedBrowserView = presentedBrowser.view
+                lastPresentedBrowserContainer = presentedBrowser.container
+                onBrowserPresented?(presentedBrowser.view)
+            }
+        } else {
+            lastPresentedBrowserView = nil
+            lastPresentedBrowserContainer = nil
+        }
     }
 
     /// Runs container layout inside a disabled-animation transaction so Metal terminal views
@@ -378,7 +457,11 @@ final class WorkbenchLayoutController {
             self?.toggleFull(section)
         }
         container.header.onClose = { [weak self] section in
-            self?.onRequestCloseSection?(section)
+            if section == .browser, let onRequestCloseBrowser = self?.onRequestCloseBrowser {
+                onRequestCloseBrowser()
+            } else {
+                self?.onRequestCloseSection?(section)
+            }
         }
         containerView.addSubview(container)
         NSLayoutConstraint.activate([
@@ -404,14 +487,25 @@ final class WorkbenchLayoutController {
     /// Avoids churn when the view is already mounted in the right slot.
     private func mountContentView(for section: WorkbenchSection, into container: SectionContainerView) {
         guard let content = contentViews[section] else {
-            container.clearMountedView()
+            container.clearMountedView(onUnmount: unmountHandler)
             return
         }
         if content.superview === container.contentSlot {
             content.isHidden = false
             return
         }
-        container.mount(content)
+        container.mount(content, onUnmount: unmountHandler)
+    }
+
+    private var unmountHandler: ((NSView) -> Void)? {
+        guard let onParkBrowserView else { return nil }
+        return { view in
+            if let browser = view as? BrowserPaneView {
+                onParkBrowserView(browser)
+            } else {
+                view.removeFromSuperview()
+            }
+        }
     }
 
     private func syncDividers(with layouts: [WorkbenchDividerLayout]) {
@@ -497,9 +591,13 @@ final class SectionContainerView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func mount(_ view: NSView) {
-        if let mountedView, mountedView !== view {
-            mountedView.removeFromSuperview()
+    func mount(_ view: NSView, onUnmount: ((NSView) -> Void)? = nil) {
+        if let mountedView, mountedView !== view, mountedView.superview === contentSlot {
+            if let onUnmount {
+                onUnmount(mountedView)
+            } else {
+                mountedView.removeFromSuperview()
+            }
         }
         view.removeFromSuperview()
         view.translatesAutoresizingMaskIntoConstraints = false
@@ -514,8 +612,14 @@ final class SectionContainerView: NSView {
         mountedView = view
     }
 
-    func clearMountedView() {
-        mountedView?.removeFromSuperview()
+    func clearMountedView(onUnmount: ((NSView) -> Void)? = nil) {
+        if let mountedView, mountedView.superview === contentSlot {
+            if let onUnmount {
+                onUnmount(mountedView)
+            } else {
+                mountedView.removeFromSuperview()
+            }
+        }
         mountedView = nil
     }
 

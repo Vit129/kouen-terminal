@@ -102,12 +102,12 @@ Steps, each usable alone and shipped alone:
 
 | Step | Change | Status |
 |---|---|---|
-| 1 | Task names on tabs | Built, not yet used |
-| 2 | Sidebar grouped by project with task names; idle projects take one row | In progress |
-| 3 | "N need you" panel: answer from any tab, oldest first | In progress |
-| 4 | File preview and Changes move to the right as one side panel with a full-size button; the tab strip becomes a title of the current session | In progress |
-| 5 | Files and Changes can be pulled out as a column as wide as a terminal | In progress |
-| 6 | Browser joins the side panel and can be pulled out as a pane | In progress |
+| 1 | Task names on tabs | Built, not yet seen on screen |
+| 2 | Sidebar grouped by project with task names; idle projects take one row | Built, not yet seen on screen |
+| 3 | "N need you" panel: answer from any tab, oldest first | Built, not yet seen on screen |
+| 4 | File preview and Changes move to the right as one side panel with a full-size button; the tab strip becomes a title of the current session | Built, not yet seen on screen |
+| 5 | Files and Changes can be pulled out as a column as wide as a terminal | Built, not yet seen on screen |
+| 6 | Browser joins the side panel and can be pulled out as a pane | Built, not yet seen on screen |
 
 Steps 4-6 sit behind one setting, `sessionFirstLayout` (Settings › Appearance, off by default, read once at launch), so the old layout stays one click away while the new one is tried.
 

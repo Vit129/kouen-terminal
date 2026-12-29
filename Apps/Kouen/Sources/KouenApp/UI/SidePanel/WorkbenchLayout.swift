@@ -40,7 +40,8 @@ struct SessionWorkbenchState: Equatable, Sendable {
     }
 
     var columnSections: [WorkbenchSection] {
-        openSections.filter { placements[$0] == .column }
+        // Browser pulls out into the terminal split tree instead of becoming a workbench column.
+        openSections.filter { $0 != .browser && placements[$0] == .column }
     }
 
     var fullSection: WorkbenchSection? {
@@ -91,12 +92,19 @@ struct SessionWorkbenchState: Equatable, Sendable {
         }
     }
 
-    mutating func close(_ section: WorkbenchSection) {
+    mutating func close(_ section: WorkbenchSection, restorePreviousSide: Bool = false) {
         guard let index = openSections.firstIndex(of: section) else { return }
         openSections.remove(at: index)
         let wasFull = placements.removeValue(forKey: section) == .full
         previousPlacementBeforeFull.removeValue(forKey: section)
         if wasFull {
+            if restorePreviousSide,
+               let prior = previousSelectedSideBeforeFull,
+               prior != section,
+               openSections.contains(prior),
+               placements[prior] == .side {
+                selectedSideSection = prior
+            }
             previousSelectedSideBeforeFull = nil
         }
         if selectedSideSection == section {
@@ -104,6 +112,12 @@ struct SessionWorkbenchState: Equatable, Sendable {
         }
         if previousSelectedSideBeforeFull == section {
             previousSelectedSideBeforeFull = nil
+        }
+    }
+
+    mutating func setRestoredPlacementBeforeFull(_ placement: SectionPlacement, for section: WorkbenchSection) {
+        if placements[section] == .full {
+            previousPlacementBeforeFull[section] = placement
         }
     }
 

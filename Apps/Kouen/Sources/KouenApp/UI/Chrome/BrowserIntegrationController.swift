@@ -24,16 +24,7 @@ final class BrowserIntegrationController {
             bv = BrowserPaneView(url: leaf.url, paneID: leaf.id, allowLocalFile: allowLocalFile)
         }
         let paneIDCopy = leaf.id
-        bv.onClosePaneRequested = {
-            SessionCoordinator.shared.splitPaneCoordinator.closeBrowserPane(paneID: paneIDCopy)
-        }
-        bv.onViewSourceRequested = { url in
-            // Dedicated notification, not "KouenOpenFilePreview" — that name's handler
-            // redirects .html/.htm straight back into the browser pane (the normal
-            // terminal-link-click behavior), which would just bounce View Source back
-            // to where it started instead of ever reaching the file editor.
-            NotificationCenter.default.post(name: Notification.Name("KouenOpenFilePreviewForceEdit"), object: nil, userInfo: ["path": url.path])
-        }
+        Self.configureCallbacks(for: bv, paneID: paneIDCopy)
         bv.translatesAutoresizingMaskIntoConstraints = false
         parent.addSubview(bv)
         NSLayoutConstraint.activate([
@@ -42,6 +33,26 @@ final class BrowserIntegrationController {
             bv.trailingAnchor.constraint(equalTo: parent.trailingAnchor),
             bv.bottomAnchor.constraint(equalTo: parent.bottomAnchor),
         ])
+    }
+
+    static func configureCallbacks(
+        for bv: BrowserPaneView,
+        paneID: PaneID,
+        showsMoveToSidePanel: Bool = false,
+        onMoveToSidePanel: (() -> Void)? = nil
+    ) {
+        bv.onClosePaneRequested = {
+            SessionCoordinator.shared.splitPaneCoordinator.closeBrowserPane(paneID: paneID)
+        }
+        bv.onViewSourceRequested = { url in
+            // Dedicated notification, not "KouenOpenFilePreview" — that name's handler
+            // redirects .html/.htm straight back into the browser pane (the normal
+            // terminal-link-click behavior), which would just bounce View Source back
+            // to where it started instead of ever reaching the file editor.
+            NotificationCenter.default.post(name: Notification.Name("KouenOpenFilePreviewForceEdit"), object: nil, userInfo: ["path": url.path])
+        }
+        bv.showsMoveToSidePanelButton = showsMoveToSidePanel
+        bv.onMoveToSidePanelRequested = onMoveToSidePanel
     }
 
     /// Dispose panes from the previous tree that were not claimed by a live browser leaf.

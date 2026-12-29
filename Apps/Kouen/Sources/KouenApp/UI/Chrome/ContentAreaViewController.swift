@@ -15,6 +15,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
     private let sessionFirstLayout = SessionCoordinator.shared.settings.sessionFirstLayout
     private var filePreview: FilePreviewCoordinator!
     private var paneLifecycle: PaneLifecycleManager!
+    private var sideBrowserHost: SideBrowserHost?
 
     // MARK: - Pass-throughs (callers see these on ContentAreaVC unchanged)
 
@@ -83,6 +84,20 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
             sessionFirstLayout: sessionFirstLayout
         )
         paneLifecycle = PaneLifecycleManager(terminalHost: terminalHost, containerView: view)
+        if sessionFirstLayout, let workbench = filePreview.workbench {
+            let host = SideBrowserHost(
+                containerView: view,
+                workbench: workbench,
+                onRequestReload: { [weak self] in
+                    self?.paneLifecycle.reloadIfNeeded(force: false)
+                }
+            )
+            sideBrowserHost = host
+            paneLifecycle.sideBrowserHost = host
+            filePreview.onRequestCloseBrowserSection = { [weak host] in
+                host?.requestCloseActiveBrowser()
+            }
+        }
 
         tabBar.delegate = self
         tabBar.translatesAutoresizingMaskIntoConstraints = false
@@ -127,7 +142,9 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         NotificationCenter.default.addObserver(self, selector: #selector(viNextBufferCommand(_:)), name: .viNextBufferCommand, object: nil)
         installCopySelectionToast()
         reloadTabBar()
-        filePreview.switchToTab(tabID: SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab?.id.uuidString)
+        let initialTab = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab
+        sideBrowserHost?.prepareForTabSwitch(to: initialTab)
+        filePreview.switchToTab(tabID: initialTab?.id.uuidString)
         filePreview.restoreEditorState()
     }
 
@@ -203,8 +220,12 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         let payload = note.snapshotPayload
         let structureChanged = payload.structureChanged
         let metadataOnly = payload.metadataOnly
-        filePreview.switchToTab(tabID: SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab?.id.uuidString)
-        filePreview.updateReviewAutoShow(tabs: SessionCoordinator.shared.snapshot.workspaces
+        let snap = SessionCoordinator.shared.snapshot
+        let activeTab = snap.activeWorkspace?.activeTab
+        sideBrowserHost?.syncWithSnapshot(snap, activeTab: activeTab)
+        sideBrowserHost?.prepareForTabSwitch(to: activeTab)
+        filePreview.switchToTab(tabID: activeTab?.id.uuidString)
+        filePreview.updateReviewAutoShow(tabs: snap.workspaces
             .flatMap(\.sessions).flatMap(\.tabs).map(ReviewAutoShowController.TabState.init(tab:)))
         if metadataOnly && !structureChanged {
             refreshTabBarMetadata()
@@ -212,11 +233,11 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         }
         reloadTabBar()
         if structureChanged {
-            let snap = SessionCoordinator.shared.snapshot
             let liveTabIDs = Set(snap.workspaces.flatMap { ws in
                 ws.sessions.flatMap { $0.tabs.map { $0.id.uuidString } }
             })
             paneLifecycle.pruneCache(keepingTabIDs: liveTabIDs)
+            sideBrowserHost?.pruneTabs(keepingTabIDs: liveTabIDs)
             filePreview.pruneFileTabManagers(keepingTabIDs: liveTabIDs)
         }
         paneLifecycle.reloadIfNeeded(force: structureChanged)

@@ -14,6 +14,7 @@ final class FilePreviewCoordinator {
 
     let sessionFirstLayout: Bool
     let workbench: WorkbenchLayoutController?
+    var onRequestCloseBrowserSection: (() -> Void)?
 
     // One FileTabManager per terminal tab so file previews opened in one tab never appear in another.
     private var fileTabManager = FileTabManager()
@@ -292,7 +293,11 @@ final class FilePreviewCoordinator {
         case .changes:
             closeReviewChanges()
         case .browser:
-            workbench?.close(.browser)
+            if let onRequestCloseBrowserSection {
+                onRequestCloseBrowserSection()
+            } else {
+                workbench?.close(.browser)
+            }
         }
     }
 

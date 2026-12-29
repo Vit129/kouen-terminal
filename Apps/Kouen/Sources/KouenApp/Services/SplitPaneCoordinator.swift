@@ -123,6 +123,7 @@ final class SplitPaneCoordinator {
         let anchor = coord.activeSurfaceID.flatMap { coord.terminalHosts.host(for: $0) }
         worktreePicker.choose(tabID: tab.id, currentFolder: currentFolder(of: tab, paneID: paneID), anchor: anchor) { [self] outcome in
             guard case let .split(cwd) = outcome else { return }
+            NotificationCenter.default.post(name: .kouenWillSplitPane, object: tab.id.uuidString)
             Task {
                 let response = await coord.requestDaemon(.newSplit(tabID: tab.id, paneID: paneID, direction: direction, shell: coord.settings.defaultShell, before: before, cwd: cwd))
                 await coord.syncFromDaemon()
@@ -163,6 +164,7 @@ final class SplitPaneCoordinator {
               let paneID = coord.activeSurfaceID.flatMap({ paneID(for: $0, in: tab.rootPane) })
                 ?? tab.rootPane.allPaneIDs().last
         else { return }
+        NotificationCenter.default.post(name: .kouenWillSplitPane, object: tab.id.uuidString)
         Task {
             guard case let .paneID(newPaneID)? = await coord.requestDaemon(.newSplit(
                 tabID: tab.id,
@@ -491,6 +493,11 @@ final class SplitPaneCoordinator {
         if let existingPaneID = DaemonSyncService.existingBrowserPaneID(inTab: tab),
            let existing = BrowserPaneRegistry.shared.get(existingPaneID) {
             existing.createTab(url: resolvedURL, allowLocalFile: isTrustedLocalHTML)
+            NotificationCenter.default.post(
+                name: .kouenBrowserActivated,
+                object: tab.id.uuidString,
+                userInfo: ["userInitiated": originSurfaceID == nil]
+            )
             existing.window?.makeFirstResponder(existing.webView)
             return existingPaneID
         }
@@ -523,6 +530,11 @@ final class SplitPaneCoordinator {
                         } else if isTrustedLocalHTML, let normalized = BrowserPaneView.normalizedLocalFileURL(resolvedURL) {
                             trustedLocalHTMLFiles[paneID] = normalized
                         }
+                        NotificationCenter.default.post(
+                            name: .kouenBrowserActivated,
+                            object: tab.id.uuidString,
+                            userInfo: ["userInitiated": originSurfaceID == nil]
+                        )
                         coord.daemonSyncService.applyLocalSnapshot(updatedSnapshot)
                         return paneID
                     }

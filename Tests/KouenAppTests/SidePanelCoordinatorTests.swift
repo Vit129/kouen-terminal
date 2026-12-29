@@ -247,6 +247,33 @@ final class SidePanelCoordinatorTests: XCTestCase {
         XCTAssertNotNil(findButton(identifier: "side_panel_restore_files", in: fullContainer))
     }
 
+    func testBrowserHeaderUsesPaneTooltipAndNeverCreatesWorkbenchColumn() throws {
+        let coordinator = makeCoordinator(sessionFirst: true)
+        let workbench = try XCTUnwrap(coordinator.workbench)
+        var pullOutCalled = false
+        var closeCalled = false
+        workbench.onRequestPullOutBrowser = { pullOutCalled = true }
+        workbench.onRequestCloseBrowser = { closeCalled = true }
+
+        coordinator.switchToTab(tabID: "tab-A")
+        workbench.open(.browser, select: true)
+        let sidePanel = try XCTUnwrap(workbench.sidePanelViewForTesting)
+
+        let pullOut = try XCTUnwrap(findButton(identifier: "side_panel_pull_out_browser", in: sidePanel))
+        let full = try XCTUnwrap(findButton(identifier: "side_panel_full_browser", in: sidePanel))
+        let close = try XCTUnwrap(findButton(identifier: "side_panel_close_browser", in: sidePanel))
+        XCTAssertEqual(pullOut.toolTip, "Pull out as pane")
+        XCTAssertNotNil(full.toolTip)
+        XCTAssertNotNil(close.toolTip)
+
+        workbench.pullOut(.browser)
+        XCTAssertTrue(pullOutCalled)
+        XCTAssertNil(workbench.columnContainerViewForTesting(for: .browser))
+
+        close.performClick(nil)
+        XCTAssertTrue(closeCalled)
+    }
+
     func testAutoShowReviewDoesNotCoverDirtyFileOrTakeFocus() throws {
         let file = try writeTempFile("editing.txt", contents: "original")
         let coordinator = makeCoordinator(sessionFirst: true)
