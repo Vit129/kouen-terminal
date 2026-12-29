@@ -204,7 +204,8 @@ struct FileTreeSwiftUIView: View {
     private var sessionID: SessionID? { context.sessionID }
     @State private var rootNodes: [FileTreeNode] = []
     @State private var searchResultNodes: [FileTreeNode] = []
-    @State private var textMatches: [PaletteGrepMatch] = []
+    /// Nil while searching.
+    @State private var textMatches: [PaletteGrepMatch]?
     @State private var gitBranch: String?
     @State private var pastedImageNodes: [FileTreeNode] = []
     @State private var isPastedImagesExpanded: Bool = false
@@ -371,8 +372,13 @@ struct FileTreeSwiftUIView: View {
                             onTreeStructureChange: { updateVisiblePaths() }
                         )
                     }
-                    if !trimmedSearchText.isEmpty, !textMatches.isEmpty {
+                    if !trimmedSearchText.isEmpty, let textMatches, !textMatches.isEmpty {
                         FileTreeTextMatches(matches: textMatches, onOpen: onOpenMatch)
+                    }
+                    if let note = FileTreeTextSearch.note(
+                        query: trimmedSearchText, root: rootPath, hasFiles: !searchResultNodes.isEmpty, matches: textMatches
+                    ) {
+                        FileTreeSearchNote(text: note)
                     }
                 }
                 .listStyle(.sidebar)
@@ -420,6 +426,7 @@ struct FileTreeSwiftUIView: View {
         .task(id: taskID) { await loadRoot() }
         .task(id: "\(taskID)|search|\(trimmedSearchText)") { await loadSearchResults(query: trimmedSearchText) }
         .task(id: "\(rootPath)|text|\(trimmedSearchText)") {
+            textMatches = nil
             if let found = await FileTreeTextSearch.matches(query: trimmedSearchText, root: rootPath) { textMatches = found }
         }
         // FSEvents live watcher: per-task instance so an outgoing task's stopWatching()

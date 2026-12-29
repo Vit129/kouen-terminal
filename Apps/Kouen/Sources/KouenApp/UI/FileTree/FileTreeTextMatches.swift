@@ -8,9 +8,25 @@ enum FileTreeTextSearch {
 
     /// Reading a whole home folder is slow and makes macOS ask for access to private folders.
     static func canSearch(_ query: String, root: String, home: String = NSHomeDirectory()) -> Bool {
+        query.count >= shortestQuery && !isTooWide(root, home: home)
+    }
+
+    private static func isTooWide(_ root: String, home: String) -> Bool {
         let folder = URL(fileURLWithPath: root).standardizedFileURL.path
         let homeFolder = URL(fileURLWithPath: home).standardizedFileURL.path
-        return query.count >= shortestQuery && folder != homeFolder && !homeFolder.hasPrefix(folder == "/" ? folder : folder + "/")
+        return folder == homeFolder || homeFolder.hasPrefix(folder == "/" ? folder : folder + "/")
+    }
+
+    /// What to say under the results, so an empty list never looks broken. `matches` is nil while searching.
+    static func note(
+        query: String, root: String, hasFiles: Bool, matches: [PaletteGrepMatch]?, home: String = NSHomeDirectory()
+    ) -> String? {
+        guard !query.isEmpty else { return nil }
+        if isTooWide(root, home: home) {
+            return "Only file names are searched here. To search text, choose a project in the folder menu above."
+        }
+        guard let matches else { return "Searching…" }
+        return hasFiles || !matches.isEmpty ? nil : "No file name or text matches."
     }
 
     /// Nil when newer typing took over. Names appear first; this waits until typing stops.
@@ -51,5 +67,16 @@ struct FileTreeTextMatches: View {
         } header: {
             Text(matches.count == FileTreeTextSearch.limit ? "Text in files (first \(matches.count))" : "Text in files")
         }
+    }
+}
+
+struct FileTreeSearchNote: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(KouenDesign.Typography.SUI.caption)
+            .foregroundStyle(Color(nsColor: KouenDesign.chrome.textSecondary))
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

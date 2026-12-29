@@ -182,6 +182,14 @@ final class PaletteSearchTests: XCTestCase {
         }
         XCTAssertTrue(FileTreeTextSearch.canSearch("login", root: "/Users/me/app", home: "/Users/me"))
         XCTAssertFalse(FileTreeTextSearch.canSearch("l", root: "/Users/me/app", home: "/Users/me"))
+        func note(_ root: String, hasFiles: Bool = false, _ matches: [PaletteGrepMatch]?) -> String? {
+            FileTreeTextSearch.note(query: "login", root: root, hasFiles: hasFiles, matches: matches, home: "/Users/me")
+        }
+        XCTAssertEqual(note("/Users/me", [])?.hasPrefix("Only file names"), true, "an empty list must say why")
+        XCTAssertEqual(note("/Users/me", hasFiles: true, [])?.hasPrefix("Only file names"), true)
+        XCTAssertEqual(note("/Users/me/app", nil), "Searching…")
+        XCTAssertEqual(note("/Users/me/app", []), "No file name or text matches.")
+        XCTAssertNil(note("/Users/me/app", hasFiles: true, []))
 
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
