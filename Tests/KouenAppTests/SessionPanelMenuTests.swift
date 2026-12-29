@@ -28,6 +28,31 @@ final class SessionPanelMenuTests: XCTestCase {
         XCTAssertEqual(menu.items.map(\.title), ["All Artifacts…", "", "Changes"])
     }
 
+    func testMenuListsWhatAgyWrote() {
+        let page = AntigravityArtifact(url: URL(fileURLWithPath: "/tmp/preview.html"), title: "Preview", summary: "Mock")
+        let menu = SessionPanelMenu.shared.makeMenu(artifacts: [], documents: [page])
+        XCTAssertEqual(menu.items.map(\.title), [
+            "Written by agy in this session (1)", "Preview", "All Artifacts…", "", "Changes",
+        ])
+        XCTAssertEqual(menu.items[1].representedObject as? URL, page.url)
+        XCTAssertTrue((menu.items[1].target as? NSObject)?.responds(to: menu.items[1].action) == true)
+    }
+
+    func testAgySessionComesFromTheRightPaneAndOnlyWhileItRuns() {
+        let recovery = PaneRecoveryInfo(agentKind: .antigravity, agentSessionID: "agy-1", cwd: "/tmp", preCrashActivity: .working)
+        let surfaceID = SurfaceID()
+        let left = PaneLeaf()
+        let right = PaneLeaf(id: UUID(), surfaceID: surfaceID,
+                             surfaces: [PaneSurface(id: surfaceID, title: "Shell", recovery: recovery)], activeSurfaceID: surfaceID)
+        let split = PaneNode.branch(direction: .horizontal, ratio: 0.5, first: .leaf(left), second: .leaf(right))
+        let agy = AgentSnapshot(kind: .antigravity, executable: "agy", pid: 22)
+
+        let live = Tab(rootPane: split, paneAgents: [surfaceID.uuidString: agy])
+        XCTAssertEqual(SessionPanelMenu.antigravitySessionID(paneID: right.id, in: live), "agy-1")
+        XCTAssertNil(SessionPanelMenu.antigravitySessionID(paneID: left.id, in: live))
+        XCTAssertNil(SessionPanelMenu.antigravitySessionID(paneID: right.id, in: Tab(rootPane: split)))
+    }
+
     func testPIDComesFromTheRightPane() {
         let left = PaneLeaf(), right = PaneLeaf()
         let claude = AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 11)

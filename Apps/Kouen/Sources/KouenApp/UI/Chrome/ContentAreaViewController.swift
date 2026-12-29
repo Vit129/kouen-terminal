@@ -665,7 +665,8 @@ private final class PaneSplitButtonsView: NSView {
     private func refreshArtifactCount() {
         Task { [weak self, paneID] in
             let count = await SessionPanelMenu.artifacts(paneID: paneID).count
-            self?.showArtifactCount(count)
+            let documentCount = await SessionPanelMenu.documents(paneID: paneID).count
+            self?.showArtifactCount(count + documentCount)
         }
     }
 
@@ -681,9 +682,10 @@ private final class PaneSplitButtonsView: NSView {
     @objc private func showPanelMenu(_ sender: NSButton) {
         Task { [weak self, weak sender, paneID] in
             let artifacts = await SessionPanelMenu.artifacts(paneID: paneID)
+            let documents = await SessionPanelMenu.documents(paneID: paneID)
             guard let self, let sender, sender.window != nil else { return }
-            self.showArtifactCount(artifacts.count)
-            SessionPanelMenu.shared.makeMenu(artifacts: artifacts)
+            self.showArtifactCount(artifacts.count + documents.count)
+            SessionPanelMenu.shared.makeMenu(artifacts: artifacts, documents: documents)
                 .popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
         }
     }

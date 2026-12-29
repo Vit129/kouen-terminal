@@ -78,7 +78,7 @@ Source: `KouenDesign.swift`
 
 ### Pane artifacts menu
 
-- The pane toolbar's artifacts button shows how many artifacts the pane's Claude session published. Its menu lists them, then All Artifacts and Changes. Do not repeat panels that already have a button, such as Browser, Split or Files.
+- The pane toolbar's artifacts button shows how many artifacts the pane's Claude session published or documents its agy session wrote. Its menu lists them, then All Artifacts and Changes. Web pages open in the browser, Markdown in the file preview. Do not repeat panels that already have a button, such as Browser, Split or Files.
 
 ### Review Changes
 

@@ -2,8 +2,8 @@ import AppKit
 import KouenCore
 import KouenIPC
 
-/// The pane toolbar's menu for what this pane's Claude session made: the artifacts it published, the
-/// gallery, and its changes. Everything here opens with a click, without asking the agent. Browser,
+/// The pane toolbar's menu for what this pane's agent made: the artifacts Claude published or the
+/// documents agy wrote, the gallery, and its changes. Everything here opens with a click, without asking the agent. Browser,
 /// Files and Terminal are left out on purpose: they have their own buttons.
 @MainActor
 final class SessionPanelMenu: NSObject {
@@ -25,6 +25,26 @@ final class SessionPanelMenu: NSObject {
         return agent.pid
     }
 
+    /// The agy session running in `paneID`. A record outlives its agent, so agy must be live there.
+    nonisolated static func antigravitySessionID(paneID: PaneID, in tab: Tab) -> String? {
+        let leaves = tab.rootPane.allLeaves()
+        guard let leaf = leaves.first(where: { $0.id == paneID }) else { return nil }
+        let surfaceID = leaf.activeSurfaceID ?? leaf.surfaceID
+        let isOnlySurface = leaves.count == 1 && leaf.surfaceIDs.count == 1
+        guard let live = tab.paneAgents?[surfaceID.uuidString] ?? (isOnlySurface ? tab.agent : nil),
+              live.kind == .antigravity else { return nil }
+        return tab.rootPane.allSurfaceRecoveries()
+            .first { $0.surfaceID == surfaceID && $0.recovery.agentKind == .antigravity }?.recovery.agentSessionID
+    }
+
+    static func documents(paneID: PaneID) async -> [AntigravityArtifact] {
+        guard let tab = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab,
+              let sessionID = antigravitySessionID(paneID: paneID, in: tab) else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            AntigravityArtifactIndex.artifacts(sessionID: sessionID)
+        }.value
+    }
+
     static func artifacts(paneID: PaneID) async -> [ClaudeArtifact] {
         guard let tab = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab,
               let pid = claudePID(paneID: paneID, in: tab) else { return [] }
@@ -34,7 +54,7 @@ final class SessionPanelMenu: NSObject {
         }.value
     }
 
-    func makeMenu(artifacts: [ClaudeArtifact]) -> NSMenu {
+    func makeMenu(artifacts: [ClaudeArtifact], documents: [AntigravityArtifact] = []) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
         if !artifacts.isEmpty {
@@ -44,6 +64,15 @@ final class SessionPanelMenu: NSObject {
             let item = add("\(artifact.title.prefix(60))", "doc.richtext", #selector(openArtifact), target: self, to: menu)
             item.representedObject = artifact.url
             item.toolTip = artifact.title
+        }
+        if !documents.isEmpty {
+            menu.addItem(.sectionHeader(title: "Written by agy in this session (\(documents.count))"))
+        }
+        for document in documents.prefix(Self.maxListed) {
+            let item = add("\(document.title.prefix(60))", document.isWebPage ? "globe" : "doc.text",
+                           #selector(openDocument), target: self, to: menu)
+            item.representedObject = document.url
+            item.toolTip = document.summary ?? document.url.lastPathComponent
         }
         let gallery = add("All Artifacts…", "square.grid.2x2", #selector(openArtifact), target: self, to: menu)
         gallery.representedObject = Self.galleryURL
@@ -67,6 +96,16 @@ final class SessionPanelMenu: NSObject {
     @objc private func openArtifact(_ sender: NSMenuItem) {
         guard let url = sender.representedObject as? URL else { return }
         Self.open(url)
+    }
+
+    /// Web pages open in the browser, Markdown in the file preview.
+    @objc private func openDocument(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        if ["html", "htm"].contains(url.pathExtension.lowercased()) {
+            Self.open(url)
+        } else {
+            NotificationCenter.default.post(name: Notification.Name("KouenOpenFilePreview"), object: nil, userInfo: ["path": url.path])
+        }
     }
 
     /// Shows `url` in this tab's browser pane, going back to its browser tab when it is already open.
