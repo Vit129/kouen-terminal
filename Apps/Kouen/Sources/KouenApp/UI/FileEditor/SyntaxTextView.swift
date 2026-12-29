@@ -288,8 +288,8 @@ final class SyntaxTextView: NSView {
         let key = event.charactersIgnoringModifiers ?? ""
         // ⌘S: save (any mode)
         if cmd && key == "s" {
+            performSave()
             if case .insert = vi.mode {
-                performSave()
                 vi.enter(mode: .normal)
             }
             return true
