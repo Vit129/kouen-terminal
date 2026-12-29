@@ -69,6 +69,26 @@ final class FileEditorView: NSView {
     /// Test-only: the text the editor holds, and a direct edit (see `SyntaxTextView.debugSetText`).
     var loadedText: String { syntaxView.string }
     func debugSetText(_ text: String) { syntaxView.debugSetText(text) }
+    struct UnsavedBuffer: Equatable {
+        var text: String
+        var savedBaseline: String
+        var hasExternalDiskChange: Bool
+        var externalChangeNotice: String?
+        var isMarkdownEditMode: Bool
+    }
+
+    /// Snapshot of the current buffer when it holds unsaved edits; nil when clean or read-only.
+    func captureUnsavedBuffer() -> UnsavedBuffer? {
+        guard !filePath.isEmpty, !isPartial, isDirty else { return nil }
+        return UnsavedBuffer(
+            text: currentReviewText,
+            savedBaseline: savedRaw,
+            hasExternalDiskChange: hasExternalDiskChange,
+            externalChangeNotice: externalChangeNotice,
+            isMarkdownEditMode: isMarkdownEditMode
+        )
+    }
+
     /// Only the syntax editor is ever actually editable (markdown/rich preview is a
     /// read-only WKWebView render) — nothing to be dirty about otherwise.
     /// Edits made in text mode stay unsaved while the preview or table shows.
@@ -85,10 +105,15 @@ final class FileEditorView: NSView {
     /// Reverts the buffer back to the last-saved content without touching disk — a close-tab
     /// confirmation's "Discard" action.
     func discardChanges() {
-        guard isShowingMarkdownPreview || isShowingTable else { return syntaxView.discardChanges() }
         currentMarkdownRaw = savedRaw
+        guard isShowingMarkdownPreview || isShowingTable else {
+            syntaxView.discardChanges()
+            return
+        }
+        let ext = (filePath as NSString).pathExtension.lowercased()
+        syntaxView.load(text: savedRaw, fileExtension: ext, resetScroll: false)
         if isShowingTable {
-            tableView.load(text: savedRaw, fileExtension: (filePath as NSString).pathExtension, resetScroll: false)
+            tableView.load(text: savedRaw, fileExtension: ext, resetScroll: false)
         } else {
             markdownPreviewView.update(markdown: savedRaw)
         }
@@ -108,6 +133,10 @@ final class FileEditorView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func load(path: String) {
+        load(path: path, restoring: nil)
+    }
+
+    func load(path: String, restoring unsaved: UnsavedBuffer?) {
         var cleanPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
         if (cleanPath.hasPrefix("'") && cleanPath.hasSuffix("'")) ||
            (cleanPath.hasPrefix("\"") && cleanPath.hasSuffix("\"")) {
@@ -139,8 +168,40 @@ final class FileEditorView: NSView {
 
         startWatching(cleanPath: cleanPath, expanded: expanded, url: url)
 
-        // Quick Look for images/PDFs
         let ext = (cleanPath as NSString).pathExtension.lowercased()
+        if let unsaved {
+            setPart(nil)
+            savedRaw = unsaved.savedBaseline
+            currentMarkdownRaw = unsaved.text
+            isMarkdownEditMode = unsaved.isMarkdownEditMode
+            hasExternalDiskChange = unsaved.hasExternalDiskChange
+            externalChangeNotice = unsaved.externalChangeNotice
+
+            let diskText = FileEditorPersistence.load(from: url).flatMap { String(data: $0, encoding: .utf8) }
+            if diskText == nil || diskText != unsaved.savedBaseline {
+                if !hasExternalDiskChange {
+                    hasExternalDiskChange = true
+                    let name = (cleanPath as NSString).lastPathComponent
+                    let message = diskText == nil
+                        ? "\(name) changed or was removed on disk — unsaved edits kept"
+                        : "\(name) changed on disk — unsaved edits kept"
+                    externalChangeNotice = message
+                    onExternalChangeNotice(message)
+                }
+            }
+
+            applyLoadedContent(
+                contents: unsaved.text,
+                ext: ext,
+                url: url,
+                cleanPath: cleanPath,
+                isReloadingSamePath: true,
+                restoredBaseline: unsaved.savedBaseline
+            )
+            return
+        }
+
+        // Quick Look for images/PDFs
         if FileViewRouting.usesQuickLook(ext: ext) {
             showQuickLook(url: url)
             return
@@ -229,7 +290,8 @@ final class FileEditorView: NSView {
         ext: String,
         url: URL,
         cleanPath: String,
-        isReloadingSamePath: Bool
+        isReloadingSamePath: Bool,
+        restoredBaseline: String? = nil
     ) {
         if ext == "diff" || ext == "patch" {
             isMarkdownFile = false
@@ -275,7 +337,7 @@ final class FileEditorView: NSView {
         if isRich || isCode || isTableFile {
             isMarkdownFile = true
             currentMarkdownRaw = contents
-            savedRaw = contents
+            savedRaw = restoredBaseline ?? contents
             modeToggleButton.isHidden = false
             // Code files default to the syntax editor (keeps LSP/save/diff gutter as the primary
             // view); markdown/mermaid default to the rendered preview. Reset on every new path so
@@ -286,9 +348,17 @@ final class FileEditorView: NSView {
                 isMarkdownEditMode = isCode
             }
             if !isMarkdownEditMode {
-                showMarkdownPreview(contents, url: url, resetScroll: !isReloadingSamePath)
+                if let restoredBaseline {
+                    // Keep syntaxView populated so save() writes the unsaved edits even in preview/table mode.
+                    syntaxView.load(text: contents, fileExtension: ext, resetScroll: true)
+                    syntaxView.markSaved(restoredBaseline)
+                }
+                showMarkdownPreview(contents, url: url, resetScroll: !isReloadingSamePath || restoredBaseline != nil)
             } else {
-                showText(contents, fileExtension: ext, resetScroll: !isReloadingSamePath)
+                showText(contents, fileExtension: ext, resetScroll: !isReloadingSamePath || restoredBaseline != nil)
+                if let restoredBaseline {
+                    syntaxView.markSaved(restoredBaseline)
+                }
                 updateModeButtonUI()
             }
             return
@@ -296,11 +366,14 @@ final class FileEditorView: NSView {
 
         isMarkdownFile = false
         isMarkdownEditMode = false
-        savedRaw = contents
+        savedRaw = restoredBaseline ?? contents
         modeToggleButton.isHidden = true
         markdownPreviewView.isHidden = true
         markdownPreviewView.releaseWebView()
-        showText(contents, fileExtension: ext, resetScroll: !isReloadingSamePath)
+        showText(contents, fileExtension: ext, resetScroll: !isReloadingSamePath || restoredBaseline != nil)
+        if let restoredBaseline {
+            syntaxView.markSaved(restoredBaseline)
+        }
     }
 
     // MARK: - Part of a large file
@@ -888,7 +961,7 @@ final class FileEditorView: NSView {
         return diskText != savedRaw
     }
 
-    private static func defaultConfirmOverwriteExternalChange(fileName: String) -> Bool {
+    static func defaultConfirmOverwriteExternalChange(fileName: String) -> Bool {
         let alert = NSAlert()
         alert.messageText = "\"\(fileName)\" has changed on disk."
         alert.informativeText = "Another process modified this file since you opened it. Overwrite the changes on disk?"

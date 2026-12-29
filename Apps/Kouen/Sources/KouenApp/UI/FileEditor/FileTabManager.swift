@@ -10,6 +10,7 @@ final class FileTabManager {
     }
 
     private(set) var openTabs: [FileTab] = []
+    private var unsavedBuffers: [FileTabID: FileEditorView.UnsavedBuffer] = [:]
     var activeFileTabID: FileTabID?
 
     /// Open a file. If already open, activate it. Returns the tab ID.
@@ -27,9 +28,27 @@ final class FileTabManager {
 
     func close(id: FileTabID) {
         openTabs.removeAll { $0.id == id }
+        unsavedBuffers.removeValue(forKey: id)
         if activeFileTabID == id {
             activeFileTabID = openTabs.last?.id
         }
+    }
+
+    func unsavedBuffer(for id: FileTabID) -> FileEditorView.UnsavedBuffer? {
+        unsavedBuffers[id]
+    }
+
+    func setUnsavedBuffer(_ buffer: FileEditorView.UnsavedBuffer, for id: FileTabID) {
+        guard openTabs.contains(where: { $0.id == id }) else { return }
+        unsavedBuffers[id] = buffer
+    }
+
+    func removeUnsavedBuffer(for id: FileTabID) {
+        unsavedBuffers.removeValue(forKey: id)
+    }
+
+    var dirtyTabIDs: Set<FileTabID> {
+        Set(unsavedBuffers.keys)
     }
 
     func activate(id: FileTabID) {
