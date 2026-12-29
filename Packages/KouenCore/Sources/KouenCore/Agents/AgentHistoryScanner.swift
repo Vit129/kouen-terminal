@@ -1220,15 +1220,8 @@ public actor AgentHistoryScanner {
         ftsIndex: AgentHistoryFTSIndex? = nil,
         fileCache: inout [String: FileCacheEntry]
     ) -> [AgentSessionRecord]? {
-        var db: OpaquePointer?
-        guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db else {
-            if let db { sqlite3_close(db) }
-            return nil
-        }
+        guard let db = AgentStoreReader.open(dbPath) else { return nil }
         defer { sqlite3_close(db) }
-        // agy writes this db while it runs; without a busy timeout a read that lands mid-write fails
-        // and the whole Antigravity history silently comes back empty.
-        sqlite3_busy_timeout(db, 2000)
 
         var stmt: OpaquePointer?
         let sql = """
@@ -2227,11 +2220,8 @@ public actor AgentHistoryScanner {
 
     /// An unreadable vendor store is distinct from a successful read of an empty store.
     private static func loadCopilotSessions(dbPath: String, ftsIndex: AgentHistoryFTSIndex?) -> [AgentSessionRecord]? {
-        var db: OpaquePointer?
-        defer { if let db { sqlite3_close(db) } }
-        guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db else {
-            return nil
-        }
+        guard let db = AgentStoreReader.open(dbPath) else { return nil }
+        defer { sqlite3_close(db) }
 
         let isoFormatter = ISO8601DateFormatter()
         isoFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

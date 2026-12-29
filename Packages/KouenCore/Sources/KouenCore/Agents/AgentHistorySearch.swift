@@ -93,102 +93,39 @@ public enum AgentHistorySearch {
         }
     }
 
-    /// Uses SQLite FTS5 bm25() with column weights for sub-millisecond ranking across keystrokes.
+    /// Ranks by what the person asked first, then what the transcript mentions, with a mild
+    /// preference for recent sessions and real conversations (`AgentHistoryRelevance`).
     /// Falls back to the Swift ranker for queries FTS cannot express (Thai, fuzzy/subsequence)
     /// or when FTS has no indexed matches.
     public static func rank(
         query: String,
         records: [AgentSessionRecord],
         index: AgentHistoryFTSIndex = .shared,
-        ftsLimit: Int = 200
+        ftsLimit: Int = 200,
+        now: Date = Date()
     ) -> [Hit] {
         let matcher = SearchMatcher(query: query)
         guard matcher.hasQuery else { return [] }
 
         let isNonSegmented = containsNonSegmentedScript(query)
 
-        // For standard alphanumeric queries, try fast SQLite FTS5 search first.
-        // For non-segmented scripts (Thai), standard FTS tokenizer does not segment words,
-        // so we route directly to Swift ranker with full substring coverage.
         // The index spans all repositories. Limit after scoping, never before: a global
         // candidate cap can otherwise exclude every match from the selected repository.
-        let ftsMatches = isNonSegmented
-            ? index.searchSubstring(query: query, includeEvidence: false)
-            : index.searchRanked(query: query, limit: -1, includeMetadata: false)
-        if !ftsMatches.isEmpty {
-            var allTokenIDs = (isNonSegmented || matcher.tokens.count == 1)
-                ? Set(ftsMatches.map(\.sessionID))
-                : Set(index.searchRanked(query: query, limit: -1, requireAllTokens: true, includeMetadata: false).map(\.sessionID))
-            // Only non-indexed title/branch candidates need the in-memory coverage pass;
-            // indexed candidates already have the authoritative FTS AND result.
-            let indexedIDs = Set(ftsMatches.map(\.sessionID))
-            for record in records where !indexedIDs.contains(record.id) && !matcher.tokens.isEmpty {
-                let hasCandidate = matcher.tokens.contains { token in
-                    record.title.range(of: token, options: .caseInsensitive) != nil ||
-                        (record.gitBranch?.range(of: token, options: .caseInsensitive) != nil)
-                }
-                guard hasCandidate else { continue }
-                let fields = SearchMatcher.normalized(
-                    "\(record.title) \(record.gitBranch ?? "") \(record.projectName) \(record.firstPrompt) "
-                    + record.latestTurns.map(\.content).joined(separator: " ")
-                )
-                if matcher.tokens.allSatisfy({ SearchMatcher.tokenHits($0, inNormalized: fields) }) {
-                    allTokenIDs.insert(record.id)
-                }
+        // Thai has no spaces between words, so it is matched as substrings instead of FTS tokens.
+        let words = query.components(separatedBy: .whitespacesAndNewlines.union(.punctuationCharacters)).filter { !$0.isEmpty }
+        var signals = index.signals(words: words, substring: isNonSegmented)
+        if !signals.isEmpty {
+            // Records without an indexed transcript (too old, or not indexed yet) still have a
+            // title, branch and first prompt to match.
+            for record in records where signals[record.id] == nil {
+                signals[record.id] = metadataSignal(record, matcher: matcher)
             }
-            var recordMap: [String: AgentSessionRecord] = [:]
-            recordMap.reserveCapacity(records.count)
-            for r in records {
-                recordMap[r.id] = r
+            var hits: [Hit] = records.compactMap { record in
+                guard let signal = signals[record.id] else { return nil }
+                let score = AgentHistoryRelevance.score(signal, updatedAt: record.updatedAt, messageCount: record.messageCount, now: now)
+                return Hit(record: record, score: score, snippet: nil, matchLocation: record.matchLocation(for: query))
             }
-
-            var hits: [Hit] = []
-            hits.reserveCapacity(ftsMatches.count)
-
-            var matchedIDs = Set<String>()
-            for match in ftsMatches {
-                guard let record = recordMap[match.sessionID] else { continue }
-                matchedIDs.insert(record.id)
-                // FTS5 bm25 rank is negative (more negative = better match).
-                let score = -match.rank
-                let snippet = match.snippet.isEmpty ? nil : match.snippet
-                hits.append(Hit(
-                    record: record, score: score, snippet: snippet, matchLocation: record.matchLocation(for: query),
-                    fileEvidence: metadataEvidence(match.filesEdited, matcher: matcher),
-                    toolEvidence: metadataEvidence(match.toolsCalled, matcher: matcher)
-                ))
-            }
-
-            // Check for unindexed records in `records` (regardless of records.count limit)
-            if matchedIDs.count < records.count {
-                for record in records where !matchedIDs.contains(record.id) {
-                    var titleMatched = false
-                    var branchMatched = false
-
-                    for token in matcher.tokens {
-                        if record.title.range(of: token, options: .caseInsensitive) != nil {
-                            titleMatched = true
-                            break
-                        } else if let branch = record.gitBranch, branch.range(of: token, options: .caseInsensitive) != nil {
-                            branchMatched = true
-                            break
-                        }
-                    }
-
-                    if titleMatched || branchMatched {
-                        let score = titleMatched ? 10.0 : 5.0
-                        hits.append(Hit(record: record, score: score, snippet: nil, matchLocation: record.matchLocation(for: query), isSemanticMatch: false))
-                    }
-                }
-            }
-
             hits.sort { lhs, rhs in
-                let lhsExact = exactMetadataMatch(lhs.record, query: matcher.wholeQuery)
-                let rhsExact = exactMetadataMatch(rhs.record, query: matcher.wholeQuery)
-                if lhsExact != rhsExact { return lhsExact }
-                let lhsAll = allTokenIDs.contains(lhs.record.id)
-                let rhsAll = allTokenIDs.contains(rhs.record.id)
-                if lhsAll != rhsAll { return lhsAll }
                 if abs(lhs.score - rhs.score) > 1e-9 { return lhs.score > rhs.score }
                 return lhs.record.updatedAt > rhs.record.updatedAt
             }
@@ -228,7 +165,26 @@ public enum AgentHistorySearch {
         let matches = containsNonSegmentedScript(query)
             ? index.searchSubstring(query: query, matchingIDs: ids)
             : index.searchRanked(query: query, limit: -1, includeSnippet: true, matchingIDs: ids)
-        return Dictionary(matches.map { ($0.sessionID, $0) }, uniquingKeysWith: { first, _ in first })
+        var byID = Dictionary(matches.map { ($0.sessionID, $0) }, uniquingKeysWith: { first, _ in first })
+        // Show the person's own sentence when it has the words: they recognise it at a glance.
+        let matcher = SearchMatcher(query: query)
+        for (id, text) in index.userTexts(ids: ids) {
+            guard let asked = askedSentence(in: text, matcher: matcher) else { continue }
+            let old = byID[id]
+            byID[id] = AgentHistoryFTSMatch(sessionID: id, snippet: asked, rank: old?.rank ?? 0,
+                                            filesEdited: old?.filesEdited ?? "", toolsCalled: old?.toolsCalled ?? "")
+        }
+        return byID
+    }
+
+    /// The line with the most query words, cut around the first of them.
+    static func askedSentence(in text: String, matcher: SearchMatcher) -> String? {
+        var best: (count: Int, line: Substring, word: String)?
+        for line in text.split(separator: "\n") {
+            let words = matcher.tokens.filter { line.range(of: $0, options: .caseInsensitive) != nil }
+            if let word = words.first, words.count > (best?.count ?? 0) { best = (words.count, line, word) }
+        }
+        return best.flatMap { matcher.extractSnippet(from: String($0.line), targetQuery: $0.word, maxChars: 160) }
     }
 
     private static func hitWithEvidence(_ hit: Hit, match: AgentHistoryFTSMatch, matcher: SearchMatcher) -> Hit {
@@ -244,6 +200,18 @@ public enum AgentHistorySearch {
               let term = matcher.tokens.first(where: { value.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil })
         else { return nil }
         return matcher.extractSnippet(from: value, targetQuery: term, maxChars: 160)
+    }
+
+    private static func metadataSignal(_ record: AgentSessionRecord, matcher: SearchMatcher) -> AgentHistorySignal? {
+        let asked = SearchMatcher.normalized("\(record.title) \(record.firstPrompt)")
+        let branch = SearchMatcher.normalized(record.gitBranch ?? "")
+        let askedCount = matcher.tokens.filter(asked.contains).count
+        let anyCount = matcher.tokens.filter { asked.contains($0) || branch.contains($0) }.count
+        guard anyCount > 0 else { return nil }
+        // On the same scale as a typical bm25 match, which these records have no index for.
+        return AgentHistorySignal(asked: 5 * Double(askedCount), mentioned: 2.5 * Double(anyCount),
+                                  askedAllWords: askedCount == matcher.tokens.count,
+                                  hasAllWords: anyCount == matcher.tokens.count)
     }
 
     private static func exactMetadataMatch(_ record: AgentSessionRecord, query: String) -> Bool {

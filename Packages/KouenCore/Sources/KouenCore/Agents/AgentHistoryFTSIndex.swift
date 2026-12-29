@@ -80,8 +80,9 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
     #endif
 
     /// Bump whenever extraction changes (not just the schema): cached records of unchanged
-    /// transcripts are otherwise served as-is forever. 4 = usage_json column.
-    public static let schemaVersion: Int32 = 4
+    /// transcripts are otherwise served as-is forever. 4 = usage_json column,
+    /// 5 = session_user_fts.
+    public static let schemaVersion: Int32 = 5
 
     private let dbPath: String
     private let maximumIndexBytes: Int
@@ -91,9 +92,10 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
     private let maintenanceQueue = DispatchQueue(label: "com.vit129.kouen.fts-maintenance", qos: .utility)
     private var incrementalVacuumScheduled = false
     #if canImport(SQLite3)
-    private var db: OpaquePointer?
+    /// Guarded by `lock`; internal only for the extension files of this type.
+    var db: OpaquePointer?
     #endif
-    private let lock = NSLock()
+    let lock = NSLock()
 
     public convenience init(dbPath: String = KouenPaths.applicationSupport.appendingPathComponent("agent_history_fts.sqlite").path) {
         self.init(dbPath: dbPath, maximumIndexBytes: 512 * 1024 * 1024)
@@ -181,7 +183,7 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
         }
     }
 
-    private static let sessionTables = ["session_records", "session_fts", "session_index_meta", "session_fts_cursor"]
+    private static let sessionTables = ["session_records", "session_fts", userTextTable, "session_index_meta", "session_fts_cursor"]
 
     private func openDatabase() {
         lock.lock()
@@ -229,11 +231,16 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
         }
 
         if currentVersion != Self.schemaVersion {
-            // Drop every table on version mismatch. Keeping session_index_meta would make
+            // Drop the tables on version mismatch. Keeping session_index_meta would make
             // needsReindex() skip unchanged transcripts, so they'd vanish from the dropped records.
-            exec("DROP TABLE IF EXISTS session_records;", context: "migrate")
-            exec("DROP INDEX IF EXISTS idx_session_records_updated_at;", context: "migrate")
+            // Version 4 has the same session_records. Its rows stay: a session whose agent has since
+            // deleted or locked its own store exists nowhere else.
+            if currentVersion != 4 {
+                exec("DROP TABLE IF EXISTS session_records;", context: "migrate")
+                exec("DROP INDEX IF EXISTS idx_session_records_updated_at;", context: "migrate")
+            }
             exec("DROP TABLE IF EXISTS session_fts;", context: "migrate")
+            exec("DROP TABLE IF EXISTS session_user_fts;", context: "migrate")
             exec("DROP TABLE IF EXISTS session_index_meta;", context: "migrate")
             exec("DROP TABLE IF EXISTS session_fts_cursor;", context: "migrate")
             exec("PRAGMA user_version = \(Self.schemaVersion);", context: "migrate")
@@ -294,6 +301,7 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
         );
         """
         exec(createFtsSQL, context: "create session_fts")
+        exec(Self.createUserTextSQL, context: "create session_user_fts")
         pruneExpiredFTSRowsLocked(maxAge: retentionMaxAge, now: nowProvider())
         enforceIndexBudgetLocked()
         scheduleIncrementalVacuumLocked()
@@ -395,7 +403,7 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
         guard !expiredIDs.isEmpty else { return 0 }
 
         inTransaction("pruneExpiredFTSRows") {
-            try deleteRows(expiredIDs, from: ["session_fts", "session_fts_cursor"], context: "prune expired FTS rows")
+            try deleteRows(expiredIDs, from: ["session_fts", Self.userTextTable, "session_fts_cursor"], context: "prune expired FTS rows")
         }
         return expiredIDs.count
     }
@@ -429,7 +437,7 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
             inTransaction("enforce FTS budget") {
                 while let size = databaseBytes(), size.occupied > maximumIndexBytes,
                       let id = oldestSessionID() {
-                    try deleteRows([id], from: ["session_fts", "session_index_meta", "session_fts_cursor"],
+                    try deleteRows([id], from: ["session_fts", Self.userTextTable, "session_index_meta", "session_fts_cursor"],
                                    context: "evict oldest FTS session")
                 }
             }
@@ -768,6 +776,8 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
         var projectPath: String? = nil
         var transcriptModifiedAt: Date? = nil
         var incrementalFiles: String = ""
+        /// What the person typed; nil when the format only gives the first prompt.
+        var prompts: [String]? = nil
 
         public init(
             sessionID: String,
@@ -824,7 +834,12 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
                 item.incremental = AgentHistoryIncrementalFTS.extract(url: URL(fileURLWithPath: item.transcriptPath), previous: previous, provider: provider)
                 if let update = item.incremental {
                     item.incrementalFiles = update.files.joined(separator: " ")
+                    item.prompts = update.prompts
                 }
+            } else if isCapped, let provider, item.incrementalJSONL {
+                // An older session keeps only its last turns in full, but what the person asked
+                // is small and is how they will look for it, so it is kept whole.
+                item.prompts = AgentHistoryIncrementalFTS.extract(url: URL(fileURLWithPath: item.transcriptPath), previous: nil, provider: provider)?.prompts
             }
             return item
         }.filter { item in
@@ -917,6 +932,9 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
                 if !isCapped, item.incremental?.append != true, let topicSegments = item.topicSegments, !topicSegments.isEmpty {
                     try insertTranscriptChunk("Milestones: " + topicSegments.joined(separator: " · "))
                 }
+                try writeUserTextLocked(sessionID: item.sessionID, title: item.title, prompts: item.prompts ?? [item.firstPrompt],
+                                        promptCount: item.prompts?.count,
+                                        append: !isCapped && item.incremental?.append == true)
                 if !insertedTranscript && (isCapped || item.incremental?.append != true) { try insertTranscriptChunk("") }
             }
 

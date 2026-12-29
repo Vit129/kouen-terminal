@@ -24,6 +24,7 @@ struct AgentHistoryIncrementalFTS {
         let hasText: Bool
         let files: Set<String>
         let tools: Set<String>
+        let prompts: [String]
         let fileSize: Int
         let modified: Date
         let fileNumber: UInt64
@@ -77,6 +78,7 @@ struct AgentHistoryIncrementalFTS {
             var hasText = false
             var files: Set<String> = []
             var tools: Set<String> = []
+            var prompts: [String] = []
             func appendText(_ text: String) throws {
                 if hasText { try spool.append("\n") }
                 try spool.append(text)
@@ -85,9 +87,11 @@ struct AgentHistoryIncrementalFTS {
             func process(_ line: Data) throws {
                 if line.allSatisfy({ [UInt8(0x20), 0x09, 0x0D].contains($0) }) { return }
                 guard let json = historyJSONObject(line) else { throw CocoaError(.fileReadCorruptFile) }
+                if let prompt = AgentHistoryUserText.prompt(from: json, provider: provider) { prompts.append(prompt) }
             switch provider {
             case .claudeCode:
-                guard let message = json["message"] as? [String: Any] else { return }
+                // `isMeta` lines are skill bodies and other text the harness injects, not conversation.
+                guard json["isMeta"] as? Bool != true, let message = json["message"] as? [String: Any] else { return }
                 if let value = message["content"] as? String {
                     let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !clean.isEmpty { try appendText(clean) }
@@ -184,7 +188,7 @@ struct AgentHistoryIncrementalFTS {
             }
             let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
             let result = Result(previous: previous, cursor: Cursor(offset: end, digest: digest), append: canAppend,
-                                spool: spool, hasText: hasText, files: files, tools: tools,
+                                spool: spool, hasText: hasText, files: files, tools: tools, prompts: prompts,
                                 fileSize: size, modified: modified, fileNumber: inode.uint64Value, deviceNumber: device.uint64Value)
             guard fstat(handle.fileDescriptor, &descriptorStat) == 0,
                   UInt64(descriptorStat.st_ino) == inode.uint64Value,
