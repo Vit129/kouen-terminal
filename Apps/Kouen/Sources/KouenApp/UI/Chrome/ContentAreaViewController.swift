@@ -112,6 +112,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
             let host = SideBrowserHost(containerView: view, workbench: workbench)
             sideBrowserHost = host
             workbench.onRequestOpenSection = { [weak self] in self?.openSection($0) }
+            workbench.newSessionKeepsPanel = { SessionCoordinator.shared.sessionLifecycleService.lastNewSessionKeepsSidePanel }
             filePreview.activeTabAndCWD = { [weak self] in self?.activeTabAndCWD() }
             paneLifecycle.sideBrowserHost = host
             filePreview.onRequestCloseBrowserSection = { [weak host] in

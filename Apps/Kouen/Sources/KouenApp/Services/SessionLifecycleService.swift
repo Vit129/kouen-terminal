@@ -22,6 +22,14 @@ final class SessionLifecycleService {
         }
     }
 
+    /// The last session asked for here was a project to go to, so the side panel stays as it is.
+    private(set) var lastNewSessionKeepsSidePanel = false
+
+    /// ⌘T names no folder, and an agent is launched to work in its terminal.
+    static func keepsSidePanel(cwd: String?, initialCommand: String?) -> Bool {
+        cwd != nil && initialCommand == nil
+    }
+
     func addSession(
         to workspaceID: WorkspaceID,
         cwd: String? = nil,
@@ -32,6 +40,7 @@ final class SessionLifecycleService {
         initialCommand: String? = nil,
         followUpText: String? = nil
     ) {
+        lastNewSessionKeepsSidePanel = Self.keepsSidePanel(cwd: cwd, initialCommand: initialCommand)
         let resolvedCWD = cwd ?? coord.activeTabCWD ?? coord.newTabFallbackCWD
         let targetRoot = KouenDesign.projectGroupRootPath(for: resolvedCWD)
         let targetIndex: Int?

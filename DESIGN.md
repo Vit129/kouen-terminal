@@ -131,7 +131,7 @@ Steps 4-6 sit behind one setting, `sessionFirstLayout` (Settings › Appearance,
 - Switching sections or sessions never reloads a page, loses unsaved text or drops a review comment.
 - Terminals keep running behind a full-size section; they are hidden, not closed.
 - Splitting (⌘D, ⌘⇧D) while a section is at full size restores that section and splits in the same press. The user presses full size again if they still want it.
-- A new session (⌘T) is never covered by the full-size section of the session it was opened from; that session keeps its own layout. New terminals always go before Files, Changes and Browser, which stay last.
+- A new session (⌘T) is never covered by the full-size section of the session it was opened from; that session keeps its own layout. Choosing a project without a session also creates one, but it is going to a place, so an open panel stays open and shows that project. New terminals always go before Files, Changes and Browser, which stay last.
 - The title bar names the session, not the app.
 - With the tab strip gone, everything it offered has another home: rename, pin, split, close and close others in the sidebar row's context menu, new session on the project row, reorder by dragging the sidebar row. The next/previous and number shortcuts do not change.
 

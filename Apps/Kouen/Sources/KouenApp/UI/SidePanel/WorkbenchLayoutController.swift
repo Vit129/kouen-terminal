@@ -20,6 +20,8 @@ final class WorkbenchLayoutController {
     var onParkBrowserView: ((BrowserPaneView) -> Void)?
     var onBrowserPresented: ((NSView) -> Void)?
     var onRequestCloseBrowser: (() -> Void)?
+    /// Whether the session just created was opened by choosing a project, like going to any session.
+    var newSessionKeepsPanel: (() -> Bool)?
 
     /// History and Automations also open while no session exists.
     private static let noTab = ""
@@ -112,13 +114,14 @@ final class WorkbenchLayoutController {
     func switchToTab(tabID: String?) {
         let isSwitch = tabID != currentTabID
         currentTabID = tabID
-        if isSwitch, let tabID, let carry, tabsWithNews.remove(tabID) == nil, !isNewTab(tabID) {
+        if isSwitch, let tabID, let carry, tabsWithNews.remove(tabID) == nil,
+           !isNewTab(tabID) || newSessionKeepsPanel?() == true {
             statesByTabID[tabID, default: SessionWorkbenchState()].follow(carry)
         }
         applyLayout()
     }
 
-    /// A session just created starts with its terminal alone.
+    /// A session just created with ⌘T starts with its terminal alone.
     private func isNewTab(_ tabID: String) -> Bool {
         !knownTabIDs.isEmpty && !knownTabIDs.contains(tabID)
     }

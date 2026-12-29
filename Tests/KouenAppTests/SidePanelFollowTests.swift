@@ -78,6 +78,37 @@ final class SidePanelFollowTests: XCTestCase {
         XCTAssertTrue(workbench.isSectionVisible(.files))
     }
 
+    func testANewSessionOfAChosenProjectKeepsThePanelOpen() throws {
+        let (files, workbench) = try makeCoordinator()
+        workbench.pruneStates(keepingTabIDs: ["a"])
+        files.switchToTab(tabID: "a")
+        files.openFilesSection()
+        workbench.setFull(true)
+
+        var isChosenProject = true
+        workbench.newSessionKeepsPanel = { isChosenProject }
+        files.switchToTab(tabID: "project")
+        XCTAssertTrue(workbench.isSectionVisible(.files))
+        XCTAssertFalse(workbench.currentState.isFull, "its terminal is on screen")
+        workbench.pruneStates(keepingTabIDs: ["a", "project"])
+
+        workbench.toggleSidePanel()
+        files.switchToTab(tabID: "second")
+        XCTAssertNil(workbench.currentState.visibleSection, "the user put the panel away")
+        workbench.pruneStates(keepingTabIDs: ["a", "project", "second"])
+
+        workbench.toggleSidePanel()
+        isChosenProject = false
+        files.switchToTab(tabID: "blank")
+        XCTAssertNil(workbench.currentState.visibleSection, "⌘T starts with the terminal alone")
+    }
+
+    func testOnlyAPlainSessionInAChosenFolderKeepsThePanel() {
+        XCTAssertTrue(SessionLifecycleService.keepsSidePanel(cwd: "/repo", initialCommand: nil))
+        XCTAssertFalse(SessionLifecycleService.keepsSidePanel(cwd: nil, initialCommand: nil))
+        XCTAssertFalse(SessionLifecycleService.keepsSidePanel(cwd: "/repo", initialCommand: "claude"))
+    }
+
     func testFullSizeStaysWithItsSession() throws {
         let (files, workbench) = try makeCoordinator()
         workbench.pruneStates(keepingTabIDs: ["a", "b"])

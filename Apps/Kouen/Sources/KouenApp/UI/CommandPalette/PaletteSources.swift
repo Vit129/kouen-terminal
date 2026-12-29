@@ -99,7 +99,7 @@ extension CommandPaletteController {
     private static func openInNewSession(_ path: String) {
         let coordinator = SessionCoordinator.shared
         guard let workspaceID = coordinator.snapshot.activeWorkspaceID else { return }
-        coordinator.addTab(to: workspaceID, cwd: path)
+        coordinator.addSession(to: workspaceID, cwd: path, name: KouenDesign.pathDisplayName(path))
     }
 
     /// Moves the shell there. An agent would read the `cd` as a prompt, so beside one a new session opens.
