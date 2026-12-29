@@ -911,7 +911,11 @@ private struct NodeRow: View {
                         // Double-click folder → cd terminal to this path
                         let coord = SessionCoordinator.shared
                         if let surfaceID = coord.activeSurfaceID {
-                            coord.requestDaemon(.sendKeys(surfaceID: surfaceID.uuidString, keys: ["cd \(node.node.path)", "Enter"], origin: .human))
+                            guard let cmd = FileTreeShellCommand.cdCommand(path: node.node.path) else {
+                                DisplayMessage.show(FileTreeShellCommand.refusedMessage(for: node.node.path))
+                                return
+                            }
+                            coord.requestDaemon(.sendKeys(surfaceID: surfaceID.uuidString, keys: [cmd, "Enter"], origin: .human))
                         }
                     }
                     .onTapGesture {
@@ -1214,16 +1218,12 @@ private struct NodeRow: View {
                 ?? NSApp.mainWindow?.contentViewController as? MainSplitViewController else { return }
             split.contentVC.openFileTab(path: node.node.path)
         } else {
+            guard let cmd = FileTreeShellCommand.openCommand(action: action, path: node.node.path) else {
+                DisplayMessage.show(FileTreeShellCommand.refusedMessage(for: node.node.path))
+                return
+            }
             coordinator.splitActivePane(direction: .horizontal)
             guard let surfaceID = coordinator.activeSurfaceID else { return }
-            let cmd: String
-            if action == "vi" {
-                cmd = "vi \(node.node.path)\r"
-            } else if action == "cat" {
-                cmd = "cat \(node.node.path)\r"
-            } else {
-                cmd = "open \(node.node.path)\r"
-            }
             coordinator.requestDaemon(.sendData(surfaceID: surfaceID.uuidString, data: Data(cmd.utf8), origin: .human))
         }
     }

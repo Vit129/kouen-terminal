@@ -482,16 +482,15 @@ final class KouenSidebarPanelViewController: NSViewController {
             } else if action == "editor" {
                 split.contentVC.openFileTab(path: node.path)
             } else if action == "cat" || action == "vi" || action == "terminalOnly" {
-                guard let surfaceID = coordinator.activeSurfaceID else { return }
-                let cmd: String
-                if action == "cat" {
-                    cmd = "cat \(node.path)\r"
-                } else if action == "vi" {
-                    cmd = "vi \(node.path)\r"
-                } else {
+                guard action == "cat" || action == "vi" else {
                     // terminalOnly does nothing on single click to prevent navigation command spam
                     return
                 }
+                guard let cmd = FileTreeShellCommand.openCommand(action: action, path: node.path) else {
+                    DisplayMessage.show(FileTreeShellCommand.refusedMessage(for: node.path))
+                    return
+                }
+                guard let surfaceID = coordinator.activeSurfaceID else { return }
                 coordinator.requestDaemon(.sendData(surfaceID: surfaceID.uuidString, data: Data(cmd.utf8), origin: .human))
             } else {
                 split.contentVC.openFileTab(path: node.path)
