@@ -371,6 +371,7 @@ final class MainSplitViewController: NSViewController {
         let transparentTitlebar: Bool
         let windowBorderHex: String?
         let windowBorderOpacity: Float
+        let dividerHex: String?
         let statusLineHex: String?
         let lightThemeName: String?
         let darkThemeName: String?
@@ -400,6 +401,7 @@ final class MainSplitViewController: NSViewController {
                 transparentTitlebar: settings.transparentTitlebar,
                 windowBorderHex: settings.windowBorderHex,
                 windowBorderOpacity: settings.windowBorderOpacity,
+                dividerHex: settings.dividerHex,
                 statusLineHex: settings.statusLineHex,
                 lightThemeName: settings.lightThemeName,
                 darkThemeName: settings.darkThemeName,

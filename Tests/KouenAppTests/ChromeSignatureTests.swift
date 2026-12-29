@@ -25,6 +25,13 @@ final class ChromeSignatureTests: XCTestCase {
         }
     }
 
+    func testDividerHexChangesTheSignature() {
+        let base = KouenSettings()
+        var edited = base
+        edited.dividerHex = "#445566"
+        XCTAssertNotEqual(signature(base), signature(edited), "dividerHex must repaint the chrome")
+    }
+
     func testUnrelatedSettingKeepsTheSignature() {
         let base = KouenSettings()
         var edited = base
