@@ -63,6 +63,7 @@ private final class TerminalTabBarModel {
     var dragTargetIndex: Int?
     var taskRefreshWorkspaces: [Workspace]?
     var taskRefreshToken = UUID()
+    let needYouModel = NeedYouModel.live()
     @ObservationIgnored let taskRequests = TaskDaemonBridge.SessionTaskRequests()
     @ObservationIgnored private var taskRefreshTask: Task<Void, Never>?
 
@@ -121,8 +122,10 @@ final class TerminalTabBarView: NSView {
 
     /// Loads start here, where the tab list changes, never from a SwiftUI body.
     private func refreshAgentTitles() {
+        let snapshot = SessionCoordinator.shared.snapshot
         AgentTaskTitleStore.shared.refresh(
-            tabs: SessionCoordinator.shared.snapshot.workspaces.flatMap(\.sessions).flatMap(\.tabs))
+            tabs: snapshot.workspaces.flatMap(\.sessions).flatMap(\.tabs))
+        model.needYouModel.update(from: snapshot)
     }
 
     func reload(tabs: [Tab], activeTabID: TabID?, activeSessionID: SessionID? = nil, sessionPersistent: Bool = false) {
@@ -226,7 +229,8 @@ private struct TerminalTabBarBody: View {
                 .flatMap { resourcePoller.summary(for: $0) }
             let metrics = layoutMetrics(
                 availableWidth: proxy.size.width,
-                hasResourceSummary: activeResourceSummary != nil
+                hasResourceSummary: activeResourceSummary != nil,
+                hasNeedYou: !model.needYouModel.items.isEmpty
             )
             let visibleRange = metrics.visibleStart..<min(model.tabs.count, metrics.visibleStart + metrics.visibleCount)
             let overflowTabs = overflowTabs(visibleRange: visibleRange)
@@ -393,6 +397,8 @@ private struct TerminalTabBarBody: View {
                     )
                 }
 
+                NeedYouPanelView(model: model.needYouModel)
+
                 Color.clear
                     .frame(width: max(0, edgeInset + model.trailingInset))
             }
@@ -409,6 +415,9 @@ private struct TerminalTabBarBody: View {
             }
         }
         .ignoresSafeArea()
+        .onReceive(NotificationCenter.default.publisher(for: NotificationBus.shared.snapshotChanged)) { _ in
+            model.needYouModel.update(from: SessionCoordinator.shared.snapshot)
+        }
     }
 
     private func openAgentPicker() {
@@ -437,7 +446,7 @@ private struct TerminalTabBarBody: View {
         }
     }
 
-    private func layoutMetrics(availableWidth: CGFloat, hasResourceSummary: Bool) -> TabBarLayoutMetrics {
+    private func layoutMetrics(availableWidth: CGFloat, hasResourceSummary: Bool, hasNeedYou: Bool) -> TabBarLayoutMetrics {
         let count = model.tabs.count
         guard count > 0 else {
             return TabBarLayoutMetrics(pillWidth: minPillWidth, visibleStart: 0, visibleCount: 0)
@@ -446,7 +455,8 @@ private struct TerminalTabBarBody: View {
         let contentLeft = edgeInset + model.leadingInset
         let contentRight = edgeInset + model.trailingInset
         let resourceWidth: CGFloat = hasResourceSummary ? 84 + pillSpacing : 0
-        let allTabsWidth = availableWidth - contentLeft - contentRight - newTabControlsWidth - resourceWidth - pillSpacing
+        let needYouWidth: CGFloat = hasNeedYou ? NeedYouPanelView.estimatedWidth + pillSpacing : 0
+        let allTabsWidth = availableWidth - contentLeft - contentRight - newTabControlsWidth - resourceWidth - needYouWidth - pillSpacing
         let allPillWidth = (allTabsWidth - pillSpacing * CGFloat(max(0, count - 1))) / CGFloat(count)
 
         if allPillWidth >= minPillWidth {
@@ -457,7 +467,7 @@ private struct TerminalTabBarBody: View {
             )
         }
 
-        let overflowWidth = availableWidth - contentLeft - contentRight - newTabControlsWidth - resourceWidth - buttonSize - pillSpacing * 2
+        let overflowWidth = availableWidth - contentLeft - contentRight - newTabControlsWidth - resourceWidth - needYouWidth - buttonSize - pillSpacing * 2
         let visibleCount = min(count, max(1, Int((overflowWidth + pillSpacing) / (minPillWidth + pillSpacing))))
         let pillWidth = min(
             maxPillWidth,
