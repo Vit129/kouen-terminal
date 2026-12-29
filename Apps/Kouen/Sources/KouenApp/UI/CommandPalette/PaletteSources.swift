@@ -175,6 +175,7 @@ extension CommandPaletteController {
             [.grep: { await grepActions(query: $0, isRegex: isRegex, limit: 100, parent: parent) }]
         case .normal:
             [
+                .otherFiles: otherFilesSearch(parent: parent),
                 .grep: { [weak parent] query in
                     let limit = PaletteSearchLogic.limit(for: .grep)
                     let found = await grepActions(query: query, isRegex: false, limit: limit, parent: parent)
@@ -186,6 +187,28 @@ extension CommandPaletteController {
                 },
                 .history: { [weak parent] in await historyActions(query: $0, parent: parent) },
             ]
+        }
+    }
+
+    static func fileAction(id: String, path: String, section: PaletteAction.Section, parent: NSWindow?) -> PaletteAction {
+        PaletteAction(
+            id: id, title: (path as NSString).lastPathComponent, subtitle: KouenDesign.shortenPath(path),
+            symbol: "doc.text", shortcut: "", section: section
+        ) { [weak parent] in split(of: parent)?.contentVC.openFileTab(path: path) }
+    }
+
+    /// Files of the other projects that have a session open. Read at the first search, not when the
+    /// window opens, and gone with the window.
+    private static func otherFilesSearch(parent: NSWindow?) -> PaletteModel.DeferredSearch {
+        let tabs = SessionCoordinator.shared.snapshot.workspaces.flatMap(\.sessions).flatMap(\.tabs)
+        let roots = PaletteSearchLogic.otherProjects(
+            tabs.map { $0.worktreePath ?? KouenDesign.projectGroupRootPath(for: $0.cwd) }, current: activeWorkbenchRoot()
+        )
+        let files = PaletteOtherFiles(roots: roots)
+        return { [weak parent] query in
+            await files.matching(query, limit: PaletteSearchLogic.limit(for: .otherFiles, filter: .files)).map {
+                fileAction(id: "file.\($0.path)", path: $0.path, section: .otherFiles, parent: parent)
+            }
         }
     }
 

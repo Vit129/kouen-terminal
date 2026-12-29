@@ -10,7 +10,7 @@ import KouenTerminalKit
 struct PaletteAction: Identifiable {
     enum Section: Int, CaseIterable {
         /// Declared in the order of equally good matches.
-        case recent, tabs, files, projects, actions, navigation, recipes, ranCommands, symbols, themes, errors, grep, history
+        case recent, tabs, files, projects, actions, navigation, recipes, ranCommands, symbols, themes, errors, otherFiles, grep, history
 
         var title: String {
             switch self {
@@ -25,10 +25,14 @@ struct PaletteAction: Identifiable {
             case .symbols: "Symbols"
             case .themes: "Themes"
             case .errors: "Compiler Errors"
+            case .otherFiles: "Files in Other Open Projects"
             case .grep: "In Files"
             case .history: "Session History"
             }
         }
+
+        /// The subtitle is a path: both its project and its folder must stay readable.
+        var showsPath: Bool { self == .files || self == .otherFiles || self == .recent }
     }
 
     let id: String
@@ -456,12 +460,12 @@ private struct PaletteView: View {
                 ScrollViewReader { proxy in
                     ScrollView(.vertical, showsIndicators: true) {
                         LazyVStack(spacing: 0) {
-                            ForEach(Array(model.rows.enumerated()), id: \.offset) { index, row in
+                            ForEach(model.identifiedRows, id: \.id) { rowID, index, row in
                                 switch row {
                                 case let .header(title):
                                     PaletteSectionHeader(title: title.uppercased())
                                         .frame(height: 26)
-                                        .id(index)
+                                        .id(rowID)
                                 case let .item(action):
                                     PaletteItemRow(
                                         action: action,
@@ -469,7 +473,7 @@ private struct PaletteView: View {
                                         isSelected: index == model.selectedIndex
                                     )
                                     .frame(height: 48)
-                                    .id(index)
+                                    .id(rowID)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         let wasSelected = model.selectedIndex == index
@@ -502,7 +506,7 @@ private struct PaletteView: View {
                     }
                     .onChange(of: model.selectedIndex) { _, newValue in
                         withAnimation(.easeOut(duration: KouenDesign.Motion.fast)) {
-                            proxy.scrollTo(newValue, anchor: .center)
+                            proxy.scrollTo(model.rowID(at: newValue), anchor: .center)
                         }
                     }
                 }
@@ -604,7 +608,7 @@ private struct PaletteItemRow: View {
                     .font(.system(size: 11.5, weight: .regular))
                     .foregroundStyle(Color(nsColor: isSelected ? c.textSecondary : c.textTertiary))
                     .lineLimit(1)
-                    .truncationMode(.tail)
+                    .truncationMode(action.section.showsPath ? .middle : .tail)
             }
 
             Spacer(minLength: KouenDesign.Spacing.md)

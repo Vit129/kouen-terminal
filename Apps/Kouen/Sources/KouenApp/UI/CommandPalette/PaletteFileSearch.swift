@@ -66,3 +66,28 @@ enum PaletteFileSearch {
         return PaletteSearchLogic.grepMatches(output: result.stdout, root: root, limit: limit)
     }
 }
+
+/// Files of several projects, read once.
+@MainActor
+final class PaletteOtherFiles {
+    private let roots: [String]
+    private var scan: Task<[PaletteFileEntry], Never>?
+
+    init(roots: [String]) { self.roots = roots }
+
+    deinit { scan?.cancel() }
+
+    func matching(_ query: String, limit: Int) async -> [PaletteFileEntry] {
+        let scan = scan ?? Task.detached(priority: .utility) { [roots] in
+            // Only a repository: a session in the home folder must not read the whole home folder.
+            roots.filter { FileManager.default.fileExists(atPath: $0 + "/.git") }
+                .flatMap { Task.isCancelled ? [] : PaletteFileSearch.fileEntries(rootPath: $0) }
+        }
+        self.scan = scan
+        let entries = await scan.value
+        guard !Task.isCancelled else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            PaletteSearchLogic.files(entries, matching: query, limit: limit).map(\.entry)
+        }.value
+    }
+}

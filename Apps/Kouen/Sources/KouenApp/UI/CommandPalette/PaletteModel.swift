@@ -201,6 +201,20 @@ final class PaletteModel {
 
     // MARK: - Rows
 
+    /// The row's place and what it shows. By place alone the list kept drawing an old header where a
+    /// result had come; by content alone a command under Recent and under Commands would be one row.
+    func rowID(at index: Int) -> String {
+        guard rows.indices.contains(index) else { return "" }
+        return switch rows[index] {
+        case let .header(title): "\(index).header.\(title)"
+        case let .item(action): "\(index).\(action.id)"
+        }
+    }
+
+    var identifiedRows: [(id: String, index: Int, row: PaletteRow)] {
+        rows.indices.map { (rowID(at: $0), $0, rows[$0]) }
+    }
+
     private func rebuildRows(keepsSelection: Bool) {
         let selectedID = keepsSelection ? selectedAction?.id : nil
         let query = trimmedQuery
@@ -241,10 +255,10 @@ final class PaletteModel {
                 : self.matches(query: query)
             for section in PaletteSearchLogic.order(bestScores: matches.compactMapValues { $0.first?.score }) {
                 guard isListed(section) else { continue }
-                append(section.title, (matches[section] ?? []).prefix(PaletteSearchLogic.limit(for: section, filter: filter)).map(\.action))
+                append(section == .files ? "Files in \(KouenDesign.pathDisplayName(files.rootPath))" : section.title, (matches[section] ?? []).prefix(PaletteSearchLogic.limit(for: section, filter: filter)).map(\.action))
             }
             for section in PaletteSearchLogic.deferredSections where isListed(section) {
-                append(section.title, section == .history ? foundHistory() : deferredResults[section] ?? [])
+                append(section.title, section == .history ? foundHistory() : found(section))
             }
         }
 
@@ -275,6 +289,11 @@ final class PaletteModel {
         // A project or an agent narrows past work; open sessions have neither to go by.
         if section == .tabs, projectFilter != nil || agentFilter != nil { return false }
         return filter.includes(section)
+    }
+
+    private func found(_ section: PaletteAction.Section) -> [PaletteAction] {
+        let found = deferredResults[section] ?? []
+        return section == .otherFiles ? Array(found.prefix(PaletteSearchLogic.limit(for: section, filter: filter))) : found
     }
 
     private func openSessionActions() -> [PaletteAction] {
@@ -325,29 +344,13 @@ final class PaletteModel {
         let scope = SessionCoordinator.shared.activeTabCWD
         let recentFiles = WorkbenchMRU.shared.entries.filter { path in scope.map(path.hasPrefix) ?? true }
         return recentFiles.prefix(5).map { path in
-            fileAction(id: "recent-file.\(path)", path: path, subtitle: KouenDesign.shortenPath(path), section: .recent)
+            CommandPaletteController.fileAction(id: "recent-file.\(path)", path: path, section: .recent, parent: parentWindow)
         }
     }
 
     private func fileMatches(query: String) -> [(action: PaletteAction, score: Int)] {
-        files.entries
-            .compactMap { entry in
-                PaletteSearchLogic.score(query: query, title: entry.fileName, subtitle: entry.relativePath).map { (entry, $0) }
-            }
-            // Among equal matches the shortest path is the closest one.
-            .sorted { ($0.1, -$0.0.relativePath.utf8.count) > ($1.1, -$1.0.relativePath.utf8.count) }
-            .prefix(PaletteSearchLogic.limit(for: .files, filter: filter))
-            .map { entry, score in
-                (fileAction(id: "file.\(entry.path)", path: entry.path, subtitle: entry.relativePath, section: .files), score)
-            }
-    }
-
-    private func fileAction(id: String, path: String, subtitle: String, section: PaletteAction.Section) -> PaletteAction {
-        PaletteAction(
-            id: id, title: (path as NSString).lastPathComponent, subtitle: subtitle,
-            symbol: "doc.text", shortcut: "", section: section
-        ) { [weak parentWindow] in
-            CommandPaletteController.split(of: parentWindow)?.contentVC.openFileTab(path: path)
+        PaletteSearchLogic.files(files.entries, matching: query, limit: PaletteSearchLogic.limit(for: .files, filter: filter)).map { entry, score in
+            (CommandPaletteController.fileAction(id: "file.\(entry.path)", path: entry.path, section: .files, parent: parentWindow), score)
         }
     }
 

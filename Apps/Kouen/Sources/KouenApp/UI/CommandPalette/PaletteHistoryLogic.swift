@@ -12,7 +12,7 @@ enum PaletteFilter: String, CaseIterable {
         switch self {
         case .all: true
         case .sessions: section == .tabs || section == .history
-        case .files: section == .files || section == .projects || section == .symbols || section == .grep
+        case .files: section == .files || section == .otherFiles || section == .projects || section == .symbols || section == .grep
         case .commands: [.actions, .navigation, .recipes, .ranCommands, .themes].contains(section)
         }
     }

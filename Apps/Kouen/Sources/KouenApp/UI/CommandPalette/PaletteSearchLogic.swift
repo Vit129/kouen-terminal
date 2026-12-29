@@ -37,7 +37,23 @@ enum PaletteSearchLogic {
 
     /// Results that need a process or the history index. They always stand last, so their late
     /// arrival moves nothing above them.
-    static let deferredSections: [PaletteAction.Section] = [.grep, .history]
+    static let deferredSections: [PaletteAction.Section] = [.otherFiles, .grep, .history]
+
+    /// The best matches among `entries`. Of equal ones the shortest path is the closest.
+    static func files(_ entries: [PaletteFileEntry], matching query: String, limit: Int) -> [(entry: PaletteFileEntry, score: Int)] {
+        let found = entries.compactMap { entry in
+            score(query: query, title: entry.fileName, subtitle: entry.relativePath).map { (entry: entry, score: $0) }
+        }
+        return Array(found.sorted { ($0.score, -$0.entry.relativePath.utf8.count) > ($1.score, -$1.entry.relativePath.utf8.count) }.prefix(limit))
+    }
+
+    /// The other projects with an open session. `current` and what lies above or below it is searched already.
+    static func otherProjects(_ roots: [String], current: String) -> [String] {
+        var seen = Set<String>()
+        return roots.filter { root in
+            root != current && !current.hasPrefix(root + "/") && !root.hasPrefix(current + "/") && seen.insert(root).inserted
+        }
+    }
 
     /// Best match first; equal sections keep their declared order.
     static func order(bestScores: [PaletteAction.Section: Int]) -> [PaletteAction.Section] {

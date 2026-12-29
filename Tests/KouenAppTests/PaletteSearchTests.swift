@@ -163,6 +163,47 @@ final class PaletteSearchTests: XCTestCase {
         XCTAssertEqual(jumped, [20])
     }
 
+    // MARK: - Files with the same name
+
+    func testCommonFileNamesFindTheProjectsOwnFileFirst() {
+        let paths = ["docs/agents/domain.md", "src/features/ai/AGENT_RULES.md", "kb/team/AGENTS.md", "AGENTS.md", "CLAUDE.md", "PROJECT_STRUCTURE.md"]
+        let entries = paths.map { PaletteFileEntry(path: "/p/" + $0, relativePath: $0, fileName: ($0 as NSString).lastPathComponent) }
+        for (query, first) in [("agent", "AGENTS.md"), ("agent.md", "AGENTS.md"), ("agents.md", "AGENTS.md"), ("claude.md", "CLAUDE.md"),
+                               ("project_structure.md", "PROJECT_STRUCTURE.md"), ("project structure", "PROJECT_STRUCTURE.md")] {
+            XCTAssertEqual(PaletteSearchLogic.files(entries, matching: query, limit: 5).first?.entry.relativePath, first, query)
+        }
+    }
+
+    func testOtherOpenProjectsLeaveOutTheCurrentOneAndWhatContainsIt() {
+        XCTAssertEqual(PaletteSearchLogic.otherProjects(["/g/a", "/g/b", "/g/b", "/g", "/g/a/sub", "/g/ab"], current: "/g/a"), ["/g/b", "/g/ab"])
+    }
+
+    func testFilesShowTheirFullPathAndOtherProjectsComeAfterAndOnlyFromRepositories() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for (folder, isRepository) in [("b", true), ("plain", false)] {
+            let url = root.appendingPathComponent(folder)
+            try FileManager.default.createDirectory(at: url.appendingPathComponent(isRepository ? ".git" : "x"), withIntermediateDirectories: true)
+            try Data().write(to: url.appendingPathComponent("AGENTS.md"))
+        }
+        let files = PaletteOtherFiles(roots: ["b", "plain"].map { root.appendingPathComponent($0).path })
+        let found = await files.matching("agents", limit: 5)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertTrue(try XCTUnwrap(found.first).path.hasSuffix("/b/AGENTS.md"))
+
+        let path = NSHomeDirectory() + "/Git/A/AGENTS.md"
+        XCTAssertEqual(CommandPaletteController.fileAction(id: "f", path: path, section: .files, parent: nil).subtitle, "~/Git/A/AGENTS.md")
+        XCTAssertEqual(PaletteSearchLogic.deferredSections.first, .otherFiles)
+    }
+
+    func testARowThatBecomesAnotherKindGetsAnotherIdentity() {
+        let model = PaletteModel(actions: [action("used", .actions), action("need", .tabs)], recentIDs: ["used"], parentWindow: nil)
+        let before = model.identifiedRows.map(\.id)
+        XCTAssertEqual(Set(before).count, before.count, "a command under Recent and under Commands are two rows")
+        model.updateQuery("used")
+        XCTAssertNotEqual(model.rowID(at: 2), before[2])
+    }
+
     // MARK: - Speed
 
     func testRankingFiveThousandFilesTakesAFewMilliseconds() {
