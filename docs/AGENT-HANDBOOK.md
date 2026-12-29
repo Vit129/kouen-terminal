@@ -499,6 +499,17 @@ Or configure a single agent via **Settings ▸ Agents** — each supported agent
 > not wired into the UI; `WorkspacePillButton` / `WorkspaceSwitcherPanelView` stay in
 > `KouenSidebarPanelViewController` for easy re-enable).
 
+**Session-first layout** (`KouenSettings.sessionFirstLayout`, on by default; `SidebarSessionRowMenu.sessionFirstAtLaunch` holds the value read at launch, so a change needs a restart). The diagram above shows the old layout; with this one the tab bar is a title bar, the sidebar holds only sessions, and the side panel sits right of the terminal. Behaviour and rules: [DESIGN.md](../DESIGN.md). Both layouts must keep working.
+
+| Part | Files |
+|------|-------|
+| Title bar | `UI/Terminal/SessionTitleBarView`, `SessionTitleBarActions` |
+| Session names and marks | `SidebarSessionRowText`, `AgentTaskTitle` (KouenCore), `NeedsUserMark` |
+| Need you | `UI/NeedYou/` |
+| Side panel and its browser | `UI/SidePanel/` (`BrowserPlacement`, `SideBrowserHost`, `FilesSectionView`) |
+| Text search in the file tree | `UI/FileTree/FileTreeTextMatches` |
+| Past sessions in `Cmd+P` | `PaletteHistoryLogic`, `PaletteHistoryCommands`, `PaletteHistoryPreview` |
+
 | Component | File | Notes |
 |-----------|------|-------|
 | Window shell | `MainWindowController` | Root window, chrome palette |
@@ -519,7 +530,7 @@ Or configure a single agent via **Settings ▸ Agents** — each supported agent
 | About | `AboutPanelController` | Menu → About Kouen |
 | Onboarding | `OnboardingController` → `KouenOnboarding` | Thin app bridge to the embedded SwiftUI immersive first-run wizard; first launch + Help → Welcome; dismisses back into Kouen, never exits the app |
 | Prefix / prompt | `PrefixKeymap`, `CommandPromptController` | |
-| Palette | `CommandPaletteController` | `Cmd+P`, MRU; featured themes only |
+| Search window | `CommandPaletteController`, `PaletteModel`, `PaletteSources`, `PaletteSearchLogic` | `Cmd+P`, MRU; featured themes only |
 | Menu bar | `MenuBarController` | `NSStatusItem` (Kouen mark, template); menu lists active agent sessions + every workspace's sessions from the daemon snapshot (shell-agnostic); rebuilt on open |
 | Design / chrome | `KouenDesign`, `KouenChrome` | Tokens, `ChromeBackdrop`, `KouenPillButton` (theme-aware monochrome primary/secondary — used by onboarding + settings instead of system-blue bezels), Liquid Glass |
 | Toast / blur | `Toast`, `WindowBlur` | Transient feedback, backdrop blur |

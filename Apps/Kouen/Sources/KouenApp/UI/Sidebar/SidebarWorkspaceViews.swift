@@ -298,9 +298,6 @@ struct SidebarTabBarView: View {
 struct SidebarSectionLabelView: View {
     let model: SidebarSectionModel
 
-    @State private var isRefreshingProjects = false
-    @State private var projectsRefreshed = false
-
     var body: some View {
         let _ = model.chromeEpoch
         let c = KouenDesign.chrome
@@ -326,44 +323,8 @@ struct SidebarSectionLabelView: View {
             Spacer()
 
             if model.selectedTab == 0 {
-                Button {
-                    guard !isRefreshingProjects, let refresh = model.onRefreshProjects else { return }
-                    projectsRefreshed = false
-                    isRefreshingProjects = true
-                    Task {
-                        await refresh()
-                        projectsRefreshed = true
-                        isRefreshingProjects = false
-                    }
-                } label: {
-                    Group {
-                        if isRefreshingProjects {
-                            ProgressView()
-                                .controlSize(.mini)
-                        } else {
-                            Image(systemName: projectsRefreshed ? "checkmark" : "arrow.clockwise")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(Color(nsColor: c.textSecondary))
-                        }
-                    }
-                    .frame(width: 14, height: 14)
-                }
-                .buttonStyle(.plain)
-                .disabled(isRefreshingProjects)
-                .help("Refresh projects and worktrees")
-                .accessibilityLabel("Refresh projects and worktrees")
-                .accessibilityValue(isRefreshingProjects ? "Refreshing" : (projectsRefreshed ? "Refreshed" : ""))
-                .accessibilityIdentifier("btn_refreshProjects_projectsSidebar")
-                .task(id: projectsRefreshed) {
-                    guard projectsRefreshed else { return }
-                    do {
-                        try await Task.sleep(for: .seconds(2))
-                        projectsRefreshed = false
-                    } catch is CancellationError {
-                        return
-                    } catch {
-                        projectsRefreshed = false
-                    }
+                RefreshProjectsButton(identifier: "btn_refreshProjects_projectsSidebar") {
+                    await model.onRefreshProjects?()
                 }
 
                 ProjectAddMenu(scope: .projects) { model.onAddProject?($0) }
@@ -397,6 +358,8 @@ struct SidebarFooterView: View {
     let onAddAPIKey: () -> Void
     let onNewSession: () -> Void
     let onPalette: () -> Void
+    /// Set where the title bar has the search field, so the palette button makes room for this.
+    var onAddProject: ((ProjectAddAction) -> Void)?
     var onOpenQuotaDashboard: () -> Void = {}
 
     var body: some View {
@@ -415,7 +378,11 @@ struct SidebarFooterView: View {
                 onOpenDashboard: onOpenQuotaDashboard
             )
             Spacer(minLength: 4)
-            FooterIconButton(symbol: "command", tooltip: "Command palette (⌘K)", chromeEpoch: epoch, action: onPalette)
+            if let onAddProject {
+                ProjectAddMenu(scope: .projects, onSelect: onAddProject)
+            } else {
+                FooterIconButton(symbol: "command", tooltip: "Search Everything (⌘P)", chromeEpoch: epoch, action: onPalette)
+            }
         }
         // Suppress unused warning — c is read via chromeEpoch-triggered body re-run in subviews
         .background(Color(nsColor: c.sidebarBackground).opacity(0))

@@ -48,8 +48,16 @@ struct SidebarProjectHeaderItem: Identifiable, Sendable {
     let isCollapsed: Bool
     /// The project's folder no longer exists (moved/renamed/deleted) — offer Relocate/Remove.
     var isMissing: Bool = false
+    /// The primary checkout's branch when git has reported one, and its last activity.
+    var branch: String? = nil
+    var lastActivityAt: Date? = nil
+    var newSessionName = "main"
 
     var id: String { path }
+    /// No session is open, so the header is the project's only row.
+    var isIdle: Bool { sessionsCount == 0 }
+    /// Clicking an idle header opens a session with this name; nil keeps the collapse toggle.
+    var sessionNameOnClick: String? { isIdle && !isMissing ? newSessionName : nil }
 }
 
 extension SessionGroup {
@@ -102,6 +110,8 @@ struct SidebarSessionCardItem: Identifiable, Sendable {
     var recoverySurfaceID: SurfaceID? = nil
     var recoveryFailureReason: String? = nil
     var activeAgentKinds: [AgentKind] = []
+    var cwd = ""
+    var help = ""
 }
 
 struct SidebarWorktreeEntry: Sendable, Equatable, Hashable {
@@ -149,7 +159,10 @@ final class SidebarListModel {
     private var lastWorktreeFetchTime: [String: Date] = [:]
     /// Reflog/worktree-dir mtimes seen at the last `git worktree list` per repo; unchanged → skip.
     private var lastWorktreeSignature: [String: [Date]] = [:]
-    @ObservationIgnored private var pendingRebuild: Task<Void, Never>?
+    @ObservationIgnored private(set) var pendingRebuild: Task<Void, Never>?
+    @ObservationIgnored var titleStore = AgentTaskTitleStore.shared
+    @ObservationIgnored var userNamedTabIDs = { SessionCoordinator.shared.manuallyRenamedTabIDs }
+    @ObservationIgnored private var isObservingTitles = false
 
     private var gitStatusFetchedAt: [String: Date] = [:]
     private var gitStatusFetchInProgress: Set<String> = []
@@ -198,6 +211,22 @@ final class SidebarListModel {
         }
         if primaryRepoCheckCache.count > 100 {
             primaryRepoCheckCache = primaryRepoCheckCache.filter { now.timeIntervalSince($0.value.checkedAt) < 300 }
+        }
+    }
+
+    /// Rebuilds when a title arrives. It only observes: loads stay with the tab bar.
+    private func observeAgentTitles() {
+        let tabs = sessions.compactMap { $0.activeTab ?? $0.tabs.first }
+        // With no agent session the store is never read, so there is nothing to register on.
+        guard !isObservingTitles, tabs.contains(where: { SessionNameLogic.agentSession(for: $0) != nil }) else { return }
+        isObservingTitles = true
+        withObservationTracking {
+            for tab in tabs { _ = titleStore.title(for: tab) }
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.isObservingTitles = false
+                self?.scheduleRebuild()
+            }
         }
     }
 
@@ -367,6 +396,7 @@ final class SidebarListModel {
         defer { isRebuilding = false }
 
         registerSessionProjects()
+        observeAgentTitles()
 
         // Memoize realpath lookups within a single rebuild pass.
         var identityCache: [String: String] = [:]
@@ -502,8 +532,9 @@ final class SidebarListModel {
         }
 
         let hasWorktrees = rawWorktrees.contains { !$0.isMain }
-        let isCollapsed = collapsedProjects.contains(project.path) && !isProjectSearchActive
-        let headerItem = SidebarProjectHeaderItem(
+        // An idle header opens a session instead of collapsing, so it cannot stay collapsed.
+        let isCollapsed = collapsedProjects.contains(project.path) && !isProjectSearchActive && !matchingSessions.isEmpty
+        var headerItem = SidebarProjectHeaderItem(
             path: project.path,
             name: ProjectGroupResolver.pathDisplayName(project.path),
             categoryID: project.categoryID,
@@ -512,9 +543,10 @@ final class SidebarListModel {
             isCollapsed: isCollapsed,
             isMissing: !FileManager.default.fileExists(atPath: project.path)
         )
-        result.append(.projectHeader(headerItem))
-
-        guard !isCollapsed else { return }
+        if isCollapsed {
+            result.append(.projectHeader(headerItem))
+            return
+        }
 
         let primary = rawWorktrees.first(where: \.isMain)
         let primaryPath = primary?.path ?? project.path
@@ -533,11 +565,20 @@ final class SidebarListModel {
         // Wait for discovery before claiming this path is a primary checkout.
         let showsPrimaryCheckout = discoveredWorktrees != nil || headerItem.isMissing
         let primarySession = showsPrimaryCheckout ? primarySessions.first : nil
-        let primaryBranch = [primary?.branch, primarySession?.activeTab?.gitBranch, gitStatuses[project.path]?.branch]
+        let knownPrimaryBranch = [primary?.branch, primarySession?.activeTab?.gitBranch, gitStatuses[project.path]?.branch]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty } ?? "main"
+            .first { !$0.isEmpty }
+        let primaryBranch = knownPrimaryBranch ?? "main"
 
-        if primarySession == nil, showsPrimaryCheckout {
+        headerItem.branch = knownPrimaryBranch
+        headerItem.lastActivityAt = primary?.lastActivityAt
+        headerItem.newSessionName = primaryBranch
+        result.append(.projectHeader(headerItem))
+        if primarySession == nil, showsPrimaryCheckout, primary == nil, !headerItem.isMissing {
+            fetchGitStatusForProject(project.path)
+        }
+
+        if primarySession == nil, showsPrimaryCheckout, !headerItem.isIdle {
             result.append(.sessionItem(SidebarSessionCardItem(
                 id: "idle-\(project.path)",
                 projectPath: project.path,
@@ -553,20 +594,33 @@ final class SidebarListModel {
                 subagentsCount: 0,
                 localhostPort: nil,
                 isPrimaryCheckout: true,
-                lastActivityAt: primary?.lastActivityAt
+                lastActivityAt: primary?.lastActivityAt,
+                cwd: primaryPath,
+                help: SidebarSessionRowText.help(title: primaryBranch, branch: knownPrimaryBranch, cwd: primaryPath)
             )))
-            if primary == nil, !headerItem.isMissing { fetchGitStatusForProject(project.path) }
         }
 
         // Put the primary checkout first and keep every other session selectable.
         let orderedSessions = [primarySession].compactMap { $0 }
             + matchingSessions.filter { $0.id != primarySession?.id }
+        let userNamed = orderedSessions.isEmpty ? [] : userNamedTabIDs()
         for sess in orderedSessions {
             let tab = sess.activeTab ?? sess.tabs.first
             let isPrimary = sess.id == primarySession?.id
             let tabBranch = tab?.gitBranch?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let branch = isPrimary ? primaryBranch : (tabBranch.isEmpty ? "main" : tabBranch)
-            let title = isPrimary ? branch : (tab?.taskName ?? branch)
+            let status = sess.chromeStatus
+            let text = SidebarSessionRowText(
+                session: sess,
+                status: status,
+                taskTitle: tab.flatMap {
+                    SessionNameLogic.taskTitle(for: $0, isUserNamed: userNamed.contains($0.id),
+                                               agentTitle: titleStore.title(for: $0))
+                },
+                branch: branch,
+                knownBranch: isPrimary ? knownPrimaryBranch : (tabBranch.isEmpty ? nil : tabBranch),
+                cwd: tab?.cwd ?? project.path
+            )
             let statusDir = tab?.cwd ?? project.path
             let isDirty = (gitStatuses[statusDir] ?? gitStatuses[project.path])?.isDirty ?? false
             let port = tab?.listeningPorts.first ?? sess.tabs.compactMap({ $0.listeningPorts.min() }).min()
@@ -591,15 +645,15 @@ final class SidebarListModel {
                 id: sess.id.uuidString,
                 projectPath: project.path,
                 categoryID: project.categoryID,
-                title: title,
+                title: text.title,
                 branch: branch,
-                subtitle: tab?.cwd == nil ? nil : KouenDesign.shortenPath(tab!.cwd),
+                subtitle: text.detail,
                 isRunning: true,
                 isSelected: isSelected,
                 isDirty: isDirty,
                 sessionID: sess.id,
                 worktreePath: nil,
-                status: sess.chromeStatus,
+                status: status,
                 subagentsCount: tab?.subagents?.count ?? 0,
                 localhostPort: port,
                 isPrimaryCheckout: isPrimary,
@@ -609,7 +663,9 @@ final class SidebarListModel {
                 recoveryState: recovery?.state,
                 recoverySurfaceID: recovery?.surfaceID,
                 recoveryFailureReason: recovery?.failureReason,
-                activeAgentKinds: Self.activeAgentKinds(in: sess)
+                activeAgentKinds: Self.activeAgentKinds(in: sess),
+                cwd: tab?.cwd ?? project.path,
+                help: text.help
             )
             result.append(.sessionItem(cardItem))
         }
@@ -643,7 +699,9 @@ final class SidebarListModel {
                 subagentsCount: 0,
                 localhostPort: nil,
                 prInfo: prInfo,
-                prRepoPath: wt.path
+                prRepoPath: wt.path,
+                cwd: wt.path,
+                help: SidebarSessionRowText.help(title: wt.branch, branch: wt.branch, cwd: wt.path)
             )
             result.append(.sessionItem(cardItem))
         }
@@ -723,35 +781,6 @@ final class SidebarListModel {
         var snapshots = tab.paneAgents.map { Array($0.values) } ?? []
         if let agent = tab.agent { snapshots.append(agent) }
         return snapshots
-    }
-
-    private static func activeAgentKinds(in session: SessionGroup) -> [AgentKind] {
-        var seen = Set<AgentKind>()
-        var kinds: [AgentKind] = []
-        for tab in session.tabs {
-            for snap in tab.allDetectedAgents where seen.insert(snap.kind).inserted {
-                kinds.append(snap.kind)
-            }
-        }
-        if kinds.isEmpty {
-            for tab in session.tabs {
-                if let kind = tab.effectiveAgentKind, seen.insert(kind).inserted {
-                    kinds.append(kind)
-                }
-            }
-        }
-        return kinds
-    }
-
-    private static func primaryRecovery(in session: SessionGroup) -> (surfaceID: SurfaceID, state: AgentRecoveryState, failureReason: String?)? {
-        let priority: [AgentRecoveryState: Int] = [.expired: 0, .retryable: 1, .unresolved: 2]
-        let actionable: [(surfaceID: SurfaceID, recovery: PaneRecoveryInfo)] = session.tabs
-            .flatMap { $0.rootPane.allSurfaceRecoveries() }
-            .filter { $0.recovery.state == .expired || $0.recovery.state == .retryable || $0.recovery.state == .unresolved }
-        guard let best = actionable.min(by: { (priority[$0.recovery.state] ?? 9) < (priority[$1.recovery.state] ?? 9) }) else {
-            return nil
-        }
-        return (best.surfaceID, best.recovery.state, best.recovery.failureReason)
     }
 
     // MARK: - Helpers

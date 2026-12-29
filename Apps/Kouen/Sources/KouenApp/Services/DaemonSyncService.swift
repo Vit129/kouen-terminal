@@ -145,6 +145,13 @@ final class DaemonSyncService {
             if let existingPaneID = Self.existingBrowserPaneID(inTab: targetTab),
                let existing = BrowserPaneRegistry.shared.get(existingPaneID) {
                 existing.createTab(url: url)
+                if let tabID = targetTab?.id.uuidString {
+                    NotificationCenter.default.post(
+                        name: .kouenBrowserActivated,
+                        object: tabID,
+                        userInfo: ["userInitiated": originSurfaceID == nil]
+                    )
+                }
                 _ = await request(.browserResponse(id: id, response: .open(paneID: existing.paneID)))
             } else {
                 let newPaneID = UUID()
@@ -604,6 +611,7 @@ final class DaemonSyncService {
 
     @discardableResult
     func request(_ request: IPCRequest) async -> IPCResponse? {
+        if let hook = requestForTest { return hook(request) }
         do {
             return try await daemon.request(request)
         } catch {

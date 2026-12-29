@@ -55,9 +55,12 @@ struct SidebarSessionListView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            filterChipsHeader
-            Divider()
-                .overlay(Color.primary.opacity(0.06))
+            // The session-first layout searches and answers from the title bar.
+            if !SidebarSessionRowMenu.sessionFirstAtLaunch {
+                filterChipsHeader
+                Divider()
+                    .overlay(Color.primary.opacity(0.06))
+            }
 
             if selectedFilter == .all {
                 if !projectSearchQuery.isEmpty && filteredProjectRows.isEmpty {
@@ -135,14 +138,15 @@ struct SidebarSessionListView: View {
             } else if let fleetModel {
                 let items = fleetModel.itemsFor(filter: selectedFilter)
                 if items.isEmpty {
-                    VStack(spacing: 6) {
-                        Spacer()
-                        Text(selectedFilter == .agents ? "No active agents" : "No waiting sessions")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                    let empty = FleetRowText.empty(for: selectedFilter)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(empty.title).foregroundStyle(.primary)
+                        Text(empty.detail).foregroundStyle(.secondary)
                         Spacer()
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .font(.system(size: 11))
+                    .padding(KouenDesign.horizontalInset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 } else {
                     ScrollView(.vertical, showsIndicators: false) {
                         LazyVStack(spacing: 0) {
@@ -259,66 +263,7 @@ struct SidebarSessionListView: View {
     }
 
     private var filteredProjectRows: [SidebarSessionRow] {
-        let query = projectSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return model.rows }
-
-        var result: [SidebarSessionRow] = []
-        var currentGroup: SidebarSessionRow?
-        var groupWasAdded = false
-        var index = 0
-
-        while index < model.rows.count {
-            let row = model.rows[index]
-            switch row {
-            case .groupHeader(_, _, _, _, _, _):
-                currentGroup = row
-                groupWasAdded = false
-                index += 1
-            case .divider:
-                if let last = result.last, case .divider = last { }
-                else if !result.isEmpty { result.append(row) }
-                currentGroup = nil
-                groupWasAdded = false
-                index += 1
-            case let .projectHeader(item):
-                var end = index + 1
-                while end < model.rows.count {
-                    switch model.rows[end] {
-                    case .projectHeader(_), .groupHeader(_, _, _, _, _, _), .divider: break
-                    default: end += 1; continue
-                    }
-                    break
-                }
-                let block = Array(model.rows[index..<end])
-                let projectMatches = contains(item.name, query) || contains(item.path, query)
-                let childMatches = block.dropFirst().contains { row in
-                    switch row {
-                    case let .sessionItem(card):
-                        return contains(card.title, query) || contains(card.branch, query)
-                            || contains(card.subtitle ?? "", query) || contains(card.worktreePath ?? "", query)
-                    case let .worktreeDisclosure(path, _, _):
-                        return contains(path, query)
-                    default:
-                        return false
-                    }
-                }
-                if projectMatches || childMatches {
-                    if let currentGroup, !groupWasAdded {
-                        result.append(currentGroup)
-                        groupWasAdded = true
-                    }
-                    result.append(contentsOf: block)
-                }
-                index = end
-            default:
-                index += 1
-            }
-        }
-        return result
-    }
-
-    private func contains(_ value: String, _ query: String) -> Bool {
-        value.localizedCaseInsensitiveContains(query)
+        SidebarSessionRowText.filter(model.rows, query: projectSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     @ViewBuilder
@@ -354,6 +299,12 @@ struct SidebarSessionListView: View {
                 },
                 onToggleCollapse: {
                     model.toggleProjectCollapse(path: item.path)
+                },
+                onOpenIdle: { name in
+                    if let wsID = model.activeWorkspaceID {
+                        SessionCoordinator.shared.addSession(to: wsID, cwd: item.path, name: name)
+                        model.scheduleRebuild()
+                    }
                 }
             )
             .frame(height: 26)
@@ -459,6 +410,14 @@ private struct SidebarGroupHeaderRow: View {
 
             ProjectAddMenu(scope: .group(name: name, id: id), onSelect: onAdd)
 
+            // The old layout refreshes from the Projects header.
+            if SidebarSessionRowMenu.sessionFirstAtLaunch {
+                RefreshProjectsButton(identifier: "btn_refreshProjects-\(id)_projectsSidebar") {
+                    await model.refreshProjects()
+                }
+                .frame(width: 20, height: 20)
+            }
+
             Menu {
                 Button("Browse folder…") { onAdd(.browse) }
                 Button("Review Moved Repositories…") { onReviewMoves() }
@@ -504,6 +463,7 @@ private struct SidebarProjectHeaderRow: View {
     var onAddSession: () -> Void
     var onRemoveProject: () -> Void
     var onToggleCollapse: () -> Void
+    var onOpenIdle: (String) -> Void
 
     @State private var isHovered = false
 
@@ -516,15 +476,16 @@ private struct SidebarProjectHeaderRow: View {
                 .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(isHovered ? Color(nsColor: c.textPrimary) : Color(nsColor: c.textTertiary))
                 .frame(width: 10, height: 10)
+                .opacity(item.isIdle ? 0 : 1)
 
             Image(systemName: "folder")
                 .font(.system(size: 11, weight: .regular))
-                .foregroundStyle(Color(nsColor: c.textSecondary))
+                .foregroundStyle(Color(nsColor: item.isIdle ? c.textTertiary : c.textSecondary))
                 .accessibilityHidden(true)
 
             Text(item.name)
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(Color(nsColor: c.textPrimary))
+                .foregroundStyle(Color(nsColor: item.isIdle ? c.textTertiary : c.textPrimary))
                 .lineLimit(1)
                 .truncationMode(.tail)
 
@@ -581,6 +542,18 @@ private struct SidebarProjectHeaderRow: View {
                     .help("Remove \(item.name) from workspace")
                 }
                 .padding(.trailing, 4)
+            } else if item.isIdle {
+                HStack(spacing: 5) {
+                    if let branch = item.branch {
+                        Text(branch).lineLimit(1).truncationMode(.middle)
+                    }
+                    if let lastActivityAt = item.lastActivityAt {
+                        Text(AgentListFormatter.age(from: lastActivityAt)).monospacedDigit().fixedSize()
+                    }
+                }
+                .font(.system(size: 9.5))
+                .foregroundStyle(Color(nsColor: c.textTertiary))
+                .padding(.trailing, 6)
             }
         }
         .padding(.leading, KouenDesign.horizontalInset + indent)
@@ -588,7 +561,10 @@ private struct SidebarProjectHeaderRow: View {
         .padding(.top, 4)
         .contentShape(Rectangle())
         .help(item.path)
-        .onTapGesture { onToggleCollapse() }
+        .onTapGesture {
+            if let name = item.sessionNameOnClick { onOpenIdle(name) } else { onToggleCollapse() }
+        }
+        .accessibilityAddTraits(item.sessionNameOnClick == nil ? [] : .isButton)
         .onHover { isHovered = $0 }
     }
 
@@ -688,14 +664,6 @@ private struct SidebarSessionCardRow: View {
     @State private var isMerging = false
     @State private var isSendingPRFeedback = false
 
-    private func activityDot(_ color: Color, label: String) -> some View {
-        Circle()
-            .fill(color)
-            .frame(width: 6, height: 6)
-            .accessibilityLabel(label)
-            .help(label)
-    }
-
     var body: some View {
         let c = KouenDesign.chrome
         let isSelected = card.isSelected
@@ -717,7 +685,8 @@ private struct SidebarSessionCardRow: View {
                 Group {
                     if !card.activeAgentKinds.isEmpty {
                         let visibleKinds = Array(card.activeAgentKinds.prefix(2))
-                        let label = card.activeAgentKinds.map(\.displayName).joined(separator: ", ")
+                        let names = card.activeAgentKinds.map(\.displayName).joined(separator: ", ")
+                        let label = "\(names), \(NeedsUserMark.help(for: card.status))"
                         HStack(spacing: 2) {
                             ForEach(visibleKinds, id: \.self) { kind in
                                 Image(nsImage: AgentIconRenderer.templateOrMonogramImage(for: kind, size: 12))
@@ -727,35 +696,26 @@ private struct SidebarSessionCardRow: View {
                                     .frame(width: 12, height: 12)
                             }
                         }
-                        .overlay(alignment: .bottomTrailing) {
-                            if card.status == .waiting || card.status == .error {
-                                Circle()
-                                    .fill(card.status == .waiting ? Color.yellow : Color.red)
-                                    .frame(width: 5, height: 5)
-                                    .offset(x: 2, y: 2)
-                            }
-                        }
+                        .opacity(NeedsUserMark.iconOpacity(for: card.status))
                         .accessibilityLabel(label)
                         .help(label)
                     } else {
-                        switch card.status {
-                        case .running:
-                            activityDot(.blue, label: "Agent working")
-                        case .done:
-                            activityDot(.green, label: "Agent finished")
-                        case .waiting:
-                            activityDot(.yellow, label: "Agent waiting for input")
-                        case .error:
-                            activityDot(.red, label: "Agent errored")
-                        case .idle:
-                            Image(systemName: card.worktreePath == nil ? "house" : "arrow.triangle.branch")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(Color(nsColor: card.isRunning ? c.textSecondary : c.textTertiary))
-                                .accessibilityLabel(card.worktreePath == nil ? "Idle" : "Discovered worktree")
-                        }
+                        Image(systemName: card.worktreePath == nil ? "house" : "arrow.triangle.branch")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color(nsColor: card.isRunning ? c.textSecondary : c.textTertiary))
+                            .accessibilityLabel(card.worktreePath == nil ? "Session" : "Discovered worktree")
                     }
                 }
                 .frame(minWidth: 12, minHeight: 12)
+                .overlay(alignment: .bottomTrailing) {
+                    if let color = NeedsUserMark.color(for: card.status) {
+                        Circle()
+                            .fill(Color(nsColor: color))
+                            .frame(width: 7, height: 7)
+                            .offset(x: 3, y: 3)
+                            .help(NeedsUserMark.help(for: card.status))
+                    }
+                }
                 .padding(.leading, 8)
 
                 // Title + Subtitle
@@ -769,18 +729,12 @@ private struct SidebarSessionCardRow: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
 
-                    HStack(spacing: 4) {
-                        if let sub = card.subtitle, !sub.isEmpty {
-                            Text(sub)
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(Color(nsColor: c.textTertiary))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        } else if card.isRunning {
-                            Text("Running")
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(Color(nsColor: c.textTertiary))
-                        }
+                    if let sub = card.subtitle, !sub.isEmpty {
+                        Text(sub)
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(Color(nsColor: c.textTertiary))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
 
@@ -925,10 +879,16 @@ private struct SidebarSessionCardRow: View {
         .padding(.trailing, KouenDesign.horizontalInset)
         .padding(.vertical, 1)
         .contentShape(Rectangle())
+        .help(card.help)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onTapGesture { onSelect() }
         .onHover { isHovered = $0 }
+        .modifier(SidebarSessionRowDrag(sessionID: card.sessionID, model: model))
         .contextMenu {
+            if SidebarSessionRowMenu.sessionFirstAtLaunch {
+                SidebarSessionMenuItems(sessionID: card.sessionID, sessions: model.sessions)
+                if card.sessionID != nil, card.prInfo != nil { Divider() }
+            }
             if let pr = card.prInfo {
                 let dir = card.prRepoPath ?? card.worktreePath ?? card.projectPath
                 let eligibility = SidebarPRLogic.evaluateMerge(pr)

@@ -31,15 +31,20 @@ final class KouenSidebarPanelViewController: NSViewController {
     let sidebarSectionModel = SidebarSectionModel()
     private var sectionLabelHostingView: NSView!
     let fileTreeView = WorkspaceFileTreeView()
+    /// The session-first layout shows the tree, History and Automations in the side panel; they still
+    /// follow the session from here.
+    let isTreeInSidePanel = SidebarSessionRowMenu.sessionFirstAtLaunch
+    private var opensFileInNextSession: (path: String, current: SessionID?)?
     private let fileViewerVC = FileViewerViewController()
     let sidebarFooterModel = SidebarFooterModel()
     private var footerHostingView: NSView!
     let sidebarListModel = SidebarListModel()
     private var sessionHostingView: NSView?
-    private var jobsHostingView: NSView?
-    private let jobsModel = AutomationsFleetModel()
-    private var sessionHistoryHostingView: NSView?
-    let sessionHistoryModel = AgentSessionHistoryModel()
+    private(set) var jobsHostingView: NSHostingView<AutomationsFleetView>?
+    let jobsModel = AutomationsFleetModel()
+    private(set) var sessionHistoryHostingView: NSHostingView<AgentSessionHistoryView>?
+    /// Only for the old layout: it scans every session each time the user goes to another one.
+    lazy var sessionHistoryModel = AgentSessionHistoryModel()
     let externalSessionsModel = ExternalSessionsModel()
     let fleetModel = FleetViewModel()
     // Project & Workspace Storage (Orca Session == Project)
@@ -95,7 +100,7 @@ final class KouenSidebarPanelViewController: NSViewController {
         sidebarListModel.projectStore = projectStore
         setupChromeHeader()
         setupWorkspaceBar()
-        setupSidebarTabs()
+        if !isTreeInSidePanel { setupSidebarTabs() }
         setupSectionLabel()
         setupFooterView()
         setupDropTarget()
@@ -395,13 +400,15 @@ final class KouenSidebarPanelViewController: NSViewController {
         let hosting = NSHostingView(rootView: SidebarSectionLabelView(model: sidebarSectionModel))
         hosting.translatesAutoresizingMaskIntoConstraints = false
         sectionLabelHostingView = hosting
+        // The session-first sidebar is only sessions: no title, and Add project is in the footer.
+        hosting.isHidden = isTreeInSidePanel
         view.addSubview(hosting)
         let top = tabBarHostingView?.bottomAnchor ?? chromeHeader.bottomAnchor
         NSLayoutConstraint.activate([
-            hosting.topAnchor.constraint(equalTo: top, constant: 6),
+            hosting.topAnchor.constraint(equalTo: top, constant: isTreeInSidePanel ? 0 : 6),
             hosting.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             hosting.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            hosting.heightAnchor.constraint(equalToConstant: 24),
+            hosting.heightAnchor.constraint(equalToConstant: isTreeInSidePanel ? 0 : 24),
         ])
     }
 
@@ -465,14 +472,21 @@ final class KouenSidebarPanelViewController: NSViewController {
     }
 
     private func setupFileTree() {
-        fileTreeView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(fileTreeView)
-        NSLayoutConstraint.activate([
-            fileTreeView.topAnchor.constraint(equalTo: sectionLabelHostingView.bottomAnchor),
-            fileTreeView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            fileTreeView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            fileTreeView.bottomAnchor.constraint(equalTo: footerHostingView.topAnchor),
-        ])
+        if !isTreeInSidePanel {
+            fileTreeView.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(fileTreeView)
+            NSLayoutConstraint.activate([
+                fileTreeView.topAnchor.constraint(equalTo: sectionLabelHostingView.bottomAnchor),
+                fileTreeView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                fileTreeView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                fileTreeView.bottomAnchor.constraint(equalTo: footerHostingView.topAnchor),
+            ])
+        }
+        fileTreeView.onOpenMatch = { [weak self] match in
+            guard let content = (self?.view.window?.contentViewController as? MainSplitViewController)?.contentVC else { return }
+            content.openFileTab(path: match.absolutePath)
+            content.navigateCurrentFile(line: match.line, column: match.column)
+        }
         fileTreeView.onFilePreview = { [weak self] node in
             guard let self, let split = self.view.window?.contentViewController as? MainSplitViewController else { return }
             let coordinator = SessionCoordinator.shared
@@ -539,8 +553,13 @@ final class KouenSidebarPanelViewController: NSViewController {
     }
 
     private func setupSessionHistoryView() {
-        sessionHistoryModel.warmUp()
         externalSessionsModel.start()
+        if isTreeInSidePanel {
+            // ⌘P shows past sessions here. One scan at launch, so that its first search finds the latest.
+            Task.detached(priority: .utility) { _ = await AgentHistoryScanner.shared.getOrScan(force: true) }
+            return
+        }
+        sessionHistoryModel.warmUp()
         let historyView = makeSessionHistoryView()
         let hosting = NSHostingView(rootView: historyView)
         hosting.translatesAutoresizingMaskIntoConstraints = false
@@ -571,7 +590,9 @@ final class KouenSidebarPanelViewController: NSViewController {
                 self?.teleportCloudSession()
             },
             isVisible: { [weak self] in
-                self?.sidebarSectionModel.selectedTab == 3 && self?.sidebarListModel.isSidebarVisible == true
+                guard let self else { return false }
+                if isTreeInSidePanel { return false }
+                return sidebarSectionModel.selectedTab == 3 && sidebarListModel.isSidebarVisible
             }
         )
         view.external = externalSessionsModel
@@ -647,7 +668,7 @@ final class KouenSidebarPanelViewController: NSViewController {
 
     /// Navigates to the active tab matching a live session if one uniquely exists in the window.
     /// Falls back to resumeAgentSession if no live tab matches or if multiple tabs match ambiguously.
-    private func goToTabForAgentSession(_ record: AgentSessionRecord) {
+    func goToTabForAgentSession(_ record: AgentSessionRecord) {
         let coord = SessionCoordinator.shared
         if let target = Self.resolveTargetTab(for: record, in: coord.snapshot) {
             coord.selectWorkspace(target.workspaceID)
@@ -667,7 +688,7 @@ final class KouenSidebarPanelViewController: NSViewController {
     /// picked and pulled into this Mac. Teleport needs the matching repo as its cwd.
     /// `projectPath` pins the directory to a project root (Recent Projects menu); nil uses the active pane.
     func teleportCloudSession(projectPath: String? = nil) {
-        let cwd = Self.teleportDirectory(activeCWD: projectPath ?? sessionHistoryModel.activeCWDProvider())
+        let cwd = Self.teleportDirectory(activeCWD: projectPath ?? SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab?.cwd ?? "")
         let req = DefaultTerminalLaunchRequest(
             command: AgentLaunchCommands.claudeTeleportPicker,
             cwd: cwd,
@@ -686,7 +707,7 @@ final class KouenSidebarPanelViewController: NSViewController {
     }
 
     /// Resumes in a new session, the same as ⌘T, so it gets its own entry in the tab bar.
-    private func resumeAgentSession(_ record: AgentSessionRecord) {
+    func resumeAgentSession(_ record: AgentSessionRecord) {
         var isDirectory: ObjCBool = false
         guard record.worktreeAvailable,
               FileManager.default.fileExists(atPath: record.projectPath, isDirectory: &isDirectory),
@@ -757,7 +778,7 @@ final class KouenSidebarPanelViewController: NSViewController {
 
     /// Launches a new tab with the target agent, polls until the CLI is ready,
     /// and injects a structured Handoff Brief formatted from the previous session using bracketed paste.
-    private func handoffAgentSession(_ record: AgentSessionRecord, targetKind: AgentKind) {
+    func handoffAgentSession(_ record: AgentSessionRecord, targetKind: AgentKind) {
         guard let workspaceID = SessionCoordinator.shared.snapshot.activeWorkspace?.id ?? SessionCoordinator.shared.snapshot.workspaces.first?.id else { return }
         let settings = KouenSettings.load()
         let mode = settings.sessionMode(for: targetKind)
@@ -893,6 +914,11 @@ final class KouenSidebarPanelViewController: NSViewController {
     /// (expands ancestors, highlights the row, and scrolls to it).
     func selectFilesTab(revealPath path: String) {
         fileTreeView.pinOutsideIfNeeded(path: path)
+        if isTreeInSidePanel {
+            (view.window?.contentViewController as? MainSplitViewController)?.contentVC.openFilesSection()
+            fileTreeView.revealFileInTree(path: path, pinOutside: false)
+            return
+        }
         sidebarSectionModel.selectedTab = 1
         selectSidebarTab(index: 1)
         // Ensure the tree is shown, not the inline file viewer.
@@ -902,6 +928,10 @@ final class KouenSidebarPanelViewController: NSViewController {
     }
 
     func previewFile(path: String) {
+        if isTreeInSidePanel {
+            (view.window?.contentViewController as? MainSplitViewController)?.contentVC.openFileTab(path: path)
+            return
+        }
         sidebarSectionModel.selectedTab = 1
         selectSidebarTab(index: 1)
         fileTreeView.isHidden = true
@@ -915,9 +945,15 @@ final class KouenSidebarPanelViewController: NSViewController {
     func openExternalFile(path: String) {
         let expanded = (path as NSString).expandingTildeInPath
         let cwd = Self.gitRoot(for: expanded) ?? (expanded as NSString).deletingLastPathComponent
-        previewFile(path: expanded)
+        let existing = sessions.first { $0.tabs.contains { $0.cwd == cwd } }
+        if isTreeInSidePanel, activeWorkspaceID != nil, existing == nil || existing?.id != activeSessionID {
+            // Open files belong to a session, so wait until the right one is on screen.
+            opensFileInNextSession = (expanded, activeSessionID)
+        } else {
+            previewFile(path: expanded)
+        }
         guard let wsID = activeWorkspaceID else { return }
-        if let existing = sessions.first(where: { $0.tabs.contains(where: { $0.cwd == cwd }) }) {
+        if let existing {
             SessionCoordinator.shared.selectSession(workspaceID: wsID, sessionID: existing.id)
         } else {
             Self.recordRecentProject(cwd)
@@ -965,7 +1001,9 @@ final class KouenSidebarPanelViewController: NSViewController {
 
     private func selectSidebarTab(index: Int) {
         sessionHostingView?.isHidden = index != 0
-        if index != 1 {
+        if isTreeInSidePanel {
+            fileViewerVC.view.isHidden = true
+        } else if index != 1 {
             // Leaving the Files tab: collapse any open preview back to the tree
             // so returning to Files always starts from the file list.
             fileViewerVC.view.isHidden = true
@@ -1107,6 +1145,7 @@ final class KouenSidebarPanelViewController: NSViewController {
             },
             onNewSession: { [weak self] in self?.addSession() },
             onPalette: { [weak self] in self?.openPalette() },
+            onAddProject: isTreeInSidePanel ? { [weak self] in self?.handleProjectAdd($0, scope: .projects) } : nil,
             onOpenQuotaDashboard: {
                 let url = AgentQuotaPoller.dashboardURL
                 if SessionCoordinator.shared.splitPaneCoordinator.openBrowserPane(url: url, direction: .horizontal) == nil {
@@ -1144,7 +1183,7 @@ final class KouenSidebarPanelViewController: NSViewController {
         ])
     }
 
-    private func openRecentPath(_ path: String) {
+    func openRecentPath(_ path: String) {
         guard let id = activeWorkspaceID else { return }
         if let existing = sessions.first(where: { $0.tabs.contains(where: { $0.cwd == path }) }) {
             SessionCoordinator.shared.selectSession(workspaceID: id, sessionID: existing.id)
@@ -1161,6 +1200,11 @@ final class KouenSidebarPanelViewController: NSViewController {
         let newActiveSessionID = snap.activeWorkspace?.activeSessionID
         activeSessionID = newActiveSessionID
         sessions = snap.activeWorkspace?.sessions ?? []
+        if let waiting = opensFileInNextSession, waiting.current != newActiveSessionID {
+            opensFileInNextSession = nil
+            // The content area switches to the new session in the same update; open after it.
+            DispatchQueue.main.async { [weak self] in self?.previewFile(path: waiting.path) }
+        }
         let name = snap.activeWorkspace?.name ?? "Workspace"
         workspacePillModel.name = name
         sidebarListModel.update(from: snap)

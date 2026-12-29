@@ -283,6 +283,15 @@ public enum AgentDetector {
         return detectAll(pid: pid, table: table, allPIDs: allPIDs, parentMap: parentMap).primary
     }
 
+    /// The processes among `pids` that are agents themselves, not what an agent started.
+    static func agentPIDs(among pids: some Sequence<Int32>, table: AgentTable = .default) -> Set<Int32> {
+        Set(pids.filter { pid in
+            guard let path = pidPath(pid) else { return false }
+            let arguments = processArguments(pid) ?? []
+            return table.entries.contains { $0.matchSource(resolvedExecutable: path, arguments: arguments) != nil }
+        })
+    }
+
     struct RawMatch {
         let pid: Int32
         let depth: Int

@@ -22,6 +22,7 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - **Daemon-persisted sessions/panes** — survive window close, remote/headless SSH
 - **kouen-mcp** — embedded browser with MCP control, scriptable via JavaScriptCore
 - **Multi-agent awareness** — Agents/Tasks/Board UI, per-agent status/color tinting
+- **Session-first layout (default)** — the left list holds only sessions, named after their task; `N need you` lists the ones that wait or failed with the reason; Files, Changes, Checks, Browser and Automations of the current session sit in one side panel; `⌘P` searches everything, past sessions included. The old layout with tabs is a switch in Settings → Appearance
 - Built-in code editor + LSP (21 languages)
 - Sidebar Git workflows, Recipes/Composer/zoxide picker, hint mode
 - One behavior, no modes: sessions persist across quit; optional command prefix (off by default) with panes, copy mode and status line
@@ -59,6 +60,8 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - **Write-origin Guard:** Safety boundary tagging every PTY write as `human` or `automation`, refusing automation writes within 1.5 s of human typing or on a protected branch / dirty unisolated checkout.
 - **History / Handoff:** Unified session history across Claude Code, Codex, Antigravity, Copilot, and VS Code Copilot Chat; Resume reopens a session in a new tab, while Handoff asks the source agent to write a summary note and continues work in another agent.
 - **Origin:** Where a Claude session was started (Kouen, Mobile/Web or Desktop). Continuing it in another place does not change it, and a copy keeps the origin of its original.
+- **Need you:** The list of sessions whose agent waits for the user or failed, oldest first, each with a short reason. Work that finished is not in it.
+- **Side panel:** The area right of the terminal, in the session-first layout, that shows the files, changes, checks, browser and automations of the current session.
 - **Fleet:** Sidebar tab flattening every live session across every workspace, ordered needs-attention-first.
 - **Review Changes:** Side-by-side worktree diff and draft comments panel; feedback is sent to a selected agent pane in the same checkout.
 - **Automation:** A scheduled agent launch (`repoPath` + `agent` + `prompt` + `intervalMinutes`) managed via `kouen-mcp` (`kouenAutomation*`) and surfaced in the Jobs view.

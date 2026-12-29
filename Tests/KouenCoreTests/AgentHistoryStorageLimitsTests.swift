@@ -257,6 +257,18 @@ final class AgentHistoryStorageLimitsTests: XCTestCase {
             )
         ])
 
+        // A session indexed while recent and met again when expired leaves nothing it was typed.
+        func typed(at date: Date) -> AgentHistoryFTSIndex.SessionIndexItem {
+            AgentHistoryFTSIndex.SessionIndexItem(
+                sessionID: "aged", transcriptPath: "/fixture/aged.jsonl", mtime: date, fileSize: 100, title: "Aged",
+                firstPrompt: "agedNeedle", fullTranscript: "agedNeedle", repoName: "repo", agentName: "Claude Code"
+            )
+        }
+        index.indexSessionsBatch([typed(at: recentDate)])
+        XCTAssertNotNil(index.userTexts(ids: ["aged"])["aged"])
+        index.indexSessionsBatch([typed(at: expiredDate)])
+        XCTAssertNil(index.userTexts(ids: ["aged"])["aged"])
+
         // Metadata in session_records is preserved for both, while FTS only retains recent.
         let cachedIDs = Set(index.loadCachedEntries().map(\.record.id))
         XCTAssertEqual(cachedIDs, ["recent", "expired"])
@@ -317,12 +329,76 @@ final class AgentHistoryStorageLimitsTests: XCTestCase {
         try "{\"sessionId\":\"s2\",\"requests\":[{\"message\":{\"text\":\"\(padding)\"},\"response\":[{\"value\":\"ok\"}]}]}".write(to: largeFile, atomically: true, encoding: .utf8)
 
         var cache: [String: AgentHistoryScanner.FileCacheEntry] = [:]
+        var empty: [String: AgentHistoryScanner.FileStamp] = [:]
         let records = AgentHistoryScanner.readVSCodeStorageSessions(
             storageDirs: [dir],
             fileCache: &cache,
+            nothingToRead: &empty,
             maxSessionBytes: 200
         )
         XCTAssertEqual(records.count, 1, "oversized VS Code chat session file must be skipped")
         XCTAssertEqual(records.first?.firstPrompt, "hello")
+    }
+
+    /// Every opening of the search window scans; it must not read chats that did not change.
+    func test_VSCodeChatsThatDidNotChangeAreNotReadAgain() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let chats = dir.appendingPathComponent("ws1/chatSessions")
+        try FileManager.default.createDirectory(at: chats, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let index = AgentHistoryFTSIndex(dbPath: dir.appendingPathComponent("index.sqlite").path)
+        let written = Date(timeIntervalSince1970: 1_798_000_000)
+        func write(_ name: String, _ text: String) throws {
+            let file = chats.appendingPathComponent(name)
+            try text.write(to: file, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: file.path)
+        }
+        func chat(_ word: String) -> String {
+            #"{"sessionId":"s1","lastMessageDate":1797000000000,"requests":[{"message":{"text":"\#(word)"},"response":[]}]}"#
+        }
+        let noRequests = #"{"sessionId":"s2","requests":[]}"#
+        var cache: [String: AgentHistoryScanner.FileCacheEntry] = [:]
+        var empty: [String: AgentHistoryScanner.FileStamp] = [:]
+        func scan() -> [String] {
+            AgentHistoryScanner.readVSCodeStorageSessions(
+                storageDirs: [dir], ftsIndex: index, fileCache: &cache, nothingToRead: &empty
+            ).map(\.firstPrompt)
+        }
+        try write("used.json", chat("first"))
+        try write("empty.json", noRequests)
+        XCTAssertEqual(scan(), ["first"])
+        XCTAssertEqual(empty.count, 1)
+
+        // Same size and time: reading it again would show the other word.
+        try write("used.json", chat("other"))
+        XCTAssertEqual(scan(), ["first"])
+
+        try write("used.json", chat("longer"))
+        try write("empty.json", chat("now used").replacingOccurrences(of: "s1", with: "s2"))
+        XCTAssertEqual(Set(scan()), ["longer", "now used"])
+    }
+
+    func test_AntigravityFoldersWithoutATranscriptAreWalkedOnce() throws {
+        let session = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let nested = session.appendingPathComponent("artifacts/deep")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: session) }
+        var known: [String: AgentHistoryScanner.FileStamp] = [:]
+        func transcript() -> String? {
+            AgentHistoryScanner.antigravityTranscript(in: session, nothingToRead: &known)?.lastPathComponent
+        }
+        XCTAssertNil(transcript())
+        let unusual = nested.appendingPathComponent("transcript.jsonl")
+        try Data().write(to: unusual)
+        XCTAssertNil(transcript(), "the folder itself did not change, so it is not walked again")
+        known = [:]
+        XCTAssertNotNil(transcript(), "another place is still found")
+        try FileManager.default.removeItem(at: unusual)
+
+        XCTAssertNil(transcript())
+        let logs = session.appendingPathComponent(".system_generated/logs")
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        try Data().write(to: logs.appendingPathComponent("transcript.jsonl"))
+        XCTAssertNotNil(transcript(), "the usual place is looked at every time")
     }
 }

@@ -39,7 +39,8 @@ final class AntigravityTranscriptTurnsTests: XCTestCase {
 
 final class ClaudeHumanTextTests: XCTestCase {
     func testPlumbingDroppedAndMetadataHeaderStripped() {
-        for plumbing in ["<local-command-caveat>x</local-command-caveat>", "<task-notification>\n<task-id>b1</task-id>", "[Request interrupted by user]", "Caveat: The messages below"] {
+        for plumbing in ["<local-command-caveat>x</local-command-caveat>", "<task-notification>\n<task-id>b1</task-id>", "[Request interrupted by user]", "Caveat: The messages below",
+                         "<artifact-content-authored-by-others/>\nThis session is being continued from a previous conversation", "This session is being continued from a previous conversation"] {
             XCTAssertNil(ClaudeTranscriptLine.humanText(plumbing, isUser: true), plumbing)
         }
         XCTAssertEqual(ClaudeTranscriptLine.humanText("Transcript Metadata:\nProject Working Directory: /x\nGit Branch: main\n\nreview this diff", isUser: true), "review this diff")

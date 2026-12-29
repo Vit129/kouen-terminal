@@ -1,0 +1,70 @@
+import KouenCore
+import KouenIPC
+import XCTest
+@testable import KouenApp
+
+/// The sidebar has one row per session, so a reopened tab has to be a session to be found again.
+@MainActor
+final class ReopenClosedTabTests: XCTestCase {
+    private final class Daemon {
+        var requests: [IPCRequest] = []
+        var snapshot: SessionSnapshot
+        var isFailing = false
+        init(_ snapshot: SessionSnapshot) { self.snapshot = snapshot }
+    }
+
+    private func makeDaemon() -> (Daemon, SessionCoordinator) {
+        let tab = Tab(id: UUID(), title: "Open")
+        let session = SessionGroup(id: UUID(), name: "Open", tabs: [tab], activeTabID: tab.id)
+        let workspace = Workspace(id: UUID(), name: "W", sessions: [session], activeSessionID: session.id)
+        let daemon = Daemon(SessionSnapshot(workspaces: [workspace], activeWorkspaceID: workspace.id))
+        let coord = SessionCoordinator.shared
+        let sync = coord.daemonSyncService
+        let old = (sync.requestForTest, sync.syncFetchSnapshotForTest, sync.asyncFetchSnapshotForTest, sync.ensureSubscriptionForTest, sync.noteDaemonErrorForTest)
+        let (oldSnapshot, oldClosed) = (coord.snapshot, coord.lastClosedTab)
+        addTeardownBlock { @MainActor in
+            (sync.requestForTest, sync.syncFetchSnapshotForTest, sync.asyncFetchSnapshotForTest, sync.ensureSubscriptionForTest, sync.noteDaemonErrorForTest) = old
+            sync.applyLocalSnapshot(oldSnapshot)
+            coord.lastClosedTab = oldClosed
+        }
+        sync.ensureSubscriptionForTest = {}
+        sync.noteDaemonErrorForTest = { _ in }
+        sync.syncFetchSnapshotForTest = { daemon.snapshot }
+        sync.asyncFetchSnapshotForTest = { daemon.snapshot }
+        sync.requestForTest = { request in
+            daemon.requests.append(request)
+            guard case let .newSession(workspaceID, cwd, _, _, _, _, _) = request else { return .ok }
+            if daemon.isFailing { return .error("no") }
+            let tab = Tab(id: UUID(), title: "Shell", cwd: cwd ?? "")
+            let session = SessionGroup(id: UUID(), name: "New", tabs: [tab], activeTabID: tab.id)
+            let index = daemon.snapshot.workspaces.firstIndex { $0.id == workspaceID }!
+            daemon.snapshot.workspaces[index].sessions.append(session)
+            return .sessionID(session.id)
+        }
+        sync.applyLocalSnapshot(daemon.snapshot)
+        return (daemon, coord)
+    }
+
+    func testComesBackAsItsOwnSessionWithFolderAndName() async {
+        let (daemon, coord) = makeDaemon()
+        coord.lastClosedTab = (cwd: "/tmp", title: "Fix login")
+        let first = coord.sessionLifecycleService.reopenLastClosedTab()
+        XCTAssertNil(coord.sessionLifecycleService.reopenLastClosedTab(), "a second press must not open it twice")
+        await first?.value
+
+        let folders = daemon.requests.compactMap { if case let .newSession(_, cwd, _, _, _, _, _) = $0 { cwd } else { nil } }
+        XCTAssertEqual(folders, ["/tmp"])
+        XCTAssertFalse(daemon.requests.contains { if case .newTab = $0 { true } else { false } })
+        let names = daemon.requests.compactMap { if case let .renameTab(id, name) = $0 { [id.uuidString, name] } else { nil } }
+        XCTAssertEqual(names, [[daemon.snapshot.workspaces[0].sessions[1].tabs[0].id.uuidString, "Fix login"]])
+        XCTAssertNil(coord.lastClosedTab)
+    }
+
+    func testCanBeTriedAgainWhenTheDaemonFails() async {
+        let (daemon, coord) = makeDaemon()
+        daemon.isFailing = true
+        coord.lastClosedTab = (cwd: "/tmp", title: "Fix login")
+        await coord.sessionLifecycleService.reopenLastClosedTab()?.value
+        XCTAssertEqual(coord.lastClosedTab?.title, "Fix login")
+    }
+}

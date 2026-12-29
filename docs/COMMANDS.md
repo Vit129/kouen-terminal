@@ -21,7 +21,7 @@ These ex-style commands are available from the `:` prompt, vi file editor, and k
 | `:find <query>` | Fuzzy-open a file by partial name. Opens directly on a unique match; lists ranked results when ambiguous. |
 | `:recent` | Show up to 10 recently opened files. Follow with `:e 3` to open item 3. |
 | `:copy-path [relative\|absolute]` | Copy the current file's path to the clipboard. Defaults to relative (from cwd). |
-| `:view <path\|partial>` | Open a file in the sidebar read-only viewer. Accepts fuzzy partial names. |
+| `:view <path\|partial>` | Open a file in the read-only viewer (sidebar, or Files in the side panel with the session-first layout). Accepts fuzzy partial names. |
 | `:edit <path\|partial>` | Open a file in the editor. Accepts fuzzy partial names. |
 | `:split <path>` | Open a file in a new side-by-side pane (`$EDITOR`). |
 | `:vsplit <path>` | Open a file in a new top/bottom pane. |

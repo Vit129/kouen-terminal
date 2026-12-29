@@ -85,17 +85,14 @@ These are fixed `NSMenuItem` bindings defined in `MainMenuBuilder` — not prefi
 | Split Right | `⌘D` |
 | Split Down | `⌘⇧D` |
 | Focus Pane direction | `⌘⌥←/→/↑/↓` |
-| **Find File (fuzzy)** | **`⌘P`** |
-| Find in scrollback | `⌘F` |
-| **Find in Files (grep)** | **`⌘⇧F`** |
-| **Jump to Directory** | **`⌘⇧J`** — `↩` cd here · `⌘↩` open new tab · reads zoxide list |
-| **Recipes** | **`⌘⇧R`** — run or send a saved command to Composer |
+| **Search everything** | **`⌘P`** — sessions, files, text in files, session history, projects, folders, recipes, commands · on a folder `↩` cd here, `⌘↩` new session |
+| Find in this file or terminal | `⌘F` |
 | Command prompt | `⌘;` |
 | Quick Context Injector (`@diff`/`@file`/`@last`/`@error`/`@builderror`) | `⌘K` |
 | Review Changes | `⌘L` |
 | Review Last Checkpoint (`y` accept · `r` revert to checkpoint · `esc` dismiss) | Menu only |
-| Search command history | `⌃R` |
 | Toggle sidebar | `⌘\` |
+| Session-first layout: bring a full-size side panel section back and split | `⌘D` / `⌘⇧D` |
 | Open Lazygit on right / bottom | `⌘G` / `⌘⇧G` |
 | Tab overview | `⌘⇧\` |
 | Composer | `⌘⇧E` |
@@ -118,7 +115,7 @@ Press `:` in the file editor to open the ex command line. These commands replace
 | `:recent` | Recently opened files |
 | `:copy-path` | Copy relative file path |
 | `:copy-path absolute` | Copy absolute file path |
-| `:grep <query>` | Cmd+Shift+F project search |
+| `:grep <query>` | Find in Files (regular expression) |
 | `:errors` | Problems / diagnostics panel |
 | `]d` / `[d` | Click next/prev error in Problems panel |
 | `gd` | Go to definition |

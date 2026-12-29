@@ -648,7 +648,7 @@ public final class TerminalHostView: NSView {
     }
 
     /// Scroll so the block whose prompt started at buffer line `promptLine` sits at the top
-    /// (P38 Phase C — used by the unified Recipes/History picker, `RecipePickerController`).
+    /// (P38 Phase C — used by "Commands You Ran" in the search window).
     public func jumpToBlock(promptLine: Int) {
         nativeView.jumpToBlock(promptLine: promptLine)
     }

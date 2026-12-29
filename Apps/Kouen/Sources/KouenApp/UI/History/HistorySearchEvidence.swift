@@ -2,13 +2,10 @@ import AppKit
 import KouenCore
 import SwiftUI
 
-/// Explains why a session matched without requiring the user to open it.
+/// One line saying why a session matched: the sentence with the words, else the file or tool.
+/// Title, project and branch matches are already highlighted in the row above it.
 struct HistorySearchEvidence: View {
     let query: String
-    let title: String
-    let branch: String?
-    let repo: String
-    let agent: String
     let file: String?
     let tool: String?
     let snippet: String?
@@ -18,45 +15,29 @@ struct HistorySearchEvidence: View {
         SearchMatcher(query: query).tokens.filter { $0.count >= 2 }
     }
 
-    private func matches(_ text: String) -> Bool {
-        terms.contains { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+    private var evidence: (label: String?, text: String)? {
+        if let snippet, !snippet.isEmpty { return (isSemantic ? "Related" : nil, snippet) }
+        if let file { return ("File", file) }
+        if let tool { return ("Tool", tool) }
+        return nil
     }
 
     var body: some View {
-        if !terms.isEmpty {
-            VStack(alignment: .leading, spacing: 3) {
-                if matches(title) {
-                    Text("Title match")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(Color.accentColor)
-                }
-                if let branch, matches(branch) {
-                    evidenceRow("Branch", text: branch, lineLimit: 3)
-                }
-                if matches(repo) {
-                    evidenceRow("Repo", text: repo, lineLimit: 2)
-                }
-                if matches(agent) {
-                    evidenceRow("Agent", text: agent, lineLimit: 2)
-                }
-                if let file { evidenceRow("File", text: file, lineLimit: 2) }
-                if let tool { evidenceRow("Tool", text: tool, lineLimit: 2) }
-                if let snippet, !snippet.isEmpty {
-                    evidenceRow(isSemantic ? "Related" : "Content", text: snippet, lineLimit: 3)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 2)
+        if !terms.isEmpty, let evidence {
+            evidenceRow(evidence.label, text: evidence.text.split(whereSeparator: \.isWhitespace).joined(separator: " "))
         }
     }
 
-    private func evidenceRow(_ label: String, text: String, lineLimit: Int) -> some View {
+    private func evidenceRow(_ label: String?, text: String) -> some View {
         HStack(alignment: .top, spacing: 5) {
-            Text(label)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
+            if let label {
+                Text(label)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
             highlighted(text)
-                .lineLimit(lineLimit)
+                .lineLimit(1)
+                .help(text)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

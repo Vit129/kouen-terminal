@@ -5,6 +5,68 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.31.5] - 2026-12-29
+
+### Added
+- Read an agent session's first prompt so its tab can be named after the task ([`07e3c0d`](https://github.com/Vit129/kouen-terminal/commit/07e3c0d17c5974a20b04a5a9699ed5a7a8ba5b73))
+- Name tabs by the agent's task so same-project tabs can be told apart ([`d110f9e`](https://github.com/Vit129/kouen-terminal/commit/d110f9ea1713059f412cec77af0d6229e78629c2))
+- Put the session-first layout behind a setting so the old one stays available ([`3daef21`](https://github.com/Vit129/kouen-terminal/commit/3daef212a7db4a3d6cf08b1ab21895f6b52e382f))
+- List agents that wait or failed, and answer Claude permission prompts from any tab ([`84887be`](https://github.com/Vit129/kouen-terminal/commit/84887be4b4b61fd3b9e0367ab7e1052807163ead))
+- Name sidebar sessions by their task so same-project rows can be told apart ([`0753795`](https://github.com/Vit129/kouen-terminal/commit/07537951609cc7fbb028855bd92e01dc2342d5b0))
+- Name rows under Agents and Waiting by task and explain an empty list ([`93b63ea`](https://github.com/Vit129/kouen-terminal/commit/93b63ea17e283d7ea3f1c2f13f9192460c2224de))
+- Make the sidebar the only session list so sessions are not listed twice ([`4e4bb09`](https://github.com/Vit129/kouen-terminal/commit/4e4bb09c42331197b8b58d622304d0e1ca1df9a4))
+- Open files and changes in a right side panel that can be pulled out or shown full size ([`e489fbf`](https://github.com/Vit129/kouen-terminal/commit/e489fbf2770b0a7cb8c026fcbfbcfc7580406f4d))
+- List what agy wrote for the user next to Claude's artifacts ([`2596b90`](https://github.com/Vit129/kouen-terminal/commit/2596b9098d27796ed16b664a26c7793160a1f76a))
+- Open the browser in the side panel, with pull out to a pane and full size ([`171e31d`](https://github.com/Vit129/kouen-terminal/commit/171e31daf1708f0f0e1dc2f8c43346120b166e80))
+- Keep split, browser and need-you in fixed places in the title bar ([`c2c5ce0`](https://github.com/Vit129/kouen-terminal/commit/c2c5ce0b047c5c5bf7d856f3aef5f0caba8cbc6e))
+- Keep one session's changes, checks, files and browser side by side in the right panel ([`306c4e0`](https://github.com/Vit129/kouen-terminal/commit/306c4e01bd3b8737fc0f74ac53d7086f3934729a))
+- Keep one side panel open across sessions and leave only sessions in the sidebar ([`4e64fc1`](https://github.com/Vit129/kouen-terminal/commit/4e64fc1eaa6ebf78921c68ebc118503eeee14815))
+- Find everything from one search window in the title bar ([`192c488`](https://github.com/Vit129/kouen-terminal/commit/192c488116423daca5097adb393cac544a46184b))
+- Keep search and refresh where they are always visible ([`ecde809`](https://github.com/Vit129/kouen-terminal/commit/ecde809cc5d53d714e70ae550be853929fe3a0f8))
+- Close the search window with a button too ([`c6584a0`](https://github.com/Vit129/kouen-terminal/commit/c6584a029ed03d1651795a6f8e36655ef5576e2e))
+- Rank sessions by what the user asked, so past work is in the top results ([`37c23e5`](https://github.com/Vit129/kouen-terminal/commit/37c23e50c14b0027eb25a14f4124c4ec3ae02183))
+- Fold repeated runs and shorten rows, so results fit on one screen ([`95fdbe2`](https://github.com/Vit129/kouen-terminal/commit/95fdbe2b89bdc40b7f5c8807fd5ed5c10f59514e))
+- Resize the page beside the browser tabs; drop Changes from the title bar menu ([`873abf3`](https://github.com/Vit129/kouen-terminal/commit/873abf33c8d43ab722c276c8be7e7a9bc2be7dde))
+- Show a page as mobile, tablet or desktop, since the panel is too narrow for desktop layouts ([`dd6cc3e`](https://github.com/Vit129/kouen-terminal/commit/dd6cc3e144c22c8f0c40588526487553ec009c9d))
+- Landscape phone and tablet sizes, so sideways layouts can be checked ([`62b8150`](https://github.com/Vit129/kouen-terminal/commit/62b815080679ab12844d0af1927dfa659edbcf51))
+- Past sessions move into the search window, so there is one place to look ([`3efb6ba`](https://github.com/Vit129/kouen-terminal/commit/3efb6badcfbc7babd5711f82bbaab2d3f6f90f82))
+- Show pages on real devices, so sizes match what people hold ([`f3ca806`](https://github.com/Vit129/kouen-terminal/commit/f3ca80689599d1d4c567856b64acf29286ddd0e9))
+- Tell files with the same name apart and offer other open projects ([`23f8c60`](https://github.com/Vit129/kouen-terminal/commit/23f8c60ea876afe3285331f8e9dd622663250f78))
+- Put the browser tabs above the page at full size ([`e161c32`](https://github.com/Vit129/kouen-terminal/commit/e161c32ba61a8a80cf93499eacc9d9ac2971a65d))
+- Show wait reason label and Changes button ([`607d925`](https://github.com/Vit129/kouen-terminal/commit/607d925ae8fab087e6f72beb5b89d7e61b4e70c6))
+- Polish search session rows and single-tab browser layout ([`15f8cb1`](https://github.com/Vit129/kouen-terminal/commit/15f8cb1ccb643a016a257c989b885c61b646014f))
+- Search text inside files from the tree's field ([`8d567a1`](https://github.com/Vit129/kouen-terminal/commit/8d567a12884c6d42f37c0d307e4788830cf5a5aa))
+- Mark only sessions that need the user ([`6fd9ad7`](https://github.com/Vit129/kouen-terminal/commit/6fd9ad7d432cdafb0816d86d20a8a33e83ab97ca))
+- Make the session-first layout the default ([`a869665`](https://github.com/Vit129/kouen-terminal/commit/a8696657ee73c723e5524287a8d2500f6c75c1fb))
+
+### Changed
+- Hide the side panel from one place and put Checks after Changes ([`406f427`](https://github.com/Vit129/kouen-terminal/commit/406f427db389ed21fb1bf207580d5a4e25bddfd4))
+- Open search in the middle of the window from one button ([`6b3f718`](https://github.com/Vit129/kouen-terminal/commit/6b3f71898a96913d1c3d62bd9720c9ac1fcb1ec7))
+- Stop rereading unchanged sessions and doing work nobody sees ([`7be0de1`](https://github.com/Vit129/kouen-terminal/commit/7be0de1c8eca5a9b426486f084b226771391f031))
+
+### Documentation
+- Agree on naming sessions by task before building it ([`5e67fe2`](https://github.com/Vit129/kouen-terminal/commit/5e67fe2028e9b66bb0d2c275f000558f3a0443ad))
+- Settle how sidebar rows and the need-you panel behave ([`fd7f937`](https://github.com/Vit129/kouen-terminal/commit/fd7f9372b8aa0b169215fd1bf20041ebcfd72b93))
+- Split at full size in one press, and keep new sessions clear of a full-size section ([`f253e65`](https://github.com/Vit129/kouen-terminal/commit/f253e65471d12b41ce0a71273d1a6823b0eb2b0a))
+- Describe the session-first layout ([`6af029d`](https://github.com/Vit129/kouen-terminal/commit/6af029dbc85bb0b125dadfcc901a696d882277a3))
+
+### Fixed
+- Name command sessions by their arguments and ignore exited panes ([`f315a78`](https://github.com/Vit129/kouen-terminal/commit/f315a786d57d3e24bea5c7f4d141ed9b7321a739))
+- Make the Agents and Waiting row tests build, and settle how splitting leaves full size ([`415e30d`](https://github.com/Vit129/kouen-terminal/commit/415e30d61225c08b5800fe2260068158e2fde11c))
+- Show the file tree when files are restored at launch ([`6566baf`](https://github.com/Vit129/kouen-terminal/commit/6566baf01a32a2ad4194bb5917eda1bc5a9e8cac))
+- Keep the side panel open when a project without a session is chosen ([`85d2fd8`](https://github.com/Vit129/kouen-terminal/commit/85d2fd809ad42692ff28724e301a735452edd308))
+- Make the prompt of the search window readable ([`e34d4f6`](https://github.com/Vit129/kouen-terminal/commit/e34d4f6ac52a6909cd4aa043341749625bafbd21))
+- Hold a still of the page while its size changes, so switching does not flicker ([`a4a1c95`](https://github.com/Vit129/kouen-terminal/commit/a4a1c957935f6ad32df8340e7690f8e63b7b5ecc))
+- Make the selected row plain to see while moving with the arrows ([`4527f3e`](https://github.com/Vit129/kouen-terminal/commit/4527f3e90d579667515b072eb4f76a06f530bb9a))
+- Lay device pages out in proportion and fill the panel ([`91c1928`](https://github.com/Vit129/kouen-terminal/commit/91c1928a7d6094d59caee398c5e60eb4270e3b9d))
+- Keep comments, new sessions and browser sizes right while moving around ([`785d3b5`](https://github.com/Vit129/kouen-terminal/commit/785d3b5523453c3225842ec6bf93a2d78e81c894))
+- Reopen a closed tab as its own session ([`02ef273`](https://github.com/Vit129/kouen-terminal/commit/02ef2739677721b72152de2d358de923510d3173))
+- Keep the title row level with the sidebar's buttons ([`a3eb0e7`](https://github.com/Vit129/kouen-terminal/commit/a3eb0e72e5fd636ba60c12e55e69ee25bb01161b))
+- Say why a search shows nothing ([`1f070e9`](https://github.com/Vit129/kouen-terminal/commit/1f070e923aedf728f8d482837c6452ef77e0b570))
+- Centre the title row beside the sidebar's buttons ([`afc009b`](https://github.com/Vit129/kouen-terminal/commit/afc009bfa3a9b6b766fdb93f86973487879da9ec))
+- Search text in the hidden files the tree shows ([`3daa37b`](https://github.com/Vit129/kouen-terminal/commit/3daa37b3d9a3d5f27cfb7a926413157ece5c4b98))
+
+
 ## [4.31.4] - 2026-12-29
 
 ### Fixed

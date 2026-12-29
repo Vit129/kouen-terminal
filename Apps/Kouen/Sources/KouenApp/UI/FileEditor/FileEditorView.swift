@@ -22,6 +22,9 @@ final class FileEditorView: NSView {
     var partialBannerText: String { banner.text }
     private let modeToggleButton = KouenDesign.softIconButton(symbol: "pencil", tooltip: "Edit Markdown (⌘E)", size: 26)
     private let commentButton = KouenDesign.softIconButton(symbol: "text.bubble", tooltip: "Add Comment on Document (⌥⌘M)", size: 26)
+    /// Set by the session-first Files section: a changed file opens with its old lines too.
+    private(set) var changes: FileChangesOverlay?
+    private let changesButton = KouenDesign.softIconButton(symbol: "plus.forwardslash.minus", tooltip: "Show Changes", size: 26)
     private let messageLabel = NSTextField(labelWithString: "")
     private let quickLookContainer = NSView()
     private let lspSession = LSPFileSession()
@@ -176,6 +179,7 @@ final class FileEditorView: NSView {
         let url = URL(fileURLWithPath: expanded).resolvingSymlinksInPath()
 
         startWatching(cleanPath: cleanPath, expanded: expanded, url: url)
+        changes?.load(path: url.path)
 
         let ext = (cleanPath as NSString).pathExtension.lowercased()
         if let unsaved {
@@ -438,6 +442,7 @@ final class FileEditorView: NSView {
     }
 
     func navigateTo(line: Int, column: Int) {
+        changes?.showText()
         syntaxView.navigateTo(line: line, column: column)
     }
 
@@ -477,7 +482,7 @@ final class FileEditorView: NSView {
         syntaxView.onDefinition = { [weak self] position in await self?.lspSession.definition(position: position) }
         syntaxView.onNavigateToDefinition = { [weak self] target in
             self?.load(path: target.url.path)
-            self?.syntaxView.navigateTo(line: target.line, column: target.column)
+            self?.navigateTo(line: target.line, column: target.column)
         }
         addSubview(syntaxView)
 
@@ -504,13 +509,20 @@ final class FileEditorView: NSView {
         modeToggleButton.isHidden = true
         modeToggleButton.target = self
         modeToggleButton.action = #selector(toggleMarkdownMode)
-        addSubview(modeToggleButton)
 
         commentButton.translatesAutoresizingMaskIntoConstraints = false
         commentButton.isHidden = true
         commentButton.target = self
         commentButton.action = #selector(requestDocumentComment)
-        addSubview(commentButton)
+        changesButton.isHidden = true
+        changesButton.target = self
+        changesButton.action = #selector(toggleChanges)
+        changesButton.setAccessibilityIdentifier("btn_toggleChanges_fileEditor")
+        // A stack closes the gap of a hidden button.
+        let modeButtons = NSStackView(views: [commentButton, changesButton, modeToggleButton])
+        modeButtons.spacing = KouenDesign.Spacing.xs
+        modeButtons.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(modeButtons)
 
         messageLabel.translatesAutoresizingMaskIntoConstraints = false
         messageLabel.font = KouenDesign.Typography.sidebarLabel
@@ -544,11 +556,8 @@ final class FileEditorView: NSView {
             banner.trailingAnchor.constraint(equalTo: trailingAnchor),
             banner.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            modeToggleButton.topAnchor.constraint(equalTo: topAnchor, constant: KouenDesign.Spacing.xs),
-            modeToggleButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -KouenDesign.Spacing.md),
-
-            commentButton.topAnchor.constraint(equalTo: topAnchor, constant: KouenDesign.Spacing.xs),
-            commentButton.trailingAnchor.constraint(equalTo: modeToggleButton.leadingAnchor, constant: -KouenDesign.Spacing.xs),
+            modeButtons.topAnchor.constraint(equalTo: topAnchor, constant: KouenDesign.Spacing.xs),
+            modeButtons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -KouenDesign.Spacing.md),
 
             messageLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
             messageLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -569,11 +578,57 @@ final class FileEditorView: NSView {
             guard let self else { return }
             self.onDirtyChange?()
             let dirty = self.isDirty
+            if dirty { self.changes?.showText() }
             if dirty != self.lastDirtyForReview {
                 self.lastDirtyForReview = dirty
                 self.refreshReviewDrawer()
             }
         }
+    }
+
+    // MARK: - Changes
+
+    func enableChanges() {
+        let overlay = FileChangesOverlay()
+        overlay.canCover = { [weak self] in self?.canShowChanges ?? false }
+        overlay.onChange = { [weak self] in self?.changesDidUpdate() }
+        addSubview(overlay, positioned: .below, relativeTo: modeToggleButton.superview)
+        NSLayoutConstraint.activate([
+            overlay.topAnchor.constraint(equalTo: topAnchor),
+            overlay.leadingAnchor.constraint(equalTo: leadingAnchor),
+            overlay.trailingAnchor.constraint(equalTo: trailingAnchor),
+            overlay.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        changes = overlay
+    }
+
+    /// Images, `.patch` files and messages are no text to compare, and unsaved edits are not in Git's answer.
+    private var canShowChanges: Bool {
+        (isShowingSyntaxView || isShowingMarkdownPreview || isShowingTable) && !isDirty && !isPartial
+    }
+
+    private func changesDidUpdate() {
+        updateModeButtonUI()
+        refreshReviewDrawer()
+        // Keys must not reach the editor behind the changes.
+        if changes?.isShown == true, let focused = window?.firstResponder as? NSView,
+           focused !== self, focused.isDescendant(of: self) {
+            window?.makeFirstResponder(self)
+        }
+    }
+
+    private func updateChangesButton() {
+        let isShown = changes?.isShown == true
+        changesButton.isHidden = changes?.isAvailable != true || !canShowChanges
+        changesButton.setSymbol(isShown ? "doc.text" : "plus.forwardslash.minus",
+                                accessibilityDescription: isShown ? "Hide Changes" : "Show Changes", pointSize: 12, weight: .medium)
+        changesButton.toolTip = isShown ? "Hide Changes" : "Show Changes"
+    }
+
+    @objc private func toggleChanges() {
+        guard let changes else { return }
+        changes.isShown ? changes.showText() : changes.showChanges()
+        focusActiveView()
     }
 
     // MARK: - Document Review Comments
@@ -644,7 +699,9 @@ final class FileEditorView: NSView {
     }
 
     private func refreshReviewDrawer() {
+        updateChangesButton()
         commentButton.isHidden = !(isMarkdownFile && !isMarkdownEditMode && !isTableFile && !isPartial)
+            || changes?.isShown == true
         let draft = activeReviewDraft
         let shouldShow = isMarkdownFile && !isTableFile && !isPartial && (draft.isComposing || !draft.notes.isEmpty)
         guard shouldShow else {
@@ -739,7 +796,9 @@ final class FileEditorView: NSView {
     /// dropped. Same call `toggleMarkdownMode()` already makes on mode switch; this covers
     /// the initial file-open path, which previously always focused `self` instead.
     func focusActiveView() {
-        if isShowingSyntaxView {
+        if changes?.isShown == true {
+            window?.makeFirstResponder(self)
+        } else if isShowingSyntaxView {
             syntaxView.focus()
         } else if isShowingMarkdownPreview {
             window?.makeFirstResponder(markdownPreviewView)
@@ -751,6 +810,7 @@ final class FileEditorView: NSView {
     }
 
     func showFindBar() {
+        changes?.showText()
         // The table and the rendered preview have no find bar; their text mode does.
         if isShowingTable || isShowingMarkdownPreview { toggleMarkdownMode() }
         guard isShowingSyntaxView else { return }
@@ -778,7 +838,7 @@ final class FileEditorView: NSView {
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
 
         if cmd {
-            if (key == "e" || (shift && key == "v")) && isMarkdownFile {
+            if (key == "e" || (shift && key == "v")) && (isMarkdownFile || changes?.isShown == true) {
                 toggleMarkdownMode()
                 return
             }
@@ -795,7 +855,7 @@ final class FileEditorView: NSView {
         // view): jump into edit mode and straight into insert, same as pressing "i" would
         // do if the syntax view already had focus — otherwise "i" here silently no-ops
         // because the preview is a WKWebView with no vi-engine wired into it.
-        if key == "i" && isMarkdownFile && !isMarkdownEditMode {
+        if key == "i" && (changes?.isShown == true || isMarkdownFile && !isMarkdownEditMode) {
             toggleMarkdownMode()
             syntaxView.enterInsertMode()
             return
@@ -840,6 +900,13 @@ final class FileEditorView: NSView {
     }
 
     @objc func toggleMarkdownMode() {
+        if let changes, changes.isShown {
+            changes.showText()
+            if isShowingSyntaxView {
+                syntaxView.focus()
+                return
+            }
+        }
         guard isMarkdownFile else { return }
         isMarkdownEditMode.toggle()
         updateModeButtonUI()
@@ -870,7 +937,7 @@ final class FileEditorView: NSView {
 
     private func updateModeButtonUI() {
         let typeName = FileViewerViewController.previewTypeName(forPath: filePath)
-        if isMarkdownEditMode {
+        if isMarkdownEditMode, changes?.isShown != true {
             modeToggleButton.setSymbol("eye", accessibilityDescription: "Preview \(typeName) (⌘E)", pointSize: 12, weight: .medium)
             modeToggleButton.toolTip = "Preview \(typeName) (⌘E)"
         } else {
@@ -990,6 +1057,7 @@ final class FileEditorView: NSView {
 
     /// Releases the LSP server and file watch when the editor panel is removed.
     func teardown() {
+        changes?.clear()
         lspSession.close()
         fileWatcher.stop()
         closeQuickLook()

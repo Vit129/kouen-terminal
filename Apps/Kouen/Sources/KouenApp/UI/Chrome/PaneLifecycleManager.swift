@@ -10,6 +10,7 @@ final class PaneLifecycleManager {
     private unowned let containerView: NSView
 
     private(set) var paneContainer: PaneContainerView?
+    weak var sideBrowserHost: SideBrowserHost?
     private var lastStructureKey = ""
     private var containerCache: [String: PaneContainerView] = [:] // tabID → cached container
     private var containerStructureKeys: [String: String] = [:] // tabID → full per-tab pane structure key
@@ -34,16 +35,28 @@ final class PaneLifecycleManager {
               let tab = workspace.activeTab
         else { return }
 
-        let displayNode = zoomedNode(for: tab) ?? tab.rootPane
+        let tabID = tab.id.uuidString
+        let zoomed = zoomedNode(for: tab)
+        let displayNode: PaneNode
+        if sideBrowserHost != nil {
+            displayNode = BrowserPlacementLogic.displayNode(
+                for: tab,
+                zoomedNode: zoomed,
+                sessionFirstLayout: true
+            )
+        } else {
+            displayNode = zoomed ?? tab.rootPane
+        }
         let paneStructureKey = paneKey(displayNode)
-        let tabStructureKey = "\(workspace.id)|\(tab.id)|\(tab.zoomedPaneID?.uuidString ?? "all")|\(paneStructureKey)"
+        let browserLeafKey = sideBrowserHost != nil
+            ? "|br:\(BrowserPlacementLogic.firstBrowserLeaf(in: tab.rootPane)?.id.uuidString ?? "none")"
+            : ""
+        let tabStructureKey = "\(workspace.id)|\(tab.id)|\(tab.zoomedPaneID?.uuidString ?? "all")|\(paneStructureKey)\(browserLeafKey)"
         let key = "\(coordinator.structureRevision)|\(tabStructureKey)"
         guard force || key != lastStructureKey else {
             paneContainer?.refreshChrome(snapshot: coordinator.snapshot)
             return
         }
-
-        let tabID = tab.id.uuidString
 
         // Fast path: if we have a cached container for THIS tab from a previous visit,
         // just swap visibility. Guard `cached !== paneContainer` ensures we only take
@@ -75,10 +88,20 @@ final class PaneLifecycleManager {
                 coordinator.ensureActivePane(for: tab)
                 paneContainer?.refreshChrome(snapshot: coordinator.snapshot)
                 cachedHosts.values.forEach { $0.forceRepaint() }
-                // WKWebView's remote layer can go stale/black across the isHidden
-                // toggle above just like the Metal-rendered terminal hosts — nudge it
-                // the same way (see BrowserPaneView.forceRepaint()).
-                cachedBrowsers.values.forEach { $0.forceRepaint() }
+                if let sideBrowserHost {
+                    _ = sideBrowserHost.prepareForPaneReload(
+                        tab: tab,
+                        zoomedNode: zoomed,
+                        harvestedPaneBrowsers: [:]
+                    )
+                    sideBrowserHost.didBuildPaneContainer(containerBrowsers: cachedBrowsers)
+                    cachedBrowsers.values.forEach { sideBrowserHost.repaintBrowser($0) }
+                } else {
+                    // WKWebView's remote layer can go stale/black across the isHidden
+                    // toggle above just like the Metal-rendered terminal hosts — nudge it
+                    // the same way (see BrowserPaneView.forceRepaint()).
+                    cachedBrowsers.values.forEach { $0.forceRepaint() }
+                }
                 return
             }
             // Hosts were stolen or structure is stale — evict and fall through to rebuild,
@@ -117,15 +140,29 @@ final class PaneLifecycleManager {
         // detachHostsOnly() empties the cached container so the fast path reveals black.
         let isInPlaceRebuild = force || activeTabID == tabID
         let existingHosts: [SurfaceID: TerminalHostView]
-        let existingBrowserPanes: [PaneID: BrowserPaneView]
+        let harvestedBrowserPanes: [PaneID: BrowserPaneView]
         if isInPlaceRebuild {
             existingHosts = paneContainer?.collectTerminalHosts() ?? [:]
-            existingBrowserPanes = paneContainer?.collectBrowserPanes() ?? [:]
+            harvestedBrowserPanes = paneContainer?.collectBrowserPanes() ?? [:]
             paneContainer?.detachHostsOnly()
             for host in existingHosts.values { ZombieHoldRegistry.shared.hold(host) }
         } else {
             existingHosts = [:]
-            existingBrowserPanes = evictedBrowserPanes
+            harvestedBrowserPanes = evictedBrowserPanes
+        }
+        let existingBrowserPanes: [PaneID: BrowserPaneView]
+        let finalDisplayNode: PaneNode
+        if let sideBrowserHost {
+            let prep = sideBrowserHost.prepareForPaneReload(
+                tab: tab,
+                zoomedNode: zoomed,
+                harvestedPaneBrowsers: harvestedBrowserPanes
+            )
+            finalDisplayNode = prep.displayNode
+            existingBrowserPanes = prep.paneExistingBrowsers
+        } else {
+            finalDisplayNode = displayNode
+            existingBrowserPanes = harvestedBrowserPanes
         }
 
         // Hide old container.
@@ -149,7 +186,7 @@ final class PaneLifecycleManager {
         }
 
         let container = PaneContainerView(
-            node: displayNode,
+            node: finalDisplayNode,
             cwd: tab.cwd,
             themeName: coordinator.snapshot.themeName,
             existingHosts: existingHosts,
@@ -188,7 +225,13 @@ final class PaneLifecycleManager {
         CATransaction.commit()
         // Synchronously wake any browser panes attached in the rebuilt container
         // once layout is committed so their remote layer does not stay black.
-        container.collectBrowserPanes().values.forEach { $0.forceRepaint() }
+        let builtBrowsers = container.collectBrowserPanes()
+        if let sideBrowserHost {
+            sideBrowserHost.didBuildPaneContainer(containerBrowsers: builtBrowsers)
+            builtBrowsers.values.forEach { sideBrowserHost.repaintBrowser($0) }
+        } else {
+            builtBrowsers.values.forEach { $0.forceRepaint() }
+        }
     }
 
     // MARK: - Cache Pruning

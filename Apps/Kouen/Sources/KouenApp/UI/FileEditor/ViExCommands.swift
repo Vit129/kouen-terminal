@@ -275,7 +275,7 @@ extension ViEngine {
             // :grep <query> — run search in split pane
             if cmd.hasPrefix("grep ") {
                 let query = String(cmd.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-                CommandPaletteController.present(relativeTo: NSApp.keyWindow, mode: .grep(query: query))
+                CommandPaletteController.present(relativeTo: NSApp.keyWindow, mode: .grep(query: query, isRegex: true))
                 return
             }
             // :make [build|test|last] — run project task

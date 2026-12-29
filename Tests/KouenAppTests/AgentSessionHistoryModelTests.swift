@@ -37,7 +37,6 @@ final class AgentSessionHistoryModelTests: XCTestCase {
         )
     }
 
-
     func testTC6901_FE_BL_WorkspaceHistoryPrioritizesActiveRepository() {
         let now = Date()
         let model = AgentSessionHistoryModel(

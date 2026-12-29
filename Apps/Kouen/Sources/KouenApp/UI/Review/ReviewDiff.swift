@@ -67,7 +67,7 @@ struct ReviewDiff: Sendable {
         let errorDescription: String?
     }
 
-    private static func run(_ arguments: [String], at directory: String, allowDifference: Bool = false) async throws -> String {
+    static func run(_ arguments: [String], at directory: String, allowDifference: Bool = false) async throws -> String {
         try Task.checkCancellation()
         let result = await ProcessRunner.runAsync(
             executable: GitRunner.shared.gitExecutableURL.path,
@@ -117,19 +117,20 @@ struct ReviewDiff: Sendable {
         return new.first { patches[$0.id] != $0.patch }
     }
 
+    static let diffFlags = ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"]
+
     static func load(cwd: String, restrictingTo selection: [File]? = nil) async throws -> Self {
         let root = try await worktreeRoot(cwd: cwd)
-        let flags = ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"]
         let stagedPaths = selection?.filter { $0.kind == .staged }.map(\.path)
         let unstagedPaths = selection?.filter { $0.kind == .unstaged }.map(\.path)
         let selectedNewPaths = selection?.filter { $0.kind == .untracked }.map(\.path)
 
         async let stagedRaw: String = (stagedPaths?.isEmpty == true)
             ? ""
-            : run(flags + ["--cached", "--raw", "-z", "--patch", "--"] + (stagedPaths ?? []), at: root)
+            : run(diffFlags + ["--cached", "--raw", "-z", "--patch", "--"] + (stagedPaths ?? []), at: root)
         async let unstagedRaw: String = (unstagedPaths?.isEmpty == true)
             ? ""
-            : run(flags + ["--raw", "-z", "--patch", "--"] + (unstagedPaths ?? []), at: root)
+            : run(diffFlags + ["--raw", "-z", "--patch", "--"] + (unstagedPaths ?? []), at: root)
         async let newPathsRaw: String = (selectedNewPaths?.isEmpty == true)
             ? ""
             : run(["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--"] + (selectedNewPaths ?? []), at: root)
@@ -142,7 +143,7 @@ struct ReviewDiff: Sendable {
             if let synthetic = synthesizeUntrackedPatch(path: path, root: root) {
                 files.append(File(path: path, kind: .untracked, patch: synthetic))
             } else {
-                let patch = try await run(flags + ["--no-index", "--", "/dev/null", "./" + path],
+                let patch = try await run(diffFlags + ["--no-index", "--", "/dev/null", "./" + path],
                     at: root, allowDifference: true)
                 files.append(File(path: path, kind: .untracked, patch: patch))
             }

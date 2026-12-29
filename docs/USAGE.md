@@ -92,12 +92,12 @@ source <(fzf --zsh)
 
 | Tool | Kouen integration |
 |------|---------------------|
-| `zoxide` | `⌘P` fuzzy jump · `⌘⇧J` visual picker (↩ cd · ⌘↩ new tab) |
+| `zoxide` | `⌘P` lists its folders (↩ cd · ⌘↩ new session) |
 | `fzf` | `ctrl+r` history · `ctrl+t` file pick |
 | `ripgrep` | `:grep` uses rg when available |
 | `bat` | Better `cat` output in terminal |
 
-`⌘⇧R` — saved command Recipes (run immediately or send to Composer).
+`⌘P` also finds saved command Recipes (run immediately or send to Composer).
 
 ## 6. Troubleshooting
 

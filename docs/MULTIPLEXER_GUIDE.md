@@ -98,7 +98,8 @@ readable without manual renaming.
 
 ## 5. Sessions and workspaces
 
-Sessions are the sidebar rows; each has its own tab strip. **Sessions are always visible** in the
+Sessions are the sidebar rows. The default layout ([features.md](features.md#session-first-layout)) shows a
+title bar with the current session, split into panes; the old layout gives each session its own tab strip. **Sessions are always visible** in the
 sidebar rather than something you "attach" to one at a time.
 
 - New session / workspace from the sidebar `+`, the palette, or `kouen-cli new-session` /
@@ -160,7 +161,7 @@ Anything you can bind, you can type.
 - **`prefix :`** or **`Cmd-;`** opens the command prompt; it accepts any command string
   (`split-window -v`, `select-layout tiled`, `bind-key -T prefix S new-session`), with `↑`/`↓`
   history.
-- **`Cmd-P`** opens the command palette (fuzzy actions + themes); **`Cmd-K`** is the Quick Context Injector.
+- **`Cmd-P`** searches everything (sessions, files, text in files, past sessions, folders, recipes, commands); **`Cmd-K`** is the Quick Context Injector.
 - From a shell, **`kouen-cli <verb>`** runs the same vocabulary (and a lot more — buffers,
   hooks, options, layout ops). Run `kouen-cli` with no args for the full list.
 - Rebind anything: `kouen-cli bind-key C-x x kill-pane`, multi-step with `;`
@@ -327,7 +328,7 @@ automatically and notify via Kouen's activity path, so there's nothing to instal
 
 | Shortcut | Action | | Shortcut | Action |
 |---|---|---|---|---|
-| `Cmd-T` / `Cmd-W` | New session / close pane | | `Cmd-P` | Command palette |
+| `Cmd-T` / `Cmd-W` | New session / close pane | | `Cmd-P` | Search everything |
 | `Cmd-D` / `Cmd-Shift-D` | Split H / V | | `Cmd-;` | Command prompt |
 | `Cmd-1`…`Cmd-9` | Switch to session N | | `Cmd-,` | Settings |
 | `Cmd-Shift-[` / `]` | Prev / next session | | `Cmd-\` | Toggle sidebar |

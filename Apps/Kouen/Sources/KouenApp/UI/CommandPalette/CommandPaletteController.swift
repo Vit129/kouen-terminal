@@ -9,22 +9,30 @@ import KouenTerminalKit
 @MainActor
 struct PaletteAction: Identifiable {
     enum Section: Int, CaseIterable {
-        case recent, files, symbols, actions, navigation, tabs, projects, themes, errors, grep
+        /// Declared in the order of equally good matches.
+        case recent, tabs, files, projects, actions, navigation, recipes, ranCommands, symbols, themes, errors, otherFiles, grep, history
 
         var title: String {
             switch self {
-            case .recent: return "Recent"
-            case .files: return "Files"
-            case .symbols: return "Symbols"
-            case .actions: return "Actions"
-            case .navigation: return "Navigation"
-            case .tabs: return "Tabs"
-            case .projects: return "Switch Project"
-            case .themes: return "Themes"
-            case .errors: return "Compiler Errors"
-            case .grep: return "Search Results"
+            case .recent: "Recent"
+            case .tabs: "Sessions"
+            case .files: "Files"
+            case .projects: "Projects & Folders"
+            case .actions: "Commands"
+            case .navigation: "Navigation"
+            case .recipes: "Recipes"
+            case .ranCommands: "Commands You Ran"
+            case .symbols: "Symbols"
+            case .themes: "Themes"
+            case .errors: "Compiler Errors"
+            case .otherFiles: "Files in Other Open Projects"
+            case .grep: "In Files"
+            case .history: "Session History"
             }
         }
+
+        /// The subtitle is a path: both its project and its folder must stay readable.
+        var showsPath: Bool { self == .files || self == .otherFiles || self == .recent }
     }
 
     let id: String
@@ -33,6 +41,15 @@ struct PaletteAction: Identifiable {
     let symbol: String
     let shortcut: String
     let section: Section
+    /// The past session this row opens, shown beside the list.
+    var history: PaletteHistoryEntry?
+    /// Choosing the row changes the list instead of closing the window.
+    enum Stays { case filter(PaletteFilter), openSessions }
+    var stays: Stays?
+    /// Open sessions are listed by it: 0 waits for the user, 1 is working.
+    var urgency = 2
+    /// What ⌘↩ does; nil runs `handler`.
+    var alternate: (() -> Void)?
     let handler: () -> Void
 }
 
@@ -76,10 +93,12 @@ enum CommandPaletteController {
     enum PaletteMode: Equatable {
         case normal
         case errors
-        case grep(query: String)
+        case grep(query: String, isRegex: Bool = false)
     }
 
-    static func present(relativeTo parent: NSWindow?, mode: PaletteMode = .normal) {
+    static func present(relativeTo parent: NSWindow?, mode: PaletteMode = .normal, filter: PaletteFilter = .all) {
+        // ⌘P in the open window: the window it belongs to, not itself.
+        let parent = parent is PalettePanel ? NSApp.mainWindow : parent
         panel?.close()
         let actions: [PaletteAction]
         if case .errors = mode, let diagInfo = getActiveDiagnostics() {
@@ -105,12 +124,15 @@ enum CommandPaletteController {
             }
             actions = errorActions
         } else {
-            actions = buildActions()
+            actions = mode == .normal ? buildActions(parent: parent) : []
         }
-        let model = PaletteModel(actions: actions, recentIDs: loadRecents(), parentWindow: parent, mode: mode)
+        let model = PaletteModel(
+            actions: actions, recentIDs: loadRecents(), parentWindow: parent, mode: mode, filter: filter,
+            deferredSearches: deferredSearches(for: mode, parent: parent)
+        )
         let controller = NSHostingController(rootView: PaletteView(model: model))
         let panel = PalettePanel(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 440),
+            contentRect: NSRect(origin: .zero, size: PaletteView.size),
             styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: false
@@ -123,17 +145,24 @@ enum CommandPaletteController {
         panel.isOpaque = false
         panel.hasShadow = true
         panel.contentViewController = controller
-        panel.setContentSize(NSSize(width: 620, height: 440))
+        panel.setContentSize(PaletteView.size)
         let delegate = PaletteWindowDelegate()
         delegate.panel = panel
         panel.delegate = delegate
         windowDelegate = delegate
 
-        // Centered on the parent window — exactly, both axes (no vertical bias).
-        // Falling back to screen center when there is no parent window keeps the
-        // palette usable from an empty-app launch. Origins are rounded so the
+        // In the middle of the window, just under its title bar; without one, centered on the parent. With no parent the
+        // screen center keeps it usable from an empty-app launch. Origins are rounded so the
         // borderless panel lands on whole points (no half-pixel blur on its text).
-        if let frame = parent?.frame {
+        if let button = split(of: parent)?.searchButton, let window = button.window, window === parent, window.isVisible {
+            let titleBarRow = window.convertToScreen(button.convert(button.bounds, to: nil))
+            let visible = window.screen?.visibleFrame ?? window.frame
+            let x = min(max(window.frame.midX - panel.frame.width / 2, visible.minX), visible.maxX - panel.frame.width)
+            panel.setFrameOrigin(NSPoint(
+                x: x.rounded(),
+                y: (titleBarRow.minY - KouenDesign.Spacing.lg - panel.frame.height).rounded()
+            ))
+        } else if let frame = parent?.frame {
             panel.setFrameOrigin(NSPoint(
                 x: (frame.midX - panel.frame.width / 2).rounded(),
                 y: (frame.midY - panel.frame.height / 2).rounded()
@@ -155,6 +184,7 @@ enum CommandPaletteController {
             panel.animator().alphaValue = 1
         }
         model.startFileScan()
+        model.loadHistory { [weak parent] in await split(of: parent)?.pastSessions(isFresh: $0) ?? PaletteHistory() }
     }
 
     @MainActor
@@ -207,7 +237,7 @@ enum CommandPaletteController {
         }
     }
 
-    private static func buildActions() -> [PaletteAction] {
+    private static func buildActions(parent: NSWindow?) -> [PaletteAction] {
         let coordinator = SessionCoordinator.shared
         let snapshot = coordinator.snapshot
 
@@ -216,7 +246,9 @@ enum CommandPaletteController {
         // Handler registry — keyed by action ID. Display metadata comes from config or defaults.
         let handlers: [String: () -> Void] = [
             "action.newSession": { if let id = coordinator.snapshot.activeWorkspaceID { coordinator.addSession(to: id) } },
-            "action.newTab": { if let id = coordinator.snapshot.activeWorkspaceID { coordinator.addTab(to: id) } },
+            // What ⌘T does: the tab bar shows sessions, so a tab inside one would hide what is open.
+            "action.newTab": { if let id = coordinator.snapshot.activeWorkspaceID { coordinator.addSession(to: id) } },
+            "action.teleport": { split(of: parent)?.teleportCloudSession() },
             "action.newAgentTask": {
                 guard let id = coordinator.snapshot.activeWorkspaceID else { return }
                 let alert = NSAlert()
@@ -249,6 +281,14 @@ enum CommandPaletteController {
             "action.settings": { SettingsWindowController.show() },
             "action.artifacts": { SessionPanelMenu.open(SessionPanelMenu.galleryURL) },
             "action.automations": { SettingsWindowController.show(page: SettingsRootView.Page.automations.rawValue) },
+            "action.findInFiles": { present(relativeTo: parent, mode: .grep(query: "")) },
+            "action.refreshProjects": {
+                Task {
+                    await split(of: parent)?.refreshProjects()
+                    DisplayMessage.show("Projects refreshed")
+                }
+            },
+            "nav.history": { split(of: parent)?.showSessionHistory() },
             "action.reimport": { coordinator.reimportTerminalConfig() },
             "nav.jumpNotification": { coordinator.jumpToLatestNotification() },
             "nav.prevSession": { coordinator.selectAdjacentSession(offset: -1) },
@@ -279,7 +319,8 @@ enum CommandPaletteController {
 
         let defaultConfigs: [PaletteCommandConfig] = [
             .init(id: "action.newSession",    title: "New Session",               subtitle: "Create a fresh session",                         symbol: "rectangle.stack.badge.plus",         shortcut: "⇧⌘N",      section: "actions"),
-            .init(id: "action.newTab",        title: "New Tab",                   subtitle: "Open a new shell in the active session",         symbol: "plus.rectangle.on.rectangle",        shortcut: "",          section: "actions"),
+            .init(id: "action.newTab",        title: "New Tab",                   subtitle: "Open a new session with a shell",                symbol: "plus.rectangle.on.rectangle",        shortcut: "",          section: "actions"),
+            .init(id: "action.teleport",      title: "Teleport Cloud Session",    subtitle: "claude --teleport: continue a cloud session on this Mac", symbol: "icloud.and.arrow.down", shortcut: "", section: "actions"),
             .init(id: "action.newAgentTask",  title: "New Agent Task",            subtitle: "Create an isolated worktree + branch for a named task", symbol: "shippingbox",                  shortcut: "",          section: "actions"),
             .init(id: "action.splitH",        title: "Split Right",               subtitle: "Split the active pane to the right",             symbol: "square.split.2x1",                   shortcut: "⌘D",       section: "actions"),
             .init(id: "action.splitV",        title: "Split Down",                subtitle: "Split the active pane down",                     symbol: "square.split.1x2",                   shortcut: "⌘⇧D",      section: "actions"),
@@ -292,6 +333,9 @@ enum CommandPaletteController {
             .init(id: "action.automations",   title: "Automations: Fleet Monitor", subtitle: "Scheduled background tasks, status, and execution", symbol: "bolt.badge.clock",                  shortcut: "",          section: "actions"),
             .init(id: "action.artifacts",     title: "Claude Artifacts",          subtitle: "Open your artifacts gallery in the browser pane", symbol: "square.grid.2x2",                 shortcut: "",          section: "actions"),
             .init(id: "action.reimport",      title: "Re-import Terminal Config", subtitle: "Reload theme, colors & font from your terminal config", symbol: "arrow.triangle.2.circlepath", shortcut: "Prefix r",  section: "actions"),
+            .init(id: "action.findInFiles",   title: "Find in Files",             subtitle: "Search the text of every file of this session", symbol: "text.magnifyingglass",               shortcut: "",          section: "actions"),
+            .init(id: "action.refreshProjects", title: "Refresh Projects",        subtitle: "Rescan project folders and worktrees",           symbol: "arrow.clockwise",                    shortcut: "",          section: "actions"),
+            .init(id: "nav.history",          title: "Session History",           subtitle: "Browse and resume earlier agent sessions",       symbol: "clock.arrow.circlepath",             shortcut: "",          section: "navigation"),
             .init(id: "nav.jumpNotification", title: "Jump to Notification",      subtitle: "Focus the next tab waiting on input",            symbol: "bell.badge",                         shortcut: "⇧⌘U",      section: "navigation"),
             .init(id: "nav.prevSession",      title: "Previous Session",          subtitle: "Cycle to the previous session",                  symbol: "chevron.left.square",                shortcut: "⌘⇧[",     section: "navigation"),
             .init(id: "nav.nextSession",      title: "Next Session",              subtitle: "Cycle to the next session",                      symbol: "chevron.right.square",               shortcut: "⌘⇧]",     section: "navigation"),
@@ -314,96 +358,23 @@ enum CommandPaletteController {
             ))
         }
 
-        // MARK: - Tabs in active workspace (every session, not just the active one — the
-        // palette is the only flat "jump anywhere" surface, so all tabs must be reachable).
-        if let workspace = snapshot.activeWorkspace {
-            let activeSessionID = workspace.activeSessionID
-            let multipleSessions = workspace.sessions.count > 1
-            for session in workspace.sessions {
-                let isActiveSession = session.id == activeSessionID
-                for (idx, tab) in session.tabs.enumerated() {
-                    let folder = KouenDesign.pathDisplayName(tab.cwd)
-                    let title = !folder.isEmpty ? folder : (tab.title.isEmpty ? "Terminal" : tab.title)
-                    var subtitle = KouenDesign.shortenPath(tab.cwd)
-                    if multipleSessions, !session.name.isEmpty {
-                        subtitle = subtitle.isEmpty ? session.name : "\(session.name) · \(subtitle)"
-                    }
-                    actions.append(PaletteAction(
-                        id: "tab.\(tab.id.uuidString)",
-                        title: title,
-                        subtitle: subtitle,
-                        symbol: tab.status == .waiting ? "bell.fill" : (tab.agent != nil ? "sparkles" : "terminal"),
-                        // ⌘N only addresses the active session's tabs — don't advertise it
-                        // on tabs the shortcut can't actually reach.
-                        shortcut: isActiveSession && idx < 9 ? "⌘\(idx + 1)" : "",
-                        section: .tabs
-                    ) {
-                        coordinator.selectTab(workspaceID: workspace.id, tabID: tab.id)
-                    })
-                }
-            }
-        }
+        actions += sessionActions(in: snapshot)
 
-        // MARK: - Projects (open tabs + zoxide frecency)
-        var seenRoots = Set<String>()
-        for workspace in snapshot.workspaces {
-            for session in workspace.sessions {
-                for tab in session.tabs {
-                    let cwd = tab.cwd.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !cwd.isEmpty else { continue }
-                    let root = KouenDesign.projectGroupRootPath(for: cwd)
-                    if seenRoots.insert(root).inserted {
-                        let title = KouenDesign.pathDisplayName(root)
-                        let subtitle = KouenDesign.shortenPath(root)
-                        let wsID = workspace.id
-                        let tabID = tab.id
-                        actions.append(PaletteAction(
-                            id: "project.\(root)",
-                            title: title,
-                            subtitle: subtitle,
-                            symbol: "folder",
-                            shortcut: "",
-                            section: .projects
-                        ) {
-                            if coordinator.snapshot.activeWorkspaceID != wsID {
-                                coordinator.selectWorkspace(wsID)
-                            }
-                            coordinator.selectTab(workspaceID: wsID, tabID: tabID)
-                        })
-                    }
-                }
-            }
+        // Folders of open sessions are found as sessions.
+        let openTabs = snapshot.workspaces.flatMap(\.sessions).flatMap(\.tabs)
+        let openPaths = Set(openTabs.flatMap { [$0.cwd, $0.worktreePath, KouenDesign.projectGroupRootPath(for: $0.cwd)].compactMap(\.self) })
+        let candidates = split(of: parent)?.searchableProjects() ?? []
+        actions += projectActions(candidates: candidates, openPaths: openPaths) { [weak parent] path in
+            split(of: parent)?.openProject(path)
         }
-        // Augment with zoxide frecency list — uses a 60s cache to avoid blocking the main
-        // thread with waitUntilExit() on every ⌘K open. First open shows cached (empty) list
-        // while the background fetch runs; subsequent opens show fresh results.
+        // zoxide answers from a 60s cache, so the first window after launch has only Kouen's own list.
         prefetchZoxideAsync()
-        for path in zoxideCachedPaths {
-            let root = path
-            guard !root.isEmpty, seenRoots.insert(root).inserted else { continue }
-            let title = KouenDesign.pathDisplayName(root)
-            let subtitle = KouenDesign.shortenPath(root)
-            let capturedRoot = root
-            actions.append(PaletteAction(
-                id: "project.\(root)",
-                title: title,
-                subtitle: subtitle,
-                symbol: "clock.arrow.trianglehead.counterclockwise.rotate.90",
-                shortcut: "",
-                section: .projects
-            ) {
-                // cd active terminal to this directory (IDE-like Switch Project).
-                if let surfaceID = coordinator.activeSurfaceID {
-                    guard let cmd = FileTreeShellCommand.cdCommand(path: capturedRoot) else {
-                        DisplayMessage.show(FileTreeShellCommand.refusedMessage(for: capturedRoot))
-                        return
-                    }
-                    coordinator.requestDaemon(.sendKeys(surfaceID: surfaceID.uuidString, keys: [cmd, "Enter"], origin: .human))
-                } else if let wsID = coordinator.snapshot.activeWorkspaceID {
-                    coordinator.addSession(to: wsID, cwd: capturedRoot)
-                }
-            })
-        }
+        actions += folderActions(
+            paths: zoxideCachedPaths + FrecencyDirectoryStore.shared.ranked(),
+            excluding: openPaths.union(candidates.map(\.path))
+        )
+        actions += recipeActions(RecipesStore.shared.recipes)
+        actions += ranCommandActions()
 
         // MARK: - Themes (featured first)
         for theme in ThemeManager.featuredThemes {
@@ -427,346 +398,52 @@ enum CommandPaletteController {
 
 // MARK: - SwiftUI palette
 
-struct PaletteFileEntry: Sendable {
-    let path: String
-    let relativePath: String
-    let fileName: String
-}
-
-struct PaletteGrepMatch: Sendable {
-    let absolutePath: String
-    let relativePath: String
-    let filename: String
-    let line: Int
-    let column: Int
-    let text: String
-    let ordinal: Int
-}
-
-enum PaletteRow {
-    case header(PaletteAction.Section)
-    case item(PaletteAction)
-}
-
-@MainActor
-@Observable
-final class PaletteModel {
-    var query: String = ""
-    var rows: [PaletteRow] = []
-    var selectedIndex: Int = 0
-    var selectableIndexes: [Int] = []
-    var cachedFileEntries: (rootPath: String, entries: [PaletteFileEntry]) = ("", [])
-    var grepActions: [PaletteAction] = []
-
-    let mode: CommandPaletteController.PaletteMode
-    let allActions: [PaletteAction]
-    let recentIDs: [String]
-    weak var parentWindow: NSWindow?
-    weak var panel: NSPanel?
-
-    @ObservationIgnored private var fileScanTask: Task<Void, Never>?
-    @ObservationIgnored private var grepSearchTask: Task<Void, Never>?
-    @ObservationIgnored private let symbolIndex = WorkspaceSymbolIndex()
-
-    var placeholder: String {
-        switch mode {
-        case .normal:
-            return "Search commands, workspaces, themes..."
-        case .errors:
-            return "Search compiler errors..."
-        case .grep:
-            return "Search text in files (grep)..."
-        }
-    }
-
-    init(
-        actions: [PaletteAction],
-        recentIDs: [String],
-        parentWindow: NSWindow?,
-        mode: CommandPaletteController.PaletteMode = .normal
-    ) {
-        self.allActions = actions
-        self.recentIDs = recentIDs
-        self.parentWindow = parentWindow
-        self.mode = mode
-        if case let .grep(initialQuery) = mode {
-            query = initialQuery
-        }
-        rebuildRows(query: query)
-        if case .grep = mode, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            startGrepSearch(query: query)
-        }
-    }
-
-    deinit {
-        fileScanTask?.cancel()
-        grepSearchTask?.cancel()
-    }
-
-    func startFileScan() {
-        let rootPath = CommandPaletteController.activeWorkbenchRoot()
-        guard rootPath != cachedFileEntries.rootPath else { return }
-        symbolIndex.scan(root: rootPath)
-        fileScanTask?.cancel()
-        fileScanTask = Task { [weak self] in
-            let entries = await Task.detached(priority: .userInitiated) {
-                CommandPaletteController.scanFileEntries(rootPath: rootPath)
-            }.value
-            guard !Task.isCancelled else { return }
-            self?.cachedFileEntries = (rootPath, entries)
-            if let query = self?.query, !(self?.isGrepMode ?? false) {
-                self?.rebuildRows(query: query)
-            }
-        }
-    }
-
-    func updateQuery(_ newValue: String) {
-        if isGrepMode {
-            startGrepSearch(query: newValue)
-        } else {
-            rebuildRows(query: newValue)
-        }
-    }
-
-    func moveSelection(by offset: Int) {
-        guard !selectableIndexes.isEmpty else { return }
-        let currentPosition = selectableIndexes.firstIndex(of: selectedIndex) ?? 0
-        let targetPosition = (currentPosition + offset + selectableIndexes.count) % selectableIndexes.count
-        selectedIndex = selectableIndexes[targetPosition]
-    }
-
-    func selectFirstSelectable() {
-        selectedIndex = selectableIndexes.first ?? 0
-    }
-
-    func activateSelected() {
-        activate(rowIndex: selectedIndex)
-    }
-
-    func activate(rowIndex: Int) {
-        guard rows.indices.contains(rowIndex), case let .item(action) = rows[rowIndex] else { return }
-        CommandPaletteController.recordUsage(action.id)
-        panel?.close()
-        action.handler()
-    }
-
-    func close() {
-        panel?.close()
-    }
-
-    private var isGrepMode: Bool {
-        if case .grep = mode { return true }
-        return false
-    }
-
-    private func startGrepSearch(query rawQuery: String) {
-        grepSearchTask?.cancel()
-        let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else {
-            grepActions = []
-            rebuildRows(query: "")
-            return
-        }
-        let root = CommandPaletteController.activeWorkbenchRoot()
-        grepSearchTask = Task { [weak self] in
-            let matches = await Task.detached(priority: .userInitiated) {
-                CommandPaletteController.grepMatches(query: query, root: root)
-            }.value
-            guard !Task.isCancelled else { return }
-            self?.grepActions = CommandPaletteController.grepActions(from: matches)
-            self?.rebuildRows(query: query)
-        }
-    }
-
-    private func rebuildRows(query rawQuery: String) {
-        let query = rawQuery.trimmingCharacters(in: .whitespaces)
-        var newRows: [PaletteRow] = []
-        var selectable: [Int] = []
-
-        switch mode {
-        case .errors:
-            var matches: [(action: PaletteAction, score: Int)] = []
-            for action in allActions {
-                if query.isEmpty {
-                    matches.append((action, 0))
-                } else {
-                    let score = FileFuzzyMatcher.score(query: query, in: action.title) ?? -1
-                    if score >= 0 { matches.append((action, score)) }
-                }
-            }
-            if !query.isEmpty { matches.sort { $0.score > $1.score } }
-            appendSection(.errors, entries: matches.map(\.action), rows: &newRows, selectable: &selectable)
-
-        case .grep:
-            appendSection(.grep, entries: grepActions, rows: &newRows, selectable: &selectable)
-
-        case .normal:
-            var matches: [(action: PaletteAction, score: Int)] = []
-            if query.isEmpty {
-                let recents = recentIDs.compactMap { id in allActions.first(where: { $0.id == id }) }
-                for action in recents {
-                    matches.append((action: PaletteAction(
-                        id: action.id,
-                        title: action.title,
-                        subtitle: action.subtitle,
-                        symbol: action.symbol,
-                        shortcut: action.shortcut,
-                        section: .recent,
-                        handler: action.handler
-                    ), score: 0))
-                }
-
-                let recentFiles = WorkbenchMRU.shared.entries
-                let scopePath = SessionCoordinator.shared.activeTabCWD
-                let scopedFiles = scopePath.map { scope in recentFiles.filter { $0.hasPrefix(scope) } } ?? recentFiles
-                for file in scopedFiles {
-                    let filename = (file as NSString).lastPathComponent
-                    let relativePath = KouenDesign.shortenPath(file)
-                    matches.append((action: PaletteAction(
-                        id: "recent-file.\(file)",
-                        title: filename,
-                        subtitle: relativePath,
-                        symbol: "doc.text",
-                        shortcut: "",
-                        section: .recent
-                    ) { [weak parentWindow] in
-                        guard let split = parentWindow?.contentViewController as? MainSplitViewController
-                            ?? NSApp.mainWindow?.contentViewController as? MainSplitViewController
-                        else { return }
-                        split.contentVC.openFileTab(path: file)
-                    }, score: 0))
-                }
-
-                for action in allActions {
-                    matches.append((action, 0))
-                }
-            } else {
-                for action in allActions {
-                    let titleScore = FileFuzzyMatcher.score(query: query, in: action.title) ?? -1
-                    let subtitleScore = FileFuzzyMatcher.score(query: query, in: action.subtitle) ?? -1
-                    let best = max(titleScore, subtitleScore >= 0 ? subtitleScore - 5 : -1)
-                    if best >= 0 {
-                        let recencyBoost = recentIDs.firstIndex(of: action.id).map { 15 - $0 } ?? 0
-                        matches.append((action, best + recencyBoost))
-                    }
-                }
-                matches.append(contentsOf: fileMatches(query: query))
-                matches.append(contentsOf: symbolMatches(query: query))
-                matches.sort { $0.score > $1.score }
-            }
-
-            if query.isEmpty {
-                let sectionsInOrder: [PaletteAction.Section] = [.recent, .actions, .navigation, .tabs, .projects, .themes]
-                for section in sectionsInOrder {
-                    let entries = matches.filter { $0.action.section == section }.map(\.action)
-                    appendSection(section, entries: entries, rows: &newRows, selectable: &selectable)
-                }
-            } else {
-                var bySection: [PaletteAction.Section: [(PaletteAction, Int)]] = [:]
-                for entry in matches {
-                    bySection[entry.action.section, default: []].append((entry.action, entry.score))
-                }
-                let sectionsInOrder = PaletteAction.Section.allCases.sorted { a, b in
-                    let aBest = bySection[a]?.first?.1 ?? 0
-                    let bBest = bySection[b]?.first?.1 ?? 0
-                    return aBest > bBest
-                }
-                for section in sectionsInOrder {
-                    guard let entries = bySection[section], !entries.isEmpty else { continue }
-                    appendSection(section, entries: entries.map(\.0), rows: &newRows, selectable: &selectable)
-                }
-            }
-        }
-
-        rows = newRows
-        selectableIndexes = selectable
-        if !selectable.contains(selectedIndex) {
-            selectFirstSelectable()
-        }
-    }
-
-    private func appendSection(
-        _ section: PaletteAction.Section,
-        entries: [PaletteAction],
-        rows: inout [PaletteRow],
-        selectable: inout [Int]
-    ) {
-        guard !entries.isEmpty else { return }
-        rows.append(.header(section))
-        for action in entries {
-            selectable.append(rows.count)
-            rows.append(.item(action))
-        }
-    }
-
-    private func fileMatches(query: String) -> [(action: PaletteAction, score: Int)] {
-        guard !cachedFileEntries.rootPath.isEmpty else { return [] }
-        var matches: [(action: PaletteAction, score: Int)] = []
-        for entry in cachedFileEntries.entries {
-            let titleScore = FileFuzzyMatcher.score(query: query, in: entry.fileName) ?? -1
-            let pathScore = FileFuzzyMatcher.score(query: query, in: entry.relativePath) ?? -1
-            let best = max(titleScore, pathScore >= 0 ? pathScore - 4 : -1)
-            guard best >= 0 else { continue }
-            let path = entry.path
-            matches.append((
-                action: PaletteAction(
-                    id: "file.\(path)",
-                    title: entry.fileName,
-                    subtitle: entry.relativePath,
-                    symbol: "doc.text",
-                    shortcut: "",
-                    section: .files
-                ) { [weak parentWindow] in
-                    guard let split = parentWindow?.contentViewController as? MainSplitViewController
-                        ?? NSApp.mainWindow?.contentViewController as? MainSplitViewController
-                    else { return }
-                    split.contentVC.openFileTab(path: path)
-                },
-                score: best
-            ))
-            if matches.count >= 200 { break }
-        }
-        return matches
-            .sorted { $0.score > $1.score }
-            .prefix(20)
-            .map { $0 }
-    }
-
-    private func symbolMatches(query: String) -> [(action: PaletteAction, score: Int)] {
-        guard query.count >= 2 else { return [] }
-        return symbolIndex.completions(prefix: query, limit: 10).map { symbol in
-            (action: PaletteAction(
-                id: "symbol.\(symbol)",
-                title: symbol,
-                subtitle: "Symbol",
-                symbol: "curlybraces",
-                shortcut: "",
-                section: .symbols
-            ) {
-                let coordinator = SessionCoordinator.shared
-                guard let surfaceID = coordinator.activeSurfaceID else { return }
-                coordinator.requestDaemon(.sendKeys(surfaceID: surfaceID.uuidString, keys: [symbol], origin: .human))
-            }, score: FileFuzzyMatcher.score(query: query, in: symbol) ?? 0)
-        }
-    }
-}
-
 @MainActor
 private struct PaletteView: View {
     @Bindable var model: PaletteModel
     @FocusState private var searchFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isShown = false
+    static let size = NSSize(width: 780, height: 520)
 
     var body: some View {
         let c = KouenChrome.current
         VStack(spacing: 0) {
-            TextField(text: $model.query, prompt: Text(model.placeholder).foregroundStyle(Color(nsColor: c.textTertiary))) {
-                EmptyView()
+            HStack(spacing: KouenDesign.Spacing.md) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(Color(nsColor: c.textSecondary))
+                    .accessibilityHidden(true)
+                TextField(text: $model.query) {
+                    EmptyView()
+                }
+                .textFieldStyle(.plain)
+                .foregroundStyle(Color(nsColor: c.textPrimary))
+                .tint(Color(nsColor: c.textPrimary))
+                .focused($searchFocused)
+                .accessibilityLabel(model.placeholder)
+                .accessibilityIdentifier("field_search_commandPalette")
+                // AppKit dims a field's own prompt until it cannot be read on black.
+                .background(alignment: .leading) {
+                    if model.query.isEmpty {
+                        Text(model.placeholder)
+                            .foregroundStyle(Color(nsColor: c.textSecondary))
+                            .lineLimit(1)
+                            .accessibilityHidden(true)
+                    }
+                }
+                Button { model.close() } label: {
+                    Image(systemName: "xmark")
+                        .font(KouenDesign.Typography.SUI.caption)
+                        .foregroundStyle(Color(nsColor: c.textSecondary))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Close (esc)")
+                .accessibilityLabel("Close search")
+                .accessibilityIdentifier("btn_close_commandPalette")
             }
-            .textFieldStyle(.plain)
             .font(.system(size: 15))
-            .foregroundStyle(Color(nsColor: c.textPrimary))
-            .focused($searchFocused)
-            .accessibilityIdentifier("field_search_commandPalette")
             .padding(.horizontal, 18)
             .frame(height: 52)
             .onSubmit { model.activateSelected() }
@@ -774,59 +451,102 @@ private struct PaletteView: View {
                 model.updateQuery(newValue)
             }
 
+            if model.mode == .normal { PaletteFilterBar(model: model) }
+
             Divider()
                 .overlay(Color(nsColor: c.border))
 
-            ScrollViewReader { proxy in
-                ScrollView(.vertical, showsIndicators: true) {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(model.rows.enumerated()), id: \.offset) { index, row in
-                            switch row {
-                            case let .header(section):
-                                PaletteSectionHeader(title: section.title.uppercased())
-                                    .frame(height: 26)
-                                    .id(index)
-                            case let .item(action):
-                                PaletteItemRow(
-                                    action: action,
-                                    query: model.query,
-                                    isSelected: index == model.selectedIndex
-                                )
-                                .frame(height: 48)
-                                .id(index)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    model.selectedIndex = index
-                                    model.activate(rowIndex: index)
+            HStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: true) {
+                        LazyVStack(spacing: 0) {
+                            ForEach(model.identifiedRows, id: \.id) { rowID, index, row in
+                                switch row {
+                                case let .header(title):
+                                    PaletteSectionHeader(title: title.uppercased())
+                                        .frame(height: 26)
+                                        .id(rowID)
+                                case let .item(action):
+                                    PaletteItemRow(
+                                        action: action,
+                                        query: model.query,
+                                        isSelected: index == model.selectedIndex
+                                    )
+                                    .frame(height: 48)
+                                    .id(rowID)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        let wasSelected = model.selectedIndex == index
+                                        model.selectedIndex = index
+                                        // A past session is read beside the list first; a click must not start an agent.
+                                        if action.history == nil || wasSelected { model.activate(rowIndex: index) }
+                                    }
+                                    .contextMenu {
+                                        if let entry = action.history { PaletteHistoryMenu(entry: entry) { model.close() } }
+                                    }
+                                    if let id = action.history?.id, let count = model.similarRuns[id] {
+                                        HistoryRunsButton(count: count, isShown: model.unfoldedRuns.contains(id)) {
+                                            model.toggleSimilarRuns(of: id)
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.leading, 62)
+                                        .padding(.bottom, KouenDesign.Spacing.sm)
+                                    }
                                 }
                             }
                         }
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
+                    .overlay {
+                        if model.selectableIndexes.isEmpty {
+                            Text(model.isSearching ? "Searching…" : "No results")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Color(nsColor: c.textTertiary))
+                        }
+                    }
+                    .onChange(of: model.selectedIndex) { _, newValue in
+                        withAnimation(.easeOut(duration: KouenDesign.Motion.fast)) {
+                            proxy.scrollTo(model.rowID(at: newValue), anchor: .center)
+                        }
+                    }
                 }
-                .overlay {
-                    if model.selectableIndexes.isEmpty {
-                        Text("No matching commands")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color(nsColor: c.textTertiary))
-                    }
-                }
-                .onChange(of: model.selectedIndex) { _, newValue in
-                    withAnimation(.easeOut(duration: KouenDesign.Motion.fast)) {
-                        proxy.scrollTo(newValue, anchor: .center)
-                    }
+
+                if let entry = model.selectedAction?.history {
+                    Divider().overlay(Color(nsColor: c.border))
+                    PaletteHistoryPreview(
+                        entry: entry, projectName: model.history.projectName(of: entry.projectPath),
+                        open: { model.activateSelected() }, close: { model.close() }
+                    )
+                    .frame(width: 330)
+                    .id(entry.id)
                 }
             }
 
-            PaletteFooter()
+            PaletteFooter(alternate: model.selectedAction?.history != nil ? "Hand off" : "Folder in new session")
                 .frame(height: 40)
         }
-        .frame(width: 620, height: 440)
+        .frame(width: Self.size.width, height: Self.size.height)
         .background(OverlayBackground())
         .clipShape(RoundedRectangle(cornerRadius: KouenDesign.Radius.overlay, style: .continuous))
+        .scaleEffect(isShown || reduceMotion ? 1 : 0.92, anchor: .top)
         .onAppear {
             searchFocused = true
-            model.startFileScan()
+            withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.7)) {
+                isShown = true
+            } completion: {
+                // The window server took the shadow of the smaller first frame.
+                model.panel?.invalidateShadow()
+            }
+        }
+        .onKeyPress(.return, phases: .down) { press in
+            guard press.modifiers.contains(.command) else { return .ignored }
+            model.activateSelected(alternate: true)
+            return .handled
+        }
+        .onKeyPress(.tab) {
+            guard model.mode == .normal else { return .ignored }
+            model.select(filter: model.filter.next)
+            return .handled
         }
         .onKeyPress(.upArrow) {
             model.moveSelection(by: -1)
@@ -886,9 +606,9 @@ private struct PaletteItemRow: View {
                     .truncationMode(.tail)
                 Text(action.subtitle)
                     .font(.system(size: 11.5, weight: .regular))
-                    .foregroundStyle(Color(nsColor: c.textTertiary))
+                    .foregroundStyle(Color(nsColor: isSelected ? c.textSecondary : c.textTertiary))
                     .lineLimit(1)
-                    .truncationMode(.tail)
+                    .truncationMode(action.section.showsPath ? .middle : .tail)
             }
 
             Spacer(minLength: KouenDesign.Spacing.md)
@@ -902,10 +622,16 @@ private struct PaletteItemRow: View {
             }
         }
         .padding(.horizontal, KouenDesign.Spacing.xl)
+        .frame(maxHeight: .infinity)
         .background {
             if isSelected {
                 RoundedRectangle(cornerRadius: KouenDesign.Radius.control, style: .continuous)
-                    .fill(Color(nsColor: c.accent.withAlphaComponent(c.isDark ? 0.16 : 0.13)))
+                    // Filled with the text colour: a theme's accent can be too close to the background to see.
+                    .fill(Color(nsColor: c.textPrimary.withAlphaComponent(c.isDark ? 0.16 : 0.12)))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: KouenDesign.Radius.control, style: .continuous)
+                            .strokeBorder(Color(nsColor: c.accent), lineWidth: 1.5)
+                    }
                     .padding(.horizontal, KouenDesign.Spacing.md)
                     .padding(.vertical, 3)
             }
@@ -914,18 +640,22 @@ private struct PaletteItemRow: View {
 
     private func highlightedTitle(primary: NSColor, accent: NSColor) -> AttributedString {
         var result = AttributedString(action.title)
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return result }
-        let lowerTitle = action.title.lowercased()
-        let lowerQuery = query.lowercased()
-        var searchStart = lowerTitle.startIndex
-        for char in lowerQuery {
-            guard searchStart < lowerTitle.endIndex else { break }
-            guard let found = lowerTitle[searchStart...].firstIndex(of: char) else { break }
-            let offset = lowerTitle.distance(from: lowerTitle.startIndex, to: found)
-            let attributedIndex = result.index(result.startIndex, offsetByCharacters: offset)
-            result[attributedIndex..<result.index(afterCharacter: attributedIndex)].foregroundColor = Color(nsColor: accent)
-            result[attributedIndex..<result.index(afterCharacter: attributedIndex)].font = .system(size: 13.5, weight: .heavy)
-            searchStart = lowerTitle.index(after: found)
+        func highlight(_ range: Range<AttributedString.Index>) {
+            result[range].foregroundColor = Color(nsColor: accent)
+            result[range].font = .system(size: 13.5, weight: .heavy)
+        }
+        if let range = result.range(of: query, options: .caseInsensitive) {
+            highlight(range)
+            return result
+        }
+        var searchStart = result.startIndex
+        for char in query.lowercased() {
+            guard let found = result.characters[searchStart...].firstIndex(where: { $0.lowercased() == String(char) }) else { break }
+            let next = result.index(afterCharacter: found)
+            highlight(found..<next)
+            searchStart = next
         }
         return result
     }
@@ -933,11 +663,14 @@ private struct PaletteItemRow: View {
 
 @MainActor
 private struct PaletteFooter: View {
+    let alternate: String
+
     var body: some View {
         let c = KouenChrome.current
         HStack(spacing: KouenDesign.Spacing.lg) {
             hint(keys: "↑↓", label: "Navigate")
-            hint(keys: "↩", label: "Run")
+            hint(keys: "↩", label: "Open")
+            hint(keys: "⌘↩", label: alternate)
             hint(keys: "esc", label: "Close")
         }
         .frame(maxWidth: .infinity)
@@ -974,113 +707,6 @@ private final class PaletteWindowDelegate: NSObject, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) { panel?.close() }
     func windowWillClose(_ notification: Notification) {
         CommandPaletteController.clearReferences()
-    }
-}
-
-// MARK: - Palette data helpers
-
-extension CommandPaletteController {
-    @MainActor
-    fileprivate static func activeWorkbenchRoot() -> String {
-        let coordinator = SessionCoordinator.shared
-        return WorkbenchContextResolver.resolve(
-            snapshot: coordinator.snapshot,
-            focusedSurfaceID: coordinator.activeSurfaceID,
-            currentFilePath: nil
-        )?.cwd ?? FileManager.default.currentDirectoryPath
-    }
-
-    nonisolated fileprivate static func scanFileEntries(rootPath: String) -> [PaletteFileEntry] {
-        let rootURL = URL(fileURLWithPath: rootPath)
-        let rootPrefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        let enumerator = FileManager.default.enumerator(
-            at: rootURL,
-            includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey],
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
-        )
-        var entries: [PaletteFileEntry] = []
-        while let url = enumerator?.nextObject() as? URL {
-            if Task.isCancelled { break }
-            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
-            if values?.isDirectory == true {
-                let name = url.lastPathComponent
-                if name == "node_modules" || name == ".git" || name == ".build" || name == "DerivedData" {
-                    enumerator?.skipDescendants()
-                }
-                continue
-            }
-            guard values?.isRegularFile == true else { continue }
-            let path = url.path
-            let relativePath = path.hasPrefix(rootPrefix) ? String(path.dropFirst(rootPrefix.count)) : url.lastPathComponent
-            entries.append(PaletteFileEntry(path: path, relativePath: relativePath, fileName: url.lastPathComponent))
-            if entries.count >= 5000 { break }
-        }
-        return entries
-    }
-
-    nonisolated fileprivate static func grepMatches(query: String, root: String) -> [PaletteGrepMatch] {
-        let (exec, args): (String, [String]) = {
-            if let rgPath = ["/opt/homebrew/bin/rg", "/usr/local/bin/rg", "/usr/bin/rg"].first(where: { FileManager.default.fileExists(atPath: $0) }) {
-                return (rgPath, ["--line-number", "--column", "--no-heading", "--color=never", query, "."])
-            } else {
-                return ("/usr/bin/grep", ["-rn", query, "."])
-            }
-        }()
-        let res = ProcessRunner.run(executable: exec, arguments: args, in: root, timeout: 15)
-        if res.exitCode == 1 { return [] }
-        guard res.exitCode == 0 || res.exitCode == 2 || res.isTimedOut else { return [] }
-        let output = res.stdout
-        var matches: [PaletteGrepMatch] = []
-        var count = 0
-        for line in output.components(separatedBy: "\n") {
-            guard !line.isEmpty else { continue }
-            let parts = line.components(separatedBy: ":")
-            guard parts.count >= 3, let lineNum = Int(parts[1]) else { continue }
-            let relPath = parts[0]
-            let colNum: Int
-            let text: String
-            if parts.count >= 4, let col = Int(parts[2]) {
-                colNum = col
-                text = parts.dropFirst(3).joined(separator: ":").trimmingCharacters(in: .whitespacesAndNewlines)
-            } else {
-                colNum = 1
-                text = parts.dropFirst(2).joined(separator: ":").trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            let absPath = (root as NSString).appendingPathComponent(relPath)
-            let filename = (relPath as NSString).lastPathComponent
-            count += 1
-            matches.append(PaletteGrepMatch(
-                absolutePath: absPath,
-                relativePath: relPath,
-                filename: filename,
-                line: lineNum,
-                column: colNum,
-                text: text,
-                ordinal: count
-            ))
-            if matches.count >= 100 { break }
-        }
-        return matches
-    }
-
-    @MainActor
-    fileprivate static func grepActions(from matches: [PaletteGrepMatch]) -> [PaletteAction] {
-        matches.map { match in
-            PaletteAction(
-                id: "grep.\(match.absolutePath).\(match.line).\(match.column).\(match.ordinal)",
-                title: match.text.isEmpty ? "Match" : match.text,
-                subtitle: "\(match.filename):\(match.line):\(match.column) — \(match.relativePath)",
-                symbol: "magnifyingglass",
-                shortcut: "",
-                section: .grep
-            ) {
-                guard let split = NSApp.keyWindow?.contentViewController as? MainSplitViewController
-                    ?? NSApp.mainWindow?.contentViewController as? MainSplitViewController
-                else { return }
-                split.contentVC.openFileTab(path: match.absolutePath)
-                split.contentVC.navigateCurrentFile(line: match.line, column: match.column)
-            }
-        }
     }
 }
 

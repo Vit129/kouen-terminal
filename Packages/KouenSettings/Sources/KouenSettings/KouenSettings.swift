@@ -73,6 +73,9 @@ public struct KouenSettings: Codable, Sendable, Equatable {
     public var transparentTitlebar: Bool
     public var sidebarVisible: Bool
     public var sidebarOnRight: Bool
+    /// DESIGN.md § Session-first layout, steps 4-6. Off keeps the tab strip, the file split on the
+    /// left and browsers inside the pane tree, so a problem in the new layout has a way back.
+    public var sessionFirstLayout: Bool
     public var sidebarCollapsedOnLaunch: Bool
     /// User's last drag-resized sidebar width (200...320pt, matching `SplitChromeDelegate`'s
     /// constrain range). nil until the user actually drags the divider — `KouenDesign.sidebarWidth`
@@ -363,6 +366,7 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         transparentTitlebar: Bool = true,
         sidebarVisible: Bool = true,
         sidebarOnRight: Bool = false,
+        sessionFirstLayout: Bool = true,
         sidebarCollapsedOnLaunch: Bool = false,
         sidebarWidth: Float? = nil,
         restoreWindowSize: Bool = false,
@@ -441,6 +445,7 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         self.transparentTitlebar = transparentTitlebar
         self.sidebarVisible = sidebarVisible
         self.sidebarOnRight = sidebarOnRight
+        self.sessionFirstLayout = sessionFirstLayout
         self.sidebarCollapsedOnLaunch = sidebarCollapsedOnLaunch
         self.sidebarWidth = sidebarWidth
         self.restoreWindowSize = restoreWindowSize
@@ -606,6 +611,7 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         transparentTitlebar = try container.decodeIfPresent(Bool.self, forKey: .transparentTitlebar) ?? fallback.transparentTitlebar
         sidebarVisible = try container.decodeIfPresent(Bool.self, forKey: .sidebarVisible) ?? fallback.sidebarVisible
         sidebarOnRight = try container.decodeIfPresent(Bool.self, forKey: .sidebarOnRight) ?? fallback.sidebarOnRight
+        sessionFirstLayout = try container.decodeIfPresent(Bool.self, forKey: .sessionFirstLayout) ?? fallback.sessionFirstLayout
         sidebarCollapsedOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .sidebarCollapsedOnLaunch) ?? fallback.sidebarCollapsedOnLaunch
         sidebarWidth = try container.decodeIfPresent(Float.self, forKey: .sidebarWidth) ?? fallback.sidebarWidth
         restoreWindowSize = try container.decodeIfPresent(Bool.self, forKey: .restoreWindowSize) ?? fallback.restoreWindowSize

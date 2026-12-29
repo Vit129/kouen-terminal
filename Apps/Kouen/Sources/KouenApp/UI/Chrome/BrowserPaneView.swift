@@ -44,6 +44,8 @@ public final class BrowserPaneView: NSView {
     internal let viewSourceButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     internal let darkModeButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     private var isWebDarkModeForced = false
+    let viewportButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+    let viewportController = BrowserViewportController()
     internal let designModeButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     internal let commentButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     private var isDesignModeActive = false
@@ -68,6 +70,11 @@ public final class BrowserPaneView: NSView {
     public static var lastDesignModeInfo: [String: Any]?
     /// Called when user taps the close (×) button in the toolbar.
     public var onClosePaneRequested: (() -> Void)?
+    /// Header and tab list of the session-first layout; adds nothing in the old layout.
+    private(set) var sectionChrome: BrowserSectionChrome!
+    var onTabsChanged: (() -> Void)?
+    private var urlFieldMaxWidth: NSLayoutConstraint!
+    private var urlFieldFill: NSLayoutConstraint!
     /// Called when user taps "View Source" while showing a local .html/.htm file:// URL.
     public var onViewSourceRequested: ((URL) -> Void)?
 
@@ -348,7 +355,7 @@ public final class BrowserPaneView: NSView {
         closePaneButton.setAccessibilityIdentifier("browser-close-button")
         closePaneButton.toolTip = "Close Browser Pane"
 
-        for btn in [backButton, forwardButton, reloadStopButton, closePaneButton, viewSourceButton, darkModeButton, designModeButton] {
+        for btn in [backButton, forwardButton, reloadStopButton, closePaneButton, viewSourceButton, viewportButton, darkModeButton, designModeButton] {
             btn.setContentHuggingPriority(.required, for: .horizontal)
             btn.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
@@ -357,6 +364,11 @@ public final class BrowserPaneView: NSView {
         viewSourceButton.setAccessibilityIdentifier("browser-view-source-button")
         viewSourceButton.toolTip = "View Source"
         viewSourceButton.isHidden = true
+
+        configureNavigationButton(viewportButton, symbolName: BrowserViewport.fit.symbol(), action: #selector(viewportClicked))
+        viewportButton.setAccessibilityIdentifier("btn_viewport_browser")
+        viewportButton.toolTip = "Show the page as on an iPhone, an iPad or a MacBook"
+        viewportButton.isHidden = true
 
         configureNavigationButton(darkModeButton, symbolName: "doc.on.doc", action: #selector(copyURLClicked))
         darkModeButton.setAccessibilityIdentifier("browser-copy-url-button")
@@ -414,7 +426,7 @@ public final class BrowserPaneView: NSView {
         trailingSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
         trailingSpacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
 
-        let toolbarStack = NSStackView(views: [backButton, forwardButton, reloadStopButton, leadingSpacer, urlContainer, trailingSpacer, viewSourceButton, darkModeButton, designModeButton, closePaneButton])
+        let toolbarStack = NSStackView(views: [backButton, forwardButton, reloadStopButton, leadingSpacer, urlContainer, trailingSpacer, viewSourceButton, viewportButton, darkModeButton, designModeButton, closePaneButton])
         toolbarStack.orientation = .horizontal
         toolbarStack.spacing = 6
         toolbarStack.edgeInsets = NSEdgeInsets(top: 2, left: 2, bottom: 2, right: 8)
@@ -426,15 +438,22 @@ public final class BrowserPaneView: NSView {
         urlContainer.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         urlContainer.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
+        // A side panel can be narrower than the field and its buttons.
+        let urlFieldMinWidth = urlContainer.widthAnchor.constraint(greaterThanOrEqualToConstant: 240)
+        urlFieldMinWidth.priority = .defaultHigh
+        urlFieldMaxWidth = urlContainer.widthAnchor.constraint(lessThanOrEqualToConstant: 600)
+        urlFieldFill = urlContainer.widthAnchor.constraint(equalTo: toolbar.widthAnchor)
+        urlFieldFill.priority = .init(200)
         NSLayoutConstraint.activate([
             backButton.widthAnchor.constraint(equalToConstant: 24),
             forwardButton.widthAnchor.constraint(equalToConstant: 24),
             reloadStopButton.widthAnchor.constraint(equalToConstant: 24),
             darkModeButton.widthAnchor.constraint(equalToConstant: 24),
             designModeButton.widthAnchor.constraint(equalToConstant: 24),
+            viewportButton.widthAnchor.constraint(equalToConstant: 24),
             closePaneButton.widthAnchor.constraint(equalToConstant: 24),
-            urlContainer.widthAnchor.constraint(greaterThanOrEqualToConstant: 240),
-            urlContainer.widthAnchor.constraint(lessThanOrEqualToConstant: 600),
+            urlFieldMinWidth,
+            urlFieldMaxWidth,
             toolbarStack.topAnchor.constraint(equalTo: toolbar.topAnchor),
             toolbarStack.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor),
             toolbarStack.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor),
@@ -544,8 +563,14 @@ public final class BrowserPaneView: NSView {
             )
             tabBarStack.insertArrangedSubview(btn, at: i)
         }
-        // Always show tab bar (like Chrome/Safari)
-        tabBar.isHidden = false
+        sectionChrome?.model.items = tabs.map {
+            BrowserTabItem(id: $0.id, title: $0.title, url: $0.webView.url ?? $0.allowedLocalFileURL ?? $0.lastRequestedURL)
+        }
+        sectionChrome?.model.activeIndex = activeTabIndex
+        sectionChrome?.updateList(paneWidth: bounds.width)
+        // Always show tab bar (like Chrome/Safari), except when the left list replaces it.
+        tabBar.isHidden = sectionChrome?.isListShown ?? false
+        onTabsChanged?()
         tabBar.layoutSubtreeIfNeeded()
         tabBarStack.layoutSubtreeIfNeeded()
         if let activeButton = tabBarStack.arrangedSubviews.indices.contains(activeTabIndex)
@@ -718,10 +743,7 @@ public final class BrowserPaneView: NSView {
                 oldWeb.removeFromSuperview()
                 newWeb.translatesAutoresizingMaskIntoConstraints = false
                 mainStack.insertArrangedSubview(newWeb, at: stackIndex)
-                NSLayoutConstraint.activate([
-                    newWeb.leadingAnchor.constraint(equalTo: mainStack.leadingAnchor),
-                    newWeb.trailingAnchor.constraint(equalTo: mainStack.trailingAnchor),
-                ])
+                viewportController.pin(newWeb, to: mainStack)
             }
             webView = newWeb
             setupProgressObservation()
@@ -760,14 +782,18 @@ public final class BrowserPaneView: NSView {
         mainStack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(mainStack)
         self.mainStack = mainStack
+        sectionChrome = BrowserSectionChrome(
+            in: self, content: mainStack,
+            select: { [weak self] in self?.selectTab(at: $0) },
+            close: { [weak self] in self?.closeTab(at: $0) },
+            newTab: { [weak self] in self?.addNewTab() }
+        )
 
         let errorConstraint = errorBanner.heightAnchor.constraint(equalToConstant: 0)
         errorBannerHeightConstraint = errorConstraint
         errorBanner.isHidden = true
 
         NSLayoutConstraint.activate([
-            mainStack.topAnchor.constraint(equalTo: topAnchor),
-            mainStack.leadingAnchor.constraint(equalTo: leadingAnchor),
             mainStack.trailingAnchor.constraint(equalTo: trailingAnchor),
             // `mainStack.alignment = .width` alone doesn't reliably hold arranged rows to
             // the full pane width — they were observed shrinking to content size and
@@ -781,8 +807,6 @@ public final class BrowserPaneView: NSView {
             progressLine.trailingAnchor.constraint(equalTo: mainStack.trailingAnchor),
             errorBanner.leadingAnchor.constraint(equalTo: mainStack.leadingAnchor),
             errorBanner.trailingAnchor.constraint(equalTo: mainStack.trailingAnchor),
-            webView.leadingAnchor.constraint(equalTo: mainStack.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: mainStack.trailingAnchor),
             mainStack.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             tabBar.heightAnchor.constraint(equalToConstant: 28),
@@ -790,6 +814,44 @@ public final class BrowserPaneView: NSView {
             progressLine.heightAnchor.constraint(equalToConstant: 2),
             errorConstraint
         ])
+        viewportController.pin(webView, to: mainStack)
+    }
+
+    /// Dresses the pane for the session-first layout. In the side panel, the panel's tab holds Close.
+    func showAsSection(isInPanel: Bool) {
+        closePaneButton.isHidden = isInPanel
+        for button in [backButton, forwardButton, reloadStopButton, viewSourceButton, viewportButton, darkModeButton, designModeButton] {
+            button.isPlain = true
+        }
+        urlFieldMaxWidth.isActive = false
+        urlFieldFill.isActive = true
+        viewportButton.isHidden = false
+        viewportController.onChange = { [weak self] in self?.updateViewportButton() }
+        sectionChrome.onPageWidth = { [weak self] in self?.viewportController.setRoom($0) }
+        if !isInPanel { sectionChrome.isFullSize = false }
+        sectionChrome.show(paneWidth: bounds.width)
+        refreshTabBar()
+    }
+
+    func showFullSize(_ isFullSize: Bool) {
+        sectionChrome.isFullSize = isFullSize
+        tabBar.isHidden = sectionChrome.isListShown
+    }
+
+    @objc private func viewportClicked() { viewportController.showMenu(from: viewportButton) }
+
+    private func updateViewportButton() {
+        let viewport = viewportController.viewport
+        viewportButton.setSymbol(
+            viewport.symbol(isLandscape: viewportController.isLandscape), accessibilityDescription: viewport.title, pointSize: 11, weight: .medium
+        )
+    }
+
+    public override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        guard let sectionChrome else { return }
+        sectionChrome.updateList(paneWidth: newSize.width)
+        tabBar.isHidden = sectionChrome.isListShown
     }
 
     private func setupProgressObservation() {
@@ -1478,7 +1540,7 @@ public final class BrowserPaneView: NSView {
 
     // MARK: - Actions
 
-    @objc private func closePaneClicked() {
+    @objc func closePaneClicked() {
         teardownDesignModeIfActive()
         NSLog("BROWSER_DEBUG: closePaneClicked, onClosePaneRequested=%d", onClosePaneRequested != nil ? 1 : 0)
         if let cb = onClosePaneRequested {

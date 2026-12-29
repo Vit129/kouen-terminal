@@ -6,6 +6,21 @@ struct ReviewAgentTarget: Identifiable, Equatable, Sendable {
     let title: String
     let cwd: String
     let agentPID: Int32
+
+    /// Idle agents of the active workspace that work inside the worktree at `root`.
+    @MainActor
+    static func idle(in root: String) -> [ReviewAgentTarget] {
+        let workspace = SessionCoordinator.shared.snapshot.activeWorkspace
+        return (workspace?.sessions ?? []).flatMap(\.tabs).flatMap { tab in
+            tab.rootPane.allLeaves().flatMap(\.surfaces).compactMap { surface in
+                guard let agent = tab.paneAgents?[surface.id.uuidString],
+                      agent.activity == .idle,
+                      let cwd = surface.cwd,
+                      cwd == root || cwd.hasPrefix(root + "/") else { return nil }
+                return ReviewAgentTarget(id: surface.id, title: "\(tab.title) · \(surface.label ?? surface.title) · \(agent.kind.displayName)", cwd: cwd, agentPID: agent.pid)
+            }
+        }
+    }
 }
 
 enum ReviewAgentOwner: Equatable, Sendable {

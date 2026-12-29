@@ -433,7 +433,7 @@ public struct AgentSessionHistoryView: View {
     private func sessionRow(record: AgentSessionRecord) -> some View {
         let c = KouenDesign.chrome
         let isSelected = model.selectedRecordID == record.id
-        let isLive = record.liveStatus != nil || record.placement == .cloud || record.placement == .background || record.placement == .remoteControl
+        let isLive = AgentSessionCommands.isLive(record)
         let showRepo = !model.searchQuery.isEmpty
         let isNotMainBranch = record.gitBranch != nil && !record.gitBranch!.isEmpty && record.gitBranch != "main" && record.gitBranch != "master"
 
@@ -484,13 +484,15 @@ public struct AgentSessionHistoryView: View {
                                 .foregroundStyle(Color(nsColor: c.textTertiary))
                         }
 
-                        Text("\(record.messageCount) msgs")
-                            .font(.system(size: 9))
-                            .foregroundStyle(Color(nsColor: c.textTertiary))
+                        if model.searchQuery.isEmpty {
+                            Text("\(record.messageCount) msgs")
+                                .font(.system(size: 9))
+                                .foregroundStyle(Color(nsColor: c.textTertiary))
 
-                        Text("·")
-                            .font(.system(size: 8))
-                            .foregroundStyle(Color(nsColor: c.textTertiary))
+                            Text("·")
+                                .font(.system(size: 8))
+                                .foregroundStyle(Color(nsColor: c.textTertiary))
+                        }
 
                         Text(relativeDate(record.updatedAt))
                             .font(.system(size: 9))
@@ -553,7 +555,7 @@ public struct AgentSessionHistoryView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 2.5))
                         }
 
-                        if !model.searchQuery.isEmpty, let loc = model.matchLocation(for: record) {
+                        if !model.searchQuery.isEmpty, let loc = model.matchLocation(for: record), loc.turnIndex != nil {
                             Text("·")
                                 .font(.system(size: 8))
                                 .foregroundStyle(Color(nsColor: c.textTertiary))
@@ -568,10 +570,6 @@ public struct AgentSessionHistoryView: View {
 
                     HistorySearchEvidence(
                         query: model.searchQuery,
-                        title: record.title,
-                        branch: record.gitBranch,
-                        repo: model.projectName(for: record.projectPath),
-                        agent: record.agentKind.displayName,
                         file: model.matchMetadata(for: record, field: "File"),
                         tool: model.matchMetadata(for: record, field: "Tool"),
                         snippet: model.matchSnippet(for: record),
@@ -584,6 +582,10 @@ public struct AgentSessionHistoryView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+
+            HistoryRunsButton(count: model.foldedRunCount(for: record), isShown: model.areRunsShown(of: record)) {
+                model.toggleRuns(of: record)
+            }
 
             // Selected Row Details & Actions
             if isSelected {
@@ -639,8 +641,8 @@ public struct AgentSessionHistoryView: View {
                 .foregroundStyle(Color.white)
             }
             .buttonStyle(.plain)
-            .disabled(!isLive && !canResume(record))
-            .help(!isLive && !canResume(record) ? "This session's worktree is unavailable" : mainTitle)
+            .disabled(!isLive && !AgentSessionCommands.canResume(record))
+            .help(!isLive && !AgentSessionCommands.canResume(record) ? "This session's worktree is unavailable" : mainTitle)
 
             Divider()
                 .frame(height: 12)
@@ -665,19 +667,17 @@ public struct AgentSessionHistoryView: View {
 
     @ViewBuilder
     private func sessionContextMenuItems(for record: AgentSessionRecord) -> some View {
-        let isLive = record.liveStatus != nil || record.placement == .cloud || record.placement == .background || record.placement == .remoteControl
+        let isLive = AgentSessionCommands.isLive(record)
         let mainTitle = isLive ? "Go to tab" : "Resume"
         let mainIcon = isLive ? "arrow.right.circle.fill" : "play.fill"
-        let candidates = AgentLaunchCommands.configs.keys
-            .filter { $0 != .cursor && $0 != record.agentKind && Self.installedAgentKinds.contains($0) }
-            .sorted { $0.displayName < $1.displayName }
+        let candidates = AgentSessionCommands.handoffTargets(from: record.agentKind)
 
         Button {
             triggerPrimaryAction(for: record)
         } label: {
             Label(mainTitle, systemImage: mainIcon)
         }
-        .disabled(!isLive && !canResume(record))
+        .disabled(!isLive && !AgentSessionCommands.canResume(record))
 
         if isLive {
             Button {
@@ -685,7 +685,7 @@ public struct AgentSessionHistoryView: View {
             } label: {
                 Label("Resume in new tab", systemImage: "play.fill")
             }
-            .disabled(!canResume(record))
+            .disabled(!AgentSessionCommands.canResume(record))
         }
 
         if !candidates.isEmpty {
@@ -703,20 +703,20 @@ public struct AgentSessionHistoryView: View {
 
         if let loc = model.matchLocation(for: record), let turn = loc.turnIndex {
             Button {
-                copyResumeCommand(record, turnIndex: turn)
+                AgentSessionCommands.copyResumeCommand(record, turnIndex: turn)
             } label: {
                 Label("Copy command for turn #\(turn + 1) (\(loc.relativePosition))", systemImage: "arrow.turn.down.right")
             }
         }
 
         Button {
-            copyResumeCommand(record)
+            AgentSessionCommands.copyResumeCommand(record)
         } label: {
             Label("Copy resume command", systemImage: "doc.on.doc")
         }
 
         Button {
-            copyToPasteboard(record.id)
+            AgentSessionCommands.copy(record.id)
         } label: {
             Label("Copy session ID", systemImage: "number")
         }
@@ -724,24 +724,22 @@ public struct AgentSessionHistoryView: View {
 
     private func showOptionMenu(for record: AgentSessionRecord) {
         let menu = NSMenu(title: "Session Options")
-        let isLive = record.liveStatus != nil || record.placement == .cloud || record.placement == .background || record.placement == .remoteControl
+        let isLive = AgentSessionCommands.isLive(record)
         let mainTitle = isLive ? "Go to tab" : "Resume"
         let mainIcon = isLive ? "arrow.right.circle.fill" : "play.fill"
-        let candidates = AgentLaunchCommands.configs.keys
-            .filter { $0 != .cursor && $0 != record.agentKind && Self.installedAgentKinds.contains($0) }
-            .sorted { $0.displayName < $1.displayName }
+        let candidates = AgentSessionCommands.handoffTargets(from: record.agentKind)
 
         let primaryItem = makeMenuItem(title: mainTitle, systemImage: mainIcon) { [self] in
             self.triggerPrimaryAction(for: record)
         }
-        primaryItem.isEnabled = isLive || canResume(record)
+        primaryItem.isEnabled = isLive || AgentSessionCommands.canResume(record)
         menu.addItem(primaryItem)
 
         if isLive {
             let resumeItem = makeMenuItem(title: "Resume in new tab", systemImage: "play.fill") { [self] in
                 self.onResume?(record)
             }
-            resumeItem.isEnabled = canResume(record)
+            resumeItem.isEnabled = AgentSessionCommands.canResume(record)
             menu.addItem(resumeItem)
         }
 
@@ -756,27 +754,21 @@ public struct AgentSessionHistoryView: View {
 
         menu.addItem(NSMenuItem.separator())
         if let loc = model.matchLocation(for: record), let turn = loc.turnIndex {
-            menu.addItem(makeMenuItem(title: "Copy command for turn #\(turn + 1) (\(loc.relativePosition))", systemImage: "arrow.turn.down.right") { [self] in
-                self.copyResumeCommand(record, turnIndex: turn)
+            menu.addItem(makeMenuItem(title: "Copy command for turn #\(turn + 1) (\(loc.relativePosition))", systemImage: "arrow.turn.down.right") {
+                AgentSessionCommands.copyResumeCommand(record, turnIndex: turn)
             })
         }
-        menu.addItem(makeMenuItem(title: "Copy resume command", systemImage: "doc.on.doc") { [self] in
-            self.copyResumeCommand(record)
+        menu.addItem(makeMenuItem(title: "Copy resume command", systemImage: "doc.on.doc") {
+            AgentSessionCommands.copyResumeCommand(record)
         })
         // Antigravity 2.0 / summary-only rows have no CLI resume; the ID is what the app needs.
-        menu.addItem(makeMenuItem(title: "Copy session ID", systemImage: "number") { [self] in
-            self.copyToPasteboard(record.id)
+        menu.addItem(makeMenuItem(title: "Copy session ID", systemImage: "number") {
+            AgentSessionCommands.copy(record.id)
         })
 
 
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
-
-    /// shortcut: checked once per launch (the context menu is built for every row); install or
-    /// remove a CLI and it shows up after a relaunch. Upgrade to a refresh-on-open if that bites.
-    private static let installedAgentKinds: Set<AgentKind> = Set(
-        AgentLaunchCommands.configs.keys.filter { AgentAvailabilityChecker.isInstalled($0) }
-    )
 
     private func makeMenuItem(title: String, systemImage: String? = nil, action: @escaping () -> Void) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: #selector(HistoryMenuProxy.menuAction(_:)), keyEquivalent: "")
@@ -843,35 +835,13 @@ public struct AgentSessionHistoryView: View {
     }
 
     private func triggerPrimaryAction(for record: AgentSessionRecord) {
-        let isLive = record.liveStatus != nil || record.placement == .cloud || record.placement == .background || record.placement == .remoteControl
+        let isLive = AgentSessionCommands.isLive(record)
         if isLive, let onGoToTab {
             onGoToTab(record)
         } else {
-            guard canResume(record) else { return }
+            guard AgentSessionCommands.canResume(record) else { return }
             onResume?(record)
         }
-    }
-
-    private func canResume(_ record: AgentSessionRecord) -> Bool {
-        guard record.worktreeAvailable else { return false }
-        var isDirectory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: record.projectPath, isDirectory: &isDirectory) && isDirectory.boolValue
-    }
-
-    private func copyResumeCommand(_ record: AgentSessionRecord, turnIndex: Int? = nil) {
-        let settings = KouenSettings.load()
-        let mode = settings.sessionMode(for: record.agentKind)
-        var baseCmd = record.effectiveResumeCommand(mode: mode)
-        if let turnIndex {
-            baseCmd = "\(baseCmd) # turn \(turnIndex + 1)"
-        }
-        // cd into the project first so the pasted line resumes in the right directory.
-        copyToPasteboard(ExternalAppHandoff.buildShellCommand(cwd: record.projectPath, resumeCommand: baseCmd) ?? baseCmd)
-    }
-
-    private func copyToPasteboard(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
     }
 
     private func relativeDate(_ date: Date) -> String {
