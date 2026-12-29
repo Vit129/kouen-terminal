@@ -5,6 +5,42 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.31.4] - 2026-12-29
+
+### Fixed
+- Keep unsaved edits and prompt before overwriting on external disk change ([`a4743fc`](https://github.com/Vit129/kouen-terminal/commit/a4743fcfb29192a96fb25e7a187bbbd640b475c0))
+- Preserve unsaved edits per open file tab across tab switches ([`d70c6a3`](https://github.com/Vit129/kouen-terminal/commit/d70c6a340c0067478043b1bef75b5b9a35f23870))
+- Keep buffer dirty and block close when save fails, expand tilde path ([`669bf3b`](https://github.com/Vit129/kouen-terminal/commit/669bf3b14031e0e874c6089c0bafb9f3720f42e1))
+- Allow Cmd+S to save in every vi mode ([`74cac19`](https://github.com/Vit129/kouen-terminal/commit/74cac19807484c976e4d5a4efc322a03ae4c5921))
+- Compute UTF-16 LSP line and column via shared helper ([`938c005`](https://github.com/Vit129/kouen-terminal/commit/938c0054d289d21115d6a6273e214a2400c7c5dd))
+- Refresh DiffPaneView on diffText change and check daemon response ([`8ac93d8`](https://github.com/Vit129/kouen-terminal/commit/8ac93d80061ad26a1cd736e43774231a54017eb3))
+- Never keep or save one file's text as another's while a file loads ([`b111e03`](https://github.com/Vit129/kouen-terminal/commit/b111e0303fcddf2b7f7f39d7b788008a72dd8660))
+- Close daemon descriptors in spawned pane shells ([`65df8b2`](https://github.com/Vit129/kouen-terminal/commit/65df8b2299c9ab8bab04532dee546ab5dba47cc6))
+- Release stuck automation lock after startup grace ([`c7a6fbc`](https://github.com/Vit129/kouen-terminal/commit/c7a6fbc4760b9cf1a277296b299b56e6963901ba))
+- Run worktree cleanup off lock on exit and hooks ([`ab50f30`](https://github.com/Vit129/kouen-terminal/commit/ab50f3058bef73eb9fcf257e0125b9298f232479))
+- Verify daemon.pid belongs to KouenDaemon ([`c6634c4`](https://github.com/Vit129/kouen-terminal/commit/c6634c497d26a8d6c993ada938338ec81d43ba93))
+- Pick most recent resizer for window-size latest ([`e39f455`](https://github.com/Vit129/kouen-terminal/commit/e39f455061a1b23b8d72abeec1bb28140fd22253))
+- Rebuild cached tab when browser panes, closed panes, or zoom change ([`5909bfa`](https://github.com/Vit129/kouen-terminal/commit/5909bfaf7825efd635238d0f8410e0c0f3f6697e))
+- Register background-tab browser panes immediately and reuse on open ([`7c1e9be`](https://github.com/Vit129/kouen-terminal/commit/7c1e9bed37ac99a59ad77b448a0dbcc9b5181104))
+- Rebuild surfaceIndex after local browser pane changes ([`4aca59c`](https://github.com/Vit129/kouen-terminal/commit/4aca59c6416d3f3bfa70a1557235676cf8071881))
+- Allow user-opened local html files via loadFileURL while blocking other file routes ([`788b0df`](https://github.com/Vit129/kouen-terminal/commit/788b0df1d5f2db64c3b735d3203b92f96405e9bf))
+- Reload requested url when retrying or reloading an uncommitted browser page ([`5c6731c`](https://github.com/Vit129/kouen-terminal/commit/5c6731c99daa3bbc710ec42bd92a0ff585306c3c))
+- Auto-close agent browser panes using per-surface paneAgents ([`3e38a5e`](https://github.com/Vit129/kouen-terminal/commit/3e38a5eb177bce1800bc030638bb169c9a3c1dc5))
+- Tear down element picker on old browser tab before switching ([`5c35106`](https://github.com/Vit129/kouen-terminal/commit/5c35106509c639abe11f6e7643eba20f83b758b2))
+- Keep keyboard focus on existing pane when attaching another split pane ([`7565606`](https://github.com/Vit129/kouen-terminal/commit/7565606debe94f0db05799f394b6fed66cc09888))
+- Allow section links in local pages and drop panes of closed tabs ([`2b215bf`](https://github.com/Vit129/kouen-terminal/commit/2b215bf4e3413db8e4af364296b04a546c6cc70c))
+- Quote shell paths and refuse control characters from file tree and cd actions ([`d5a7018`](https://github.com/Vit129/kouen-terminal/commit/d5a7018bf56f598df75bc4634f714c6193298786))
+- Close other sessions instead of only active session tabs in Close Other Tabs ([`270c21c`](https://github.com/Vit129/kouen-terminal/commit/270c21c3d323c392027b66ebc543e6f1c5f3bda9))
+- Wire tab rename prompt and display user-set tab titles ([`81cfb3b`](https://github.com/Vit129/kouen-terminal/commit/81cfb3b491cffd548bfab3fa867d223a8bdb978b))
+- Correct swapped Split Right and Split Down directions in tab menu ([`fbd94e4`](https://github.com/Vit129/kouen-terminal/commit/fbd94e451d3a98c2a6a41d6bc8fdccff15e5c177))
+- Refresh expanded and cached collapsed folders on hidden-item toggle ([`b750c29`](https://github.com/Vit129/kouen-terminal/commit/b750c29d154b4aed3f68b31720c114dbc3cb11cb))
+- Update keyboard visiblePaths on file tree expand, collapse, and child load ([`fdc3760`](https://github.com/Vit129/kouen-terminal/commit/fdc37601580fc4d7fcbf7be764dce5cfd1f20ffb))
+- Group sessions under symlink-registered projects using memoized identity ([`21f05e6`](https://github.com/Vit129/kouen-terminal/commit/21f05e610296a78325dc2d18d61b6b3f35eca40e))
+- Refresh file tree branch chip after switching branch in pinned repo ([`f4918f8`](https://github.com/Vit129/kouen-terminal/commit/f4918f8473c5fcdccbeba8a30f20502b7ad7420e))
+- Update file tree root on metadata-only cwd change across repos on same branch ([`697eb7f`](https://github.com/Vit129/kouen-terminal/commit/697eb7f39c8721ed0e1e3a1c45968470153312d4))
+- Ask before closing other tabs and keep file tree updates in order ([`3664fe0`](https://github.com/Vit129/kouen-terminal/commit/3664fe0e535e9cc1aec46d27b3bfb4e950c4c451))
+
+
 ## [4.31.3] - 2026-12-29
 
 ### Changed
