@@ -430,9 +430,9 @@ final class DaemonSyncService {
         coord.notificationCoordinator.pushVerificationFailureNotifications(from: remote)
         coord.notificationCoordinator.pushAgentActivityNotifications(from: remote)
         ActivityAssertionManager.shared.update(from: remote)
-        // Surface index only needs rebuild when pane tree changes; index `merged` so
-        // locally-preserved browser panes remain discoverable by `kouenBrowserOpen`.
-        if structureChanged {
+        // Surface index needs rebuild when the terminal pane tree changes OR when a local
+        // snapshot edit (open/close browser pane) bypassed structureFingerprint.
+        if structureChanged || !preserveBrowserPanes {
             coord.surfaceIndex = buildSurfaceIndex(merged)
         }
         if !metadataOnly {
