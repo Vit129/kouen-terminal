@@ -101,11 +101,11 @@ final class TerminalTabBarView: NSView {
         set { model.trailingInset = newValue }
     }
 
-    override init(frame frameRect: NSRect) {
+    init(sessionFirst: Bool = SidebarSessionRowMenu.sessionFirstAtLaunch) {
         let model = TerminalTabBarModel()
         self.model = model
-        self.hostingView = NSHostingView(rootView: TerminalTabBarRoot(model: model))
-        super.init(frame: frameRect)
+        self.hostingView = NSHostingView(rootView: TerminalTabBarRoot(model: model, sessionFirst: sessionFirst))
+        super.init(frame: .zero)
         setup()
     }
 
@@ -187,6 +187,8 @@ final class TerminalTabBarView: NSView {
     private func setup() {
         wantsLayer = true
         KouenDesign.applyTabBarChrome(to: self)
+        // Its own size would add the title bar's safe area and push the row below the sidebar's buttons.
+        hostingView.sizingOptions = []
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
         hostingView.translatesAutoresizingMaskIntoConstraints = false
@@ -215,9 +217,10 @@ final class TerminalTabBarView: NSView {
 
 private struct TerminalTabBarRoot: View {
     var model: TerminalTabBarModel
+    let sessionFirst: Bool
 
     var body: some View {
-        if SidebarSessionRowMenu.sessionFirstAtLaunch {
+        if sessionFirst {
             SessionTitleBarBody(model: model)
         } else {
             TerminalTabBarBody(model: model)
