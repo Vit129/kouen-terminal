@@ -44,6 +44,8 @@ public final class BrowserPaneView: NSView {
     internal let viewSourceButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     internal let darkModeButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     private var isWebDarkModeForced = false
+    let viewportButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+    let viewportController = BrowserViewportController()
     internal let designModeButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     internal let commentButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
     private var isDesignModeActive = false
@@ -353,7 +355,7 @@ public final class BrowserPaneView: NSView {
         closePaneButton.setAccessibilityIdentifier("browser-close-button")
         closePaneButton.toolTip = "Close Browser Pane"
 
-        for btn in [backButton, forwardButton, reloadStopButton, closePaneButton, viewSourceButton, darkModeButton, designModeButton] {
+        for btn in [backButton, forwardButton, reloadStopButton, closePaneButton, viewSourceButton, viewportButton, darkModeButton, designModeButton] {
             btn.setContentHuggingPriority(.required, for: .horizontal)
             btn.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
@@ -362,6 +364,11 @@ public final class BrowserPaneView: NSView {
         viewSourceButton.setAccessibilityIdentifier("browser-view-source-button")
         viewSourceButton.toolTip = "View Source"
         viewSourceButton.isHidden = true
+
+        configureNavigationButton(viewportButton, symbolName: BrowserViewport.fit.symbol, action: #selector(viewportClicked))
+        viewportButton.setAccessibilityIdentifier("btn_viewport_browser")
+        viewportButton.toolTip = "Show the page as on a phone, a tablet or a desktop"
+        viewportButton.isHidden = true
 
         configureNavigationButton(darkModeButton, symbolName: "doc.on.doc", action: #selector(copyURLClicked))
         darkModeButton.setAccessibilityIdentifier("browser-copy-url-button")
@@ -419,7 +426,7 @@ public final class BrowserPaneView: NSView {
         trailingSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
         trailingSpacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
 
-        let toolbarStack = NSStackView(views: [backButton, forwardButton, reloadStopButton, leadingSpacer, urlContainer, trailingSpacer, viewSourceButton, darkModeButton, designModeButton, closePaneButton])
+        let toolbarStack = NSStackView(views: [backButton, forwardButton, reloadStopButton, leadingSpacer, urlContainer, trailingSpacer, viewSourceButton, viewportButton, darkModeButton, designModeButton, closePaneButton])
         toolbarStack.orientation = .horizontal
         toolbarStack.spacing = 6
         toolbarStack.edgeInsets = NSEdgeInsets(top: 2, left: 2, bottom: 2, right: 8)
@@ -443,6 +450,7 @@ public final class BrowserPaneView: NSView {
             reloadStopButton.widthAnchor.constraint(equalToConstant: 24),
             darkModeButton.widthAnchor.constraint(equalToConstant: 24),
             designModeButton.widthAnchor.constraint(equalToConstant: 24),
+            viewportButton.widthAnchor.constraint(equalToConstant: 24),
             closePaneButton.widthAnchor.constraint(equalToConstant: 24),
             urlFieldMinWidth,
             urlFieldMaxWidth,
@@ -734,10 +742,7 @@ public final class BrowserPaneView: NSView {
                 oldWeb.removeFromSuperview()
                 newWeb.translatesAutoresizingMaskIntoConstraints = false
                 mainStack.insertArrangedSubview(newWeb, at: stackIndex)
-                NSLayoutConstraint.activate([
-                    newWeb.leadingAnchor.constraint(equalTo: mainStack.leadingAnchor),
-                    newWeb.trailingAnchor.constraint(equalTo: mainStack.trailingAnchor),
-                ])
+                viewportController.pin(newWeb, to: mainStack)
             }
             webView = newWeb
             setupProgressObservation()
@@ -801,8 +806,6 @@ public final class BrowserPaneView: NSView {
             progressLine.trailingAnchor.constraint(equalTo: mainStack.trailingAnchor),
             errorBanner.leadingAnchor.constraint(equalTo: mainStack.leadingAnchor),
             errorBanner.trailingAnchor.constraint(equalTo: mainStack.trailingAnchor),
-            webView.leadingAnchor.constraint(equalTo: mainStack.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: mainStack.trailingAnchor),
             mainStack.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             tabBar.heightAnchor.constraint(equalToConstant: 28),
@@ -810,18 +813,30 @@ public final class BrowserPaneView: NSView {
             progressLine.heightAnchor.constraint(equalToConstant: 2),
             errorConstraint
         ])
+        viewportController.pin(webView, to: mainStack)
     }
 
     /// Dresses the pane for the session-first layout. In the side panel, the panel's tab holds Close.
     func showAsSection(isInPanel: Bool) {
         closePaneButton.isHidden = isInPanel
-        for button in [backButton, forwardButton, reloadStopButton, viewSourceButton, darkModeButton, designModeButton] {
+        for button in [backButton, forwardButton, reloadStopButton, viewSourceButton, viewportButton, darkModeButton, designModeButton] {
             button.isPlain = true
         }
         urlFieldMaxWidth.isActive = false
         urlFieldFill.isActive = true
+        viewportButton.isHidden = false
+        viewportController.onChange = { [weak self] in self?.updateViewportButton() }
+        sectionChrome.onPageWidth = { [weak self] in self?.viewportController.setRoom($0) }
         sectionChrome.show(paneWidth: bounds.width)
         refreshTabBar()
+    }
+
+    @objc private func viewportClicked() { viewportController.showMenu(from: viewportButton) }
+
+    private func updateViewportButton() {
+        let viewport = viewportController.viewport
+        viewportButton.image = NSImage(systemSymbolName: viewport.symbol, accessibilityDescription: viewport.title)
+        viewportButton.contentTintColor = viewport == .fit ? KouenDesign.chrome.textSecondary : KouenDesign.chrome.accent
     }
 
     public override func setFrameSize(_ newSize: NSSize) {

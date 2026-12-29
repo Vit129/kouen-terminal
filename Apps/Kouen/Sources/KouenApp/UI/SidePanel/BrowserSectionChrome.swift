@@ -13,6 +13,7 @@ final class BrowserSectionChrome {
     private var paneWidth: CGFloat = 0
     /// Nil until the user drags the edge, which sets how wide the page is.
     private var draggedWidth: CGFloat?
+    var onPageWidth: ((CGFloat) -> Void)?
     private(set) var divider: SectionListDivider!
 
     private(set) var isListShown = false
@@ -66,5 +67,6 @@ final class BrowserSectionChrome {
         divider.isHidden = width == nil
         listWidth.constant = width ?? 0
         contentLeading.constant = width ?? 0
+        onPageWidth?(paneWidth - (width ?? 0))
     }
 }
