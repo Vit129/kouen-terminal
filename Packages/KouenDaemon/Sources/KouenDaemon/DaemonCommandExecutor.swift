@@ -51,7 +51,11 @@ final class DaemonCommandExecutor: @unchecked Sendable {
             let paneBaseIndex = registry.optionStore.get("pane-base-index")?.intValue ?? 0
             switch CommandIPCTranslator.translate(command, target: target, baseIndex: baseIndex, paneBaseIndex: paneBaseIndex) {
             case let .requests(requests):
-                for request in requests { _ = registry.handle(request) }
+                for request in requests {
+                    if !registry.handleOffLock(request, completion: { _ in }) {
+                        _ = registry.handle(request)
+                    }
+                }
             case .clientLocal:
                 // find-window -C: daemon can do content search directly via capturePane
                 if case let .findWindow(pattern, name, content, title, scopeTarget) = command, content {

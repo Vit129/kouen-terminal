@@ -4051,7 +4051,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
                 if toClose.paneCount > 1 {
                     _ = self.handle(.killPane(paneID: toClose.paneID))
                 } else {
-                    _ = self.handle(.closeTab(tabID: toClose.tabID))
+                    _ = self.handleOffLock(.closeTab(tabID: toClose.tabID)) { _ in }
                 }
             }
         }
