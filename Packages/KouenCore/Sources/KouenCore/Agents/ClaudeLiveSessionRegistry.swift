@@ -11,6 +11,12 @@ public struct ClaudeLiveSessionRegistry: Equatable, Sendable {
         /// `cli` for a terminal session. A mobile session under `claude rc` has its own process with
         /// another value, even when the server itself runs in a Kouen pane.
         public let entrypoint: String?
+        public var cwd: String?
+        /// `busy` while Claude works, `idle` when it stops. Other values are not proven.
+        public var status: String?
+        /// A name the user gave. Claude's own derived names repeat the folder's.
+        public var userName: String?
+        public var updatedAt: Date?
 
         func isTerminal(in kouenPIDs: Set<Int32>) -> Bool { entrypoint == "cli" && kouenPIDs.contains(pid) }
     }
@@ -50,8 +56,12 @@ public struct ClaudeLiveSessionRegistry: Equatable, Sendable {
                 isReliable = false
                 continue
             }
-            let started = (json["startedAt"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
-            entries.append(Entry(pid: pid, sessionID: sessionID, startedAt: started, entrypoint: json["entrypoint"] as? String))
+            func date(_ key: String) -> Date? { (json[key] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } }
+            entries.append(Entry(
+                pid: pid, sessionID: sessionID, startedAt: date("startedAt"), entrypoint: json["entrypoint"] as? String,
+                cwd: json["cwd"] as? String, status: json["status"] as? String,
+                userName: json["nameSource"] as? String == "user" ? json["name"] as? String : nil,
+                updatedAt: date("statusUpdatedAt") ?? date("updatedAt")))
         }
         return ClaudeLiveSessionRegistry(entries: entries, isReliable: isReliable)
     }
