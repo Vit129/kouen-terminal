@@ -66,7 +66,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Centre the title row beside the sidebar's buttons ([`afc009b`](https://github.com/Vit129/kouen-terminal/commit/afc009bfa3a9b6b766fdb93f86973487879da9ec))
 - Search text in the hidden files the tree shows ([`3daa37b`](https://github.com/Vit129/kouen-terminal/commit/3daa37b3d9a3d5f27cfb7a926413157ece5c4b98))
 
-
 ## [4.31.4] - 2026-12-29
 
 ### Fixed
