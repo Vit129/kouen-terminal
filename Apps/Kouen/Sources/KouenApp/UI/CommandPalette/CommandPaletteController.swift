@@ -393,14 +393,30 @@ private struct PaletteView: View {
     var body: some View {
         let c = KouenChrome.current
         VStack(spacing: 0) {
-            TextField(text: $model.query, prompt: Text(model.placeholder).foregroundStyle(Color(nsColor: c.textTertiary))) {
-                EmptyView()
+            HStack(spacing: KouenDesign.Spacing.md) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(Color(nsColor: c.textSecondary))
+                    .accessibilityHidden(true)
+                TextField(text: $model.query) {
+                    EmptyView()
+                }
+                .textFieldStyle(.plain)
+                .foregroundStyle(Color(nsColor: c.textPrimary))
+                .tint(Color(nsColor: c.textPrimary))
+                .focused($searchFocused)
+                .accessibilityLabel(model.placeholder)
+                .accessibilityIdentifier("field_search_commandPalette")
+                // AppKit dims a field's own prompt until it cannot be read on black.
+                .background(alignment: .leading) {
+                    if model.query.isEmpty {
+                        Text(model.placeholder)
+                            .foregroundStyle(Color(nsColor: c.textSecondary))
+                            .lineLimit(1)
+                            .accessibilityHidden(true)
+                    }
+                }
             }
-            .textFieldStyle(.plain)
             .font(.system(size: 15))
-            .foregroundStyle(Color(nsColor: c.textPrimary))
-            .focused($searchFocused)
-            .accessibilityIdentifier("field_search_commandPalette")
             .padding(.horizontal, 18)
             .frame(height: 52)
             .onSubmit { model.activateSelected() }
