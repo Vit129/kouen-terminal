@@ -432,11 +432,25 @@ final class SidebarListModel {
                 .filter { root == $0.path || root.hasPrefix($0.path + "/") }
                 .max { $0.path.count < $1.path.count }?.project
             }
-            // Grouped by user-defined categories (e.g. "Personal")
-            for category in store.categories {
-                let catProjects = store.projects(inCategory: category.id, revealing: projectReveal?.path, identity: identity)
+            func shownProjects(in categoryID: String?) -> [ProjectEntry] {
+                store.projects(inCategory: categoryID, revealing: projectReveal?.path, identity: identity)
                     .filter { repositoryRootsByFolder[$0.path] == nil }
-                    + inferred.filter { $0.categoryID == category.id }
+                    + inferred.filter { $0.categoryID == categoryID }
+            }
+            let projectsByCategory = store.categories.map { ($0, shownProjects(in: $0.id)) }
+            let uncategorized = shownProjects(in: nil)
+            let shownIdentities = (projectsByCategory.flatMap(\.1) + uncategorized).map { identity($0.path) }
+            // Until git has answered, the folder may still turn out to be a worktree of a listed project.
+            let unlisted = sessions.filter { session in
+                guard let cwd = (session.activeTab ?? session.tabs.first)?.cwd, repoRootCache[cwd] != nil else { return false }
+                return !shownIdentities.contains { belongs(session, to: $0, identity: identity) }
+            }
+            let unlistedByCategory = Dictionary(grouping: unlisted) { session in
+                Self.categoryID(holding: (session.activeTab ?? session.tabs.first)?.cwd ?? "", in: store.categories, identity: identity)
+            }
+
+            // Grouped by user-defined categories (e.g. "Personal")
+            for (category, catProjects) in projectsByCategory {
                 let isCollapsed = collapsedGroups.contains(category.id)
                 newRows.append(.groupHeader(
                     id: category.id,
@@ -447,6 +461,7 @@ final class SidebarListModel {
                     status: .idle
                 ))
                 if !isCollapsed {
+                    newRows += (unlistedByCategory[category.id] ?? []).map { unlistedSessionRow($0, categoryID: category.id) }
                     for project in catProjects.sorted(by: { $0.path.lowercased() < $1.path.lowercased() }) {
                         appendProjectAndSessions(project, into: &newRows, identity: identity)
                     }
@@ -454,12 +469,11 @@ final class SidebarListModel {
             }
 
             // Standalone / Uncategorized projects
-            let uncategorized = store.projects(inCategory: nil, revealing: projectReveal?.path, identity: identity)
-                .filter { repositoryRootsByFolder[$0.path] == nil }
-                + inferred.filter { $0.categoryID == nil }
-            if !store.categories.isEmpty && !uncategorized.isEmpty {
+            let unlistedElsewhere = unlistedByCategory[nil] ?? []
+            if !store.categories.isEmpty && !(uncategorized.isEmpty && unlistedElsewhere.isEmpty) {
                 newRows.append(.divider)
             }
+            newRows += unlistedElsewhere.map { unlistedSessionRow($0, categoryID: nil) }
             for project in uncategorized.sorted(by: { $0.path.lowercased() < $1.path.lowercased() }) {
                 appendProjectAndSessions(project, into: &newRows, identity: identity)
             }
@@ -499,19 +513,7 @@ final class SidebarListModel {
         if let preferred = preferredSession {
             matchingSessions = [preferred]
         } else {
-            matchingSessions = sessions.filter { sess in
-                if identity(repoRootForSession(sess)) == projectIdentity { return true }
-                return sess.tabs.contains { tab in
-                    let tabCWD = identity(tab.cwd)
-                    if tabCWD == projectIdentity || tabCWD.hasPrefix(projectIdentity + "/") {
-                        return true
-                    }
-                    if let parentRepo = tab.parentRepoPath, identity(parentRepo) == projectIdentity {
-                        return true
-                    }
-                    return false
-                }
-            }
+            matchingSessions = sessions.filter { belongs($0, to: projectIdentity, identity: identity) }
         }
 
         // 2. Gather non-main worktrees for this project
