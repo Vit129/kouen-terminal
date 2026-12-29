@@ -11,17 +11,17 @@ final class PageTransitionCover: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    /// `filler` is the empty room below the page, which the new size may use.
+    /// `fillers` are the empty rooms around the page, which the new size may use.
     /// Calls `change` once the still is up, or at once when there is no still to show.
-    static func run(over page: WKWebView, and filler: NSView, in container: NSView, change: @escaping () -> Void) {
+    static func run(over page: WKWebView, and fillers: [NSView], in container: NSView, change: @escaping () -> Void) {
         guard page.window != nil, let host = container.superview else {
             return change()
         }
-        page.takeSnapshot(with: nil) { [weak page, weak filler, weak container] image, _ in
+        page.takeSnapshot(with: nil) { [weak page, weak container] image, _ in
             guard let image, let page, let container, page.superview === container else {
                 return change()
             }
-            let rows = filler.map { $0.isHidden ? page.frame : page.frame.union($0.frame) } ?? page.frame
+            let rows = fillers.filter { !$0.isHidden }.reduce(page.frame) { $0.union($1.frame) }
             let area = NSRect(x: 0, y: rows.minY, width: container.bounds.width, height: rows.height)
             let cover = PageTransitionCover(frame: host.convert(area, from: container))
             cover.wantsLayer = true

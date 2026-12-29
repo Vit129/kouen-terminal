@@ -5,13 +5,24 @@ import XCTest
 @MainActor
 final class BrowserViewportTests: XCTestCase {
     func testNarrowScreensAreCentredAndWideOnesScaled() {
-        XCTAssertEqual(BrowserViewport.fit.placement(in: 900).margin, 0)
-        XCTAssertEqual(BrowserViewport.fit.placement(in: 900).zoom, 1)
-        XCTAssertEqual(BrowserViewport.phone.placement(in: 900).margin, 255)
-        XCTAssertEqual(BrowserViewport.phone.placement(in: 900).zoom, 1)
-        XCTAssertEqual(BrowserViewport.desktop.placement(in: 640).margin, 0)
-        XCTAssertEqual(BrowserViewport.desktop.placement(in: 640).zoom, 0.5)
-        XCTAssertEqual(BrowserViewport.desktop.placement(in: 0).zoom, 1)
+        func place(_ viewport: BrowserViewport, _ room: CGFloat, isLandscape: Bool = false) -> BrowserViewportPlacement {
+            BrowserViewportPlacement(screen: viewport.screen(isLandscape: isLandscape), room: room)
+        }
+        XCTAssertEqual(place(.fit, 900), BrowserViewportPlacement(screen: nil, room: 900))
+        XCTAssertNil(place(.fit, 900).height)
+        XCTAssertEqual(place(.phone, 900).margin, 235)
+        XCTAssertEqual(place(.phone, 900).height, 932)
+        XCTAssertEqual(place(.phone, 466, isLandscape: true).zoom, 0.5)
+        XCTAssertEqual(place(.phone, 466, isLandscape: true).height, 215)
+        XCTAssertEqual(place(.laptop, 756).zoom, 0.5)
+        XCTAssertEqual(place(.laptop, 756).height, 491)
+        XCTAssertEqual(place(.laptop, 756, isLandscape: true), place(.laptop, 756), "a laptop does not turn")
+        XCTAssertEqual(place(.laptop, 0).zoom, 1)
+        for viewport in BrowserViewport.allCases {
+            for isLandscape in [false, true] {
+                XCTAssertNotNil(NSImage(systemSymbolName: viewport.symbol(isLandscape: isLandscape), accessibilityDescription: nil))
+            }
+        }
     }
 
     /// Reads the width the page itself sees, in the real pane.
@@ -22,8 +33,8 @@ final class BrowserViewportTests: XCTestCase {
         browser.showAsSection(isInPanel: true)
         XCTAssertFalse(browser.viewportButton.isHidden)
 
-        func check(_ viewport: BrowserViewport, frame: CGFloat, page: Double) async throws {
-            browser.viewportController.select(viewport)
+        func check(_ viewport: BrowserViewport, isLandscape: Bool = false, frame: CGFloat, page: Double) async throws {
+            browser.viewportController.select(viewport, isLandscape: isLandscape)
             browser.layoutSubtreeIfNeeded()
             XCTAssertEqual(browser.webView.frame.width, frame, accuracy: 1, "\(viewport)")
             var seen = 0.0
@@ -34,20 +45,22 @@ final class BrowserViewportTests: XCTestCase {
             }
             XCTAssertEqual(seen, page, accuracy: 2, "\(viewport)")
         }
-        try await check(.phone, frame: 390, page: 390)
-        try await check(.tablet, frame: 820, page: 820)
-        try await check(.desktop, frame: 930, page: 1280)
-        try await check(.phoneLandscape, frame: 844, page: 844)
-        XCTAssertEqual(browser.webView.frame.height, 390, accuracy: 1)
+        try await check(.phone, frame: 430, page: 430)
+        XCTAssertLessThanOrEqual(browser.webView.frame.height, 600, "a low panel cuts the page, it does not grow")
+        try await check(.tablet, frame: 744, page: 744)
+        try await check(.laptop, frame: 930, page: 1512)
+        try await check(.phone, isLandscape: true, frame: 930, page: 932)
+        XCTAssertEqual(browser.webView.frame.height, 429, accuracy: 1)
         let isLandscape = try await browser.webView.evaluateJavaScript("matchMedia('(orientation: landscape)').matches") as? Bool
         XCTAssertEqual(isLandscape, true)
-        try await check(.tabletLandscape, frame: 930, page: 1180)
-        XCTAssertLessThanOrEqual(browser.webView.frame.height, 600, "a low panel cuts the page, it does not grow")
 
         browser.createTab(url: URL(string: "about:blank")!)
-        try await check(.phone, frame: 390, page: 390)
-        try await check(.phoneLandscape, frame: 844, page: 844)
-        XCTAssertEqual(browser.webView.frame.height, 390, accuracy: 1)
+        try await check(.phone, isLandscape: true, frame: 930, page: 932)
+        let stack = try XCTUnwrap(browser.webView.superview as? NSStackView)
+        let row = try XCTUnwrap(stack.arrangedSubviews.firstIndex(of: browser.webView))
+        let (above, below) = (stack.arrangedSubviews[row - 1].frame.height, stack.arrangedSubviews[row + 1].frame.height)
+        XCTAssertEqual(above, below, accuracy: 1, "the page stands in the middle")
+        XCTAssertGreaterThan(above, 20)
         try await check(.fit, frame: 930, page: 930)
         XCTAssertGreaterThan(browser.webView.frame.height, 450, "the page fills the panel again")
     }
@@ -61,7 +74,7 @@ final class BrowserViewportTests: XCTestCase {
         browser.frame = NSRect(x: 0, y: 0, width: 1150, height: 600)
         browser.showAsSection(isInPanel: true)
         browser.viewportController.select(.phone)
-        browser.viewportController.select(.desktop)
+        browser.viewportController.select(.laptop)
         browser.viewportController.select(.tablet)
         func covers() -> Int { browser.subviews.filter { $0 is PageTransitionCover }.count }
         var sawCover = false
@@ -73,7 +86,7 @@ final class BrowserViewportTests: XCTestCase {
         browser.layoutSubtreeIfNeeded()
         XCTAssertTrue(sawCover)
         XCTAssertEqual(covers(), 0)
-        XCTAssertEqual(browser.webView.frame.width, 820, accuracy: 1)
+        XCTAssertEqual(browser.webView.frame.width, 744, accuracy: 1)
         window.close()
     }
 }

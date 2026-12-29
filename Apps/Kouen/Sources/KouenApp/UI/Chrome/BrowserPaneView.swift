@@ -365,9 +365,9 @@ public final class BrowserPaneView: NSView {
         viewSourceButton.toolTip = "View Source"
         viewSourceButton.isHidden = true
 
-        configureNavigationButton(viewportButton, symbolName: BrowserViewport.fit.symbol, action: #selector(viewportClicked))
+        configureNavigationButton(viewportButton, symbolName: BrowserViewport.fit.symbol(), action: #selector(viewportClicked))
         viewportButton.setAccessibilityIdentifier("btn_viewport_browser")
-        viewportButton.toolTip = "Show the page as on a phone, a tablet or a desktop"
+        viewportButton.toolTip = "Show the page as on an iPhone, an iPad or a MacBook"
         viewportButton.isHidden = true
 
         configureNavigationButton(darkModeButton, symbolName: "doc.on.doc", action: #selector(copyURLClicked))
@@ -835,7 +835,7 @@ public final class BrowserPaneView: NSView {
 
     private func updateViewportButton() {
         let viewport = viewportController.viewport
-        viewportButton.image = NSImage(systemSymbolName: viewport.symbol, accessibilityDescription: viewport.title)
+        viewportButton.image = NSImage(systemSymbolName: viewport.symbol(isLandscape: viewportController.isLandscape), accessibilityDescription: viewport.title)
         viewportButton.contentTintColor = viewport == .fit ? KouenDesign.chrome.textSecondary : KouenDesign.chrome.accent
     }
 

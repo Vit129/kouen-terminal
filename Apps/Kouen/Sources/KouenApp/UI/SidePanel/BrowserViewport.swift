@@ -1,58 +1,59 @@
 import AppKit
 import WebKit
 
-/// The screen a page is shown for.
+/// The device a page is shown on.
 enum BrowserViewport: CaseIterable {
-    case fit, phone, phoneLandscape, tablet, tabletLandscape, desktop
+    case fit, phone, tablet, laptop
 
     var title: String {
         switch self {
         case .fit: "Auto (panel width)"
-        case .phone: "Mobile"
-        case .phoneLandscape: "Mobile landscape"
-        case .tablet: "Tablet"
-        case .tabletLandscape: "Tablet landscape"
-        case .desktop: "Desktop"
+        case .phone: "iPhone 16 Plus"
+        case .tablet: "iPad mini"
+        case .laptop: "MacBook Pro 14\u{2033}"
         }
     }
 
-    var symbol: String {
+    func symbol(isLandscape: Bool = false) -> String {
         switch self {
-        case .fit: "arrow.left.and.right"
-        case .phone: "iphone"
-        case .phoneLandscape: "iphone.landscape"
-        case .tablet: "ipad"
-        case .tabletLandscape: "ipad.landscape"
-        case .desktop: "desktopcomputer"
+        case .fit: "arrow.up.and.down.and.arrow.left.and.right"
+        case .phone: isLandscape ? "iphone.landscape" : "iphone"
+        case .tablet: isLandscape ? "ipad.landscape" : "ipad"
+        case .laptop: "laptopcomputer"
         }
     }
 
-    /// Page width in CSS pixels; nil follows the panel.
-    var pageWidth: CGFloat? {
-        switch self {
+    var canRotate: Bool { self == .phone || self == .tablet }
+
+    /// The screen in CSS pixels; nil fills the panel.
+    func screen(isLandscape: Bool = false) -> CGSize? {
+        let size: CGSize? = switch self {
         case .fit: nil
-        case .phone: 390
-        case .phoneLandscape: 844
-        case .tablet: 820
-        case .tabletLandscape: 1180
-        case .desktop: 1280
+        case .phone: CGSize(width: 430, height: 932)
+        case .tablet: CGSize(width: 744, height: 1133)
+        case .laptop: CGSize(width: 1512, height: 982)
         }
+        guard let size, isLandscape, canRotate else { return size }
+        return CGSize(width: size.height, height: size.width)
     }
+}
 
-    /// Page height in CSS pixels; nil fills the panel. A landscape page must also be lower than it is
-    /// wide, or its `orientation: landscape` rules do not apply.
-    var pageHeight: CGFloat? {
-        switch self {
-        case .phoneLandscape: 390
-        case .tabletLandscape: 820
-        case .fit, .phone, .tablet, .desktop: nil
+/// Where a screen goes in the panel. One wider than the room is scaled down, so the page still
+/// lays out for its full width.
+struct BrowserViewportPlacement: Equatable {
+    var margin: CGFloat = 0
+    var zoom: CGFloat = 1
+    /// nil fills the panel.
+    var height: CGFloat?
+
+    init(screen: CGSize?, room: CGFloat) {
+        guard let screen, room > 0 else { return }
+        if room >= screen.width {
+            margin = ((room - screen.width) / 2).rounded(.down)
+        } else {
+            zoom = room / screen.width
         }
-    }
-
-    /// A screen wider than the room is scaled down, so the page still lays out for its full width.
-    func placement(in room: CGFloat) -> (margin: CGFloat, zoom: CGFloat) {
-        guard let pageWidth, room > 0 else { return (0, 1) }
-        return room >= pageWidth ? (((room - pageWidth) / 2).rounded(.down), 1) : (0, room / pageWidth)
+        height = screen.height * zoom
     }
 }
 
@@ -60,11 +61,12 @@ enum BrowserViewport: CaseIterable {
 @MainActor
 final class BrowserViewportController: NSObject {
     private(set) var viewport = BrowserViewport.fit
+    private(set) var isLandscape = false
     var onChange: (() -> Void)?
     private weak var page: WKWebView?
     private weak var container: NSStackView?
-    /// The empty room under a page that is lower than the panel.
-    private let filler = NSView()
+    /// The empty room above and below a page that is lower than the panel, half each.
+    private let fillers = (above: NSView(), below: NSView())
     private var height: NSLayoutConstraint?
     private var edges: (leading: NSLayoutConstraint, trailing: NSLayoutConstraint)?
     private var room: CGFloat = 0
@@ -74,9 +76,12 @@ final class BrowserViewportController: NSObject {
         let leading = page.leadingAnchor.constraint(equalTo: container.leadingAnchor)
         let trailing = page.trailingAnchor.constraint(equalTo: container.trailingAnchor)
         NSLayoutConstraint.activate([leading, trailing])
-        if filler.superview == nil, let row = container.arrangedSubviews.firstIndex(of: page) {
-            filler.isHidden = true
-            container.insertArrangedSubview(filler, at: row + 1)
+        if fillers.above.superview == nil, let row = container.arrangedSubviews.firstIndex(of: page) {
+            fillers.above.isHidden = true
+            fillers.below.isHidden = true
+            container.insertArrangedSubview(fillers.below, at: row + 1)
+            container.insertArrangedSubview(fillers.above, at: row)
+            fillers.above.heightAnchor.constraint(equalTo: fillers.below.heightAnchor).isActive = true
         }
         height = page.heightAnchor.constraint(equalToConstant: 0)
         // Below the priority that keeps a window's size: a low panel cuts the page and never grows.
@@ -92,40 +97,49 @@ final class BrowserViewportController: NSObject {
         apply()
     }
 
-    func select(_ viewport: BrowserViewport) {
-        guard viewport != self.viewport else { return }
+    func select(_ viewport: BrowserViewport, isLandscape: Bool = false) {
+        guard viewport != self.viewport || isLandscape != self.isLandscape else { return }
         self.viewport = viewport
+        self.isLandscape = isLandscape
         onChange?()
         guard let page, let container else { return apply() }
-        PageTransitionCover.run(over: page, and: filler, in: container) { [weak self] in self?.apply() }
+        PageTransitionCover.run(over: page, and: [fillers.above, fillers.below], in: container) { [weak self] in self?.apply() }
     }
 
     private func apply() {
-        let (margin, zoom) = viewport.placement(in: room)
-        edges?.leading.constant = margin
-        edges?.trailing.constant = -margin
-        let pageHeight = viewport.pageHeight
-        height?.constant = (pageHeight ?? 0) * zoom
-        height?.isActive = pageHeight != nil
-        filler.isHidden = pageHeight == nil
-        if let page, page.pageZoom != zoom { page.pageZoom = zoom }
+        let placement = BrowserViewportPlacement(screen: viewport.screen(isLandscape: isLandscape), room: room)
+        edges?.leading.constant = placement.margin
+        edges?.trailing.constant = -placement.margin
+        height?.constant = placement.height ?? 0
+        height?.isActive = placement.height != nil
+        fillers.above.isHidden = placement.height == nil
+        fillers.below.isHidden = placement.height == nil
+        if let page, page.pageZoom != placement.zoom { page.pageZoom = placement.zoom }
     }
 
     func showMenu(from button: NSView) {
         let menu = NSMenu()
         for viewport in BrowserViewport.allCases {
-            let title = viewport.pageWidth.map { "\(viewport.title) (\(Int($0)))" } ?? viewport.title
+            let title = viewport.screen().map { "\(viewport.title) (\(Int($0.width)) × \(Int($0.height)))" } ?? viewport.title
             let item = NSMenuItem(title: title, action: #selector(menuItemChosen), keyEquivalent: "")
             item.target = self
             item.representedObject = viewport
-            item.image = NSImage(systemSymbolName: viewport.symbol, accessibilityDescription: nil)
+            item.image = NSImage(systemSymbolName: viewport.symbol(), accessibilityDescription: nil)
             item.state = viewport == self.viewport ? .on : .off
             menu.addItem(item)
         }
+        menu.addItem(.separator())
+        let rotate = NSMenuItem(title: "Landscape", action: viewport.canRotate ? #selector(rotateChosen) : nil, keyEquivalent: "")
+        rotate.target = self
+        rotate.image = NSImage(systemSymbolName: "rotate.right", accessibilityDescription: nil)
+        rotate.state = isLandscape ? .on : .off
+        menu.addItem(rotate)
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.isFlipped ? button.bounds.maxY : 0), in: button)
     }
 
     @objc private func menuItemChosen(_ item: NSMenuItem) {
         if let viewport = item.representedObject as? BrowserViewport { select(viewport) }
     }
+
+    @objc private func rotateChosen() { select(viewport, isLandscape: !isLandscape) }
 }
