@@ -1,4 +1,4 @@
-import KouenCore
+@testable import KouenCore
 import KouenIPC
 import XCTest
 @testable import KouenApp
@@ -13,10 +13,10 @@ final class FleetRowTextTests: XCTestCase {
         )
     }
 
-    private let name = SessionName(title: "Fix the login crash", subtitle: "kouen-terminal ⎇ main")
+    private let sessionName = SessionName(title: "Fix the login crash", subtitle: "kouen-terminal ⎇ main")
 
     func testRowLeadsWithTheTaskAndKeepsIDAndPathInHelp() {
-        let text = FleetRowText(item: item(), name: name)
+        let text = FleetRowText(item: item(), name: sessionName)
         XCTAssertEqual(text.title, "Fix the login crash")
         XCTAssertEqual(text.detail, "kouen-terminal ⎇ main")
         XCTAssertTrue(text.help.contains("5942E44A"))
@@ -24,12 +24,12 @@ final class FleetRowTextTests: XCTestCase {
     }
 
     func testWaitingRowShowsTheQuestionOnOneLine() {
-        let text = FleetRowText(item: item(status: .waiting, question: "Run git push?\n  Yes or no"), name: name)
+        let text = FleetRowText(item: item(status: .waiting, question: "Run git push?\n  Yes or no"), name: sessionName)
         XCTAssertEqual(text.detail, "Run git push? Yes or no")
     }
 
     func testWaitingRowWithoutAQuestionStillSaysWhereItIs() {
-        XCTAssertEqual(FleetRowText(item: item(status: .waiting, question: " \n"), name: name).detail, "kouen-terminal ⎇ main")
+        XCTAssertEqual(FleetRowText(item: item(status: .waiting, question: " \n"), name: sessionName).detail, "kouen-terminal ⎇ main")
     }
 
     func testRowWithoutItsTabFallsBackToTheListedTitle() {

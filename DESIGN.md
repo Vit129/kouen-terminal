@@ -119,7 +119,8 @@ Steps 4-6 sit behind one setting, `sessionFirstLayout` (Settings › Appearance,
 - Every section header has the same buttons in the same order: pull out or put back, full size or restore, close. Escape does not leave full size, because terminals and vi editing use it.
 - More than five open files, or a panel narrower than 420 pt, turns the file tabs into one drop-down that names the current file; files with the same name show their folder.
 - Placement and open items belong to the session. Switching sessions restores them; moving a section never reloads a page, loses unsaved text or drops a review comment.
-- Terminals keep running at full size behind a full-size section; they are hidden, not closed.
+- Terminals keep running behind a full-size section; they are hidden, not closed.
+- Splitting (⌘D, ⌘⇧D) while a section is at full size only restores that section. The next press splits, so the user sees which terminal is about to be divided.
 - With the tab strip gone, everything it offered has another home: rename, pin, split, close and close others in the sidebar row's context menu, new session on the project row, reorder by dragging the sidebar row. The next/previous and number shortcuts do not change.
 
 ## Avoid
