@@ -167,6 +167,18 @@ final class AgentTaskTitleTests: XCTestCase {
         )
     }
 
+    /// A copy made after a compaction starts with the summary, not with what the user typed.
+    func testLoadClaudeSkipsTheSummaryACopiedSessionStartsWith() throws {
+        let cwd = "/tmp/my-app"
+        let summary = "<artifact-content-authored-by-others/>\nThis session is being continued from a previous conversation that ran out of context."
+        let lines = [
+            try jsonLine(["type": "user", "isCompactSummary": true, "message": ["role": "user", "content": summary]]),
+            try jsonLine(["type": "user", "message": ["role": "user", "content": "Build the preview"]]),
+        ]
+        try writeFile(".claude/projects/\(claudeFolderName(for: cwd))/copy.jsonl", content: lines.joined(separator: "\n") + "\n")
+        XCTAssertEqual(AgentTaskTitle.load(kind: .claudeCode, sessionID: "copy", cwd: cwd, home: home), "Build the preview")
+    }
+
     func testLoadClaudeHandlesPastedContentFirstLine() throws {
         let cwd = "/tmp/my-app"
         let sid = "session-pasted"

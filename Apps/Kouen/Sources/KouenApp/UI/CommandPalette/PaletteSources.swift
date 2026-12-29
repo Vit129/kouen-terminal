@@ -63,11 +63,22 @@ extension CommandPaletteController {
                 }
             }
         }
-        var counts: [RowKey: Int] = [:]
-        for draft in drafts { counts[RowKey(title: draft.title, subtitle: draft.subtitle), default: 0] += 1 }
-        return drafts.map { draft in
-            let isDuplicate = counts[RowKey(title: draft.title, subtitle: draft.subtitle), default: 0] > 1
-            let subtitle = isDuplicate ? appendingLastCommand(singleLineCommand(lastCommand(draft.tab)), to: draft.subtitle) : draft.subtitle
+        func counts(_ subtitles: [String]) -> [RowKey: Int] {
+            zip(drafts, subtitles).reduce(into: [:]) { $0[RowKey(title: $1.0.title, subtitle: $1.1), default: 0] += 1 }
+        }
+        let byPlace = counts(drafts.map(\.subtitle))
+        let withCommand = drafts.map { draft in
+            byPlace[RowKey(title: draft.title, subtitle: draft.subtitle), default: 0] > 1
+                ? appendingLastCommand(singleLineCommand(lastCommand(draft.tab)), to: draft.subtitle) : draft.subtitle
+        }
+        // Still the same, such as two terminals nothing ran in: count them in sidebar order.
+        let totals = counts(withCommand)
+        var seen: [RowKey: Int] = [:]
+        return zip(drafts, withCommand).map { draft, described in
+            let key = RowKey(title: draft.title, subtitle: described)
+            seen[key, default: 0] += 1
+            let total = totals[key, default: 0]
+            let subtitle = total > 1 ? "\(described) · \(seen[key, default: 0]) of \(total)" : described
             return PaletteAction(
                 id: draft.id,
                 title: draft.title,

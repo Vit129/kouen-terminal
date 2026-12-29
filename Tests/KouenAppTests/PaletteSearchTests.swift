@@ -166,6 +166,36 @@ final class PaletteSearchTests: XCTestCase {
         XCTAssertFalse(lookedUp.contains(unique.id))
     }
 
+    func testRowsThatStayTheSameAreCounted() {
+        let tabs = [Tab(title: "~", cwd: "/tmp/a"), Tab(title: "~", cwd: "/tmp/a"), Tab(title: "~", cwd: "/tmp/b")]
+        let workspace = Workspace(name: "W", sessions: tabs.map { SessionGroup(name: "s", tabs: [$0]) })
+        let actions = CommandPaletteController.sessionActions(
+            in: SessionSnapshot(workspaces: [workspace], activeWorkspaceID: workspace.id),
+            name: { _ in SessionName(title: "~", subtitle: nil) }, lastCommand: { _ in nil }
+        )
+        XCTAssertEqual(actions.map(\.subtitle), ["/tmp/a · 1 of 2", "/tmp/a · 2 of 2", "/tmp/b"])
+    }
+
+    func testTreeTextSearchNeverReadsTheHomeFolder() async throws {
+        for root in ["/Users/me", "/Users/me/", "/Users", "/"] {
+            XCTAssertFalse(FileTreeTextSearch.canSearch("login", root: root, home: "/Users/me"), root)
+        }
+        XCTAssertTrue(FileTreeTextSearch.canSearch("login", root: "/Users/me/app", home: "/Users/me"))
+        XCTAssertFalse(FileTreeTextSearch.canSearch("l", root: "/Users/me/app", home: "/Users/me"))
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "one\nif login ok\n".write(to: root.appendingPathComponent("auth.ts"), atomically: true, encoding: .utf8)
+        let found = await FileTreeTextSearch.matches(query: "login", root: root.path)
+        XCTAssertEqual(found?.map { "\($0.relativePath):\($0.line)" }, ["auth.ts:2"])
+
+        let overtaken = Task { await FileTreeTextSearch.matches(query: "login", root: root.path) }
+        overtaken.cancel()
+        let stale = await overtaken.value
+        XCTAssertNil(stale, "newer typing must not be replaced by older results")
+    }
+
     func testProjectsAndFoldersLeaveOutWhatIsOpenOrListed() {
         var opened: [String] = []
         let candidates = [

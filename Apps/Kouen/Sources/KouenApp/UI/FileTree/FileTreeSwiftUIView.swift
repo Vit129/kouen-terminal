@@ -198,11 +198,13 @@ struct FileTreeSwiftUIView: View {
     /// Keyboard navigation state — written by AppKit, read here for highlight + scroll.
     let keyboard: FileTreeKeyboardState
     let onPreview: (FileNode) -> Void
+    var onOpenMatch: (PaletteGrepMatch) -> Void = { _ in }
 
     private var rootPath: String { context.rootPath }
     private var sessionID: SessionID? { context.sessionID }
     @State private var rootNodes: [FileTreeNode] = []
     @State private var searchResultNodes: [FileTreeNode] = []
+    @State private var textMatches: [PaletteGrepMatch] = []
     @State private var gitBranch: String?
     @State private var pastedImageNodes: [FileTreeNode] = []
     @State private var isPastedImagesExpanded: Bool = false
@@ -318,7 +320,7 @@ struct FileTreeSwiftUIView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                    TextField("Filter files…", text: $searchText)
+                    TextField("Search files and text…", text: $searchText)
                         .textFieldStyle(.plain)
                         .font(.system(size: 11))
                     if !searchText.isEmpty {
@@ -369,6 +371,9 @@ struct FileTreeSwiftUIView: View {
                             onTreeStructureChange: { updateVisiblePaths() }
                         )
                     }
+                    if !trimmedSearchText.isEmpty, !textMatches.isEmpty {
+                        FileTreeTextMatches(matches: textMatches, onOpen: onOpenMatch)
+                    }
                 }
                 .listStyle(.sidebar)
                 .scrollContentBackground(.hidden)
@@ -414,6 +419,9 @@ struct FileTreeSwiftUIView: View {
         // different branches sharing the same rootPath.
         .task(id: taskID) { await loadRoot() }
         .task(id: "\(taskID)|search|\(trimmedSearchText)") { await loadSearchResults(query: trimmedSearchText) }
+        .task(id: "\(rootPath)|text|\(trimmedSearchText)") {
+            if let found = await FileTreeTextSearch.matches(query: trimmedSearchText, root: rootPath) { textMatches = found }
+        }
         // FSEvents live watcher: per-task instance so an outgoing task's stopWatching()
         // can never cancel a newly-started session's watcher.
         .task(id: "\(taskID)|watcher") {

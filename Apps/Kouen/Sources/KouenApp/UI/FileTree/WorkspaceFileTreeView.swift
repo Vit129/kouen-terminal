@@ -50,6 +50,7 @@ final class WorkspaceFileTreeView: NSView {
     let keyboard = FileTreeKeyboardNavigator()
 
     var onFilePreview: ((FileNode) -> Void)?
+    var onOpenMatch: ((PaletteGrepMatch) -> Void)?
 
     init(rootPath: String? = nil) {
         let initialPath = rootPath
@@ -63,7 +64,8 @@ final class WorkspaceFileTreeView: NSView {
             context: context,
             watcher: watcher,
             keyboard: keyboard.state,
-            onPreview: { [weak self] node in self?.onFilePreview?(node) }
+            onPreview: { [weak self] node in self?.onFilePreview?(node) },
+            onOpenMatch: { [weak self] match in self?.onOpenMatch?(match) }
         ))
         keyboard.onOpenFile = { [weak self] path in
             guard let self else { return }

@@ -482,6 +482,11 @@ final class KouenSidebarPanelViewController: NSViewController {
                 fileTreeView.bottomAnchor.constraint(equalTo: footerHostingView.topAnchor),
             ])
         }
+        fileTreeView.onOpenMatch = { [weak self] match in
+            guard let content = (self?.view.window?.contentViewController as? MainSplitViewController)?.contentVC else { return }
+            content.openFileTab(path: match.absolutePath)
+            content.navigateCurrentFile(line: match.line, column: match.column)
+        }
         fileTreeView.onFilePreview = { [weak self] node in
             guard let self, let split = self.view.window?.contentViewController as? MainSplitViewController else { return }
             let coordinator = SessionCoordinator.shared

@@ -1,0 +1,55 @@
+import KouenCore
+import SwiftUI
+
+/// Text found inside the files of the tree's folder, listed under the files whose name matches.
+enum FileTreeTextSearch {
+    static let limit = 50
+    private static let shortestQuery = 2
+
+    /// Reading a whole home folder is slow and makes macOS ask for access to private folders.
+    static func canSearch(_ query: String, root: String, home: String = NSHomeDirectory()) -> Bool {
+        let folder = URL(fileURLWithPath: root).standardizedFileURL.path
+        let homeFolder = URL(fileURLWithPath: home).standardizedFileURL.path
+        return query.count >= shortestQuery && folder != homeFolder && !homeFolder.hasPrefix(folder == "/" ? folder : folder + "/")
+    }
+
+    /// Nil when newer typing took over. Names appear first; this waits until typing stops.
+    static func matches(query: String, root: String) async -> [PaletteGrepMatch]? {
+        guard canSearch(query, root: root) else { return [] }
+        guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return nil }
+        let found = await PaletteFileSearch.contents(matching: query, isRegex: false, root: root, limit: limit)
+        return Task.isCancelled ? nil : found
+    }
+}
+
+struct FileTreeTextMatches: View {
+    let matches: [PaletteGrepMatch]
+    let onOpen: (PaletteGrepMatch) -> Void
+
+    var body: some View {
+        let c = KouenDesign.chrome
+        Section {
+            ForEach(matches, id: \.ordinal) { match in
+                Button { onOpen(match) } label: {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(match.text)
+                            .font(KouenDesign.Typography.SUI.rowMeta)
+                            .foregroundStyle(Color(nsColor: c.textPrimary))
+                            .lineLimit(1)
+                        Text("\(match.relativePath):\(match.line)")
+                            .font(KouenDesign.Typography.SUI.caption)
+                            .foregroundStyle(Color(nsColor: c.textTertiary))
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("\(match.relativePath):\(match.line)")
+            }
+        } header: {
+            Text(matches.count == FileTreeTextSearch.limit ? "Text in files (first \(matches.count))" : "Text in files")
+        }
+    }
+}
