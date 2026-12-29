@@ -664,14 +664,6 @@ private struct SidebarSessionCardRow: View {
     @State private var isMerging = false
     @State private var isSendingPRFeedback = false
 
-    private func activityDot(_ color: Color, label: String) -> some View {
-        Circle()
-            .fill(color)
-            .frame(width: 6, height: 6)
-            .accessibilityLabel(label)
-            .help(label)
-    }
-
     var body: some View {
         let c = KouenDesign.chrome
         let isSelected = card.isSelected
@@ -693,7 +685,8 @@ private struct SidebarSessionCardRow: View {
                 Group {
                     if !card.activeAgentKinds.isEmpty {
                         let visibleKinds = Array(card.activeAgentKinds.prefix(2))
-                        let label = card.activeAgentKinds.map(\.displayName).joined(separator: ", ")
+                        let names = card.activeAgentKinds.map(\.displayName).joined(separator: ", ")
+                        let label = "\(names), \(NeedsUserMark.help(for: card.status))"
                         HStack(spacing: 2) {
                             ForEach(visibleKinds, id: \.self) { kind in
                                 Image(nsImage: AgentIconRenderer.templateOrMonogramImage(for: kind, size: 12))
@@ -703,35 +696,26 @@ private struct SidebarSessionCardRow: View {
                                     .frame(width: 12, height: 12)
                             }
                         }
-                        .overlay(alignment: .bottomTrailing) {
-                            if card.status == .waiting || card.status == .error {
-                                Circle()
-                                    .fill(card.status == .waiting ? Color.yellow : Color.red)
-                                    .frame(width: 5, height: 5)
-                                    .offset(x: 2, y: 2)
-                            }
-                        }
+                        .opacity(NeedsUserMark.iconOpacity(for: card.status))
                         .accessibilityLabel(label)
                         .help(label)
                     } else {
-                        switch card.status {
-                        case .running:
-                            activityDot(.blue, label: "Agent working")
-                        case .done:
-                            activityDot(.green, label: "Agent finished")
-                        case .waiting:
-                            activityDot(.yellow, label: "Agent waiting for input")
-                        case .error:
-                            activityDot(.red, label: "Agent errored")
-                        case .idle:
-                            Image(systemName: card.worktreePath == nil ? "house" : "arrow.triangle.branch")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(Color(nsColor: card.isRunning ? c.textSecondary : c.textTertiary))
-                                .accessibilityLabel(card.worktreePath == nil ? "Idle" : "Discovered worktree")
-                        }
+                        Image(systemName: card.worktreePath == nil ? "house" : "arrow.triangle.branch")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color(nsColor: card.isRunning ? c.textSecondary : c.textTertiary))
+                            .accessibilityLabel(card.worktreePath == nil ? "Session" : "Discovered worktree")
                     }
                 }
                 .frame(minWidth: 12, minHeight: 12)
+                .overlay(alignment: .bottomTrailing) {
+                    if let color = NeedsUserMark.color(for: card.status) {
+                        Circle()
+                            .fill(Color(nsColor: color))
+                            .frame(width: 7, height: 7)
+                            .offset(x: 3, y: 3)
+                            .help(NeedsUserMark.help(for: card.status))
+                    }
+                }
                 .padding(.leading, 8)
 
                 // Title + Subtitle

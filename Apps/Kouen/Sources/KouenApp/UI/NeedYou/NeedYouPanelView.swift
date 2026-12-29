@@ -22,9 +22,11 @@ struct NeedYouPanelView: View {
                 model.setPopoverPresented(!model.isPopoverPresented)
             } label: {
                 HStack(spacing: KouenDesign.Spacing.xs) {
-                    Circle()
-                        .fill(accentColor)
-                        .frame(width: KouenDesign.Spacing.sm, height: KouenDesign.Spacing.sm)
+                    if count > 0 {
+                        Circle()
+                            .fill(accentColor)
+                            .frame(width: KouenDesign.Spacing.sm, height: KouenDesign.Spacing.sm)
+                    }
                     Text(label)
                         .font(KouenDesign.Typography.SUI.badge)
                         .monospacedDigit()

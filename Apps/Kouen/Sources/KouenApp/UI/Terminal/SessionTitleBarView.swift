@@ -103,17 +103,11 @@ struct SessionTitleBarBody: View {
     private func title(_ content: SessionTitleBarContent) -> some View {
         let c = KouenDesign.chrome
         return HStack(spacing: KouenDesign.Spacing.sm) {
-            Group {
-                if content.status == .waiting {
-                    AttentionBeaconDotView(isWaiting: true, color: tabStatusColor(for: content.status))
-                        .help(content.notificationText.map { "Waiting: \($0)" } ?? tabStatusHelp(for: content.status))
-                } else {
-                    Circle()
-                        .fill(Color(tabStatusColor(for: content.status)))
-                        .help(tabStatusHelp(for: content.status))
-                }
+            if let color = NeedsUserMark.color(for: content.status) {
+                AttentionBeaconDotView(isWaiting: content.status == .waiting, color: color)
+                    .help(content.notificationText ?? tabStatusHelp(for: content.status))
+                    .frame(width: KouenDesign.Spacing.sm, height: KouenDesign.Spacing.sm)
             }
-            .frame(width: KouenDesign.Spacing.sm, height: KouenDesign.Spacing.sm)
 
             Text(content.name)
                 .font(KouenDesign.Typography.SUI.bodyStrong)

@@ -31,9 +31,20 @@ public enum ListeningPortScanner {
 
         let portsByPID = listeningPorts(forPIDs: unionPIDs)
         guard !portsByPID.isEmpty else { return [:] }
+        return ports(
+            surfacePIDs: surfacePIDs, portsByPID: portsByPID,
+            agentPIDs: AgentDetector.agentPIDs(among: portsByPID.keys)
+        )
+    }
 
+    /// An agent listens on a random local port for its own use. That is no server the user can
+    /// open, so only what the agent or the shell started counts.
+    static func ports(
+        surfacePIDs: [String: Set<Int32>], portsByPID: [Int32: [Int]], agentPIDs: Set<Int32>
+    ) -> [String: [Int]] {
         var result: [String: [Int]] = [:]
-        for (key, pids) in surfacePIDs {
+        for (key, all) in surfacePIDs {
+            let pids = all.subtracting(agentPIDs)
             let ports = Set(pids.compactMap { portsByPID[$0] }.flatMap { $0 })
             if !ports.isEmpty { result[key] = ports.sorted() }
         }
