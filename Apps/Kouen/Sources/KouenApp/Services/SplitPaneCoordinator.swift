@@ -50,10 +50,20 @@ final class SplitPaneCoordinator {
     private unowned let coord: SessionCoordinator
     private var agentBrowserPanes = AgentBrowserPaneTracker()
     private var backgroundBrowserPanes: [PaneID: BrowserPaneView] = [:]
+    private var trustedLocalHTMLFiles: [PaneID: URL] = [:]
     private let worktreePicker = SplitWorktreePickerController()
 
     func takeBackgroundBrowserPane(for paneID: PaneID) -> BrowserPaneView? {
         backgroundBrowserPanes.removeValue(forKey: paneID)
+    }
+
+    func consumeTrustedLocalHTML(for paneID: PaneID, url: URL) -> Bool {
+        guard let trusted = trustedLocalHTMLFiles.removeValue(forKey: paneID),
+              let normalized = BrowserPaneView.normalizedLocalFileURL(url),
+              trusted == normalized,
+              BrowserPaneView.isAllowedLocalHTMLFileURL(url)
+        else { return false }
+        return true
     }
 
     func trackAgentBrowserPane(_ paneID: PaneID, origin: SurfaceID) {
@@ -300,6 +310,7 @@ final class SplitPaneCoordinator {
     func disposeBrowserPanes(in tabs: [Tab]) {
         for tab in tabs {
             for browserLeaf in tab.rootPane.allBrowserLeaves() {
+                trustedLocalHTMLFiles.removeValue(forKey: browserLeaf.id)
                 let pending = backgroundBrowserPanes.removeValue(forKey: browserLeaf.id)
                 (pending ?? BrowserPaneRegistry.shared.get(browserLeaf.id))?.prepareForDisposal()
                 agentBrowserPanes.untrack(browserLeaf.id)
@@ -313,6 +324,7 @@ final class SplitPaneCoordinator {
 
     /// Tear down all registered browser panes and drain tracker state on app quit (`⌘Q`).
     func disposeAllBrowserPanesForQuit() {
+        trustedLocalHTMLFiles.removeAll()
         let pendingPanes = Array(backgroundBrowserPanes.values)
         backgroundBrowserPanes.removeAll()
         for pane in pendingPanes {
@@ -421,7 +433,13 @@ final class SplitPaneCoordinator {
     /// no origin surface at all (menu/keyboard-triggered opens have no originating agent
     /// surface); a present-but-unresolvable origin surface no-ops instead of misrouting.
     @discardableResult
-    func openBrowserPane(url: URL, direction: SplitDirection, paneID: PaneID = UUID(), originSurfaceID: SurfaceID? = nil) -> PaneID? {
+    func openBrowserPane(
+        url: URL,
+        direction: SplitDirection,
+        paneID: PaneID = UUID(),
+        originSurfaceID: SurfaceID? = nil,
+        allowLocalHTMLFile: Bool = true
+    ) -> PaneID? {
         let tab: Tab?
         if let originSurfaceID {
             tab = coord.surfaceIndex[originSurfaceID]?.tab
@@ -438,10 +456,24 @@ final class SplitPaneCoordinator {
             resolvedURL = url
         }
 
+        let isTrustedLocalHTML: Bool
+        if resolvedURL.isFileURL {
+            // Only user-initiated opens (no origin surface, not MCP) of an existing
+            // local .html/.htm file are allowed.
+            guard originSurfaceID == nil,
+                  allowLocalHTMLFile,
+                  BrowserPaneView.isAllowedLocalHTMLFileURL(resolvedURL)
+            else { return nil }
+            isTrustedLocalHTML = true
+        } else {
+            guard BrowserPaneView.isAllowedNavigationURL(resolvedURL) else { return nil }
+            isTrustedLocalHTML = false
+        }
+
         // Reuse existing browser pane in this tab by creating a new tab instead of splitting a new pane
         if let existingPaneID = DaemonSyncService.existingBrowserPaneID(inTab: tab),
            let existing = BrowserPaneRegistry.shared.get(existingPaneID) {
-            existing.createTab(url: resolvedURL)
+            existing.createTab(url: resolvedURL, allowLocalFile: isTrustedLocalHTML)
             existing.window?.makeFirstResponder(existing.webView)
             return existingPaneID
         }
@@ -468,7 +500,11 @@ final class SplitPaneCoordinator {
                         if isBackgroundTab {
                             // Eagerly create and hold background-tab browser panes so MCP calls
                             // find them in BrowserPaneRegistry before the user switches to the tab.
-                            backgroundBrowserPanes[paneID] = BrowserPaneView(url: resolvedURL, paneID: paneID)
+                            backgroundBrowserPanes[paneID] = BrowserPaneView(
+                                url: resolvedURL, paneID: paneID, allowLocalFile: isTrustedLocalHTML
+                            )
+                        } else if isTrustedLocalHTML, let normalized = BrowserPaneView.normalizedLocalFileURL(resolvedURL) {
+                            trustedLocalHTMLFiles[paneID] = normalized
                         }
                         coord.daemonSyncService.applyLocalSnapshot(updatedSnapshot)
                         return paneID
@@ -516,6 +552,7 @@ final class SplitPaneCoordinator {
         // Deterministic teardown: stop navigation/timers and detach the web views before the
         // registry drops its reference, so the WebKit content process can exit promptly and no
         // work item survives the pane. Then forget the pane so a later drain cannot re-close it.
+        trustedLocalHTMLFiles.removeValue(forKey: paneID)
         let pending = backgroundBrowserPanes.removeValue(forKey: paneID)
         (pending ?? BrowserPaneRegistry.shared.get(paneID))?.prepareForDisposal()
         agentBrowserPanes.untrack(paneID)

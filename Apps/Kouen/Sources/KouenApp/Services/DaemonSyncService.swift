@@ -149,7 +149,8 @@ final class DaemonSyncService {
             } else {
                 let newPaneID = UUID()
                 coord.splitPaneCoordinator.openBrowserPane(
-                    url: url, direction: direction ?? .horizontal, paneID: newPaneID, originSurfaceID: originSurfaceID
+                    url: url, direction: direction ?? .horizontal, paneID: newPaneID,
+                    originSurfaceID: originSurfaceID, allowLocalHTMLFile: false
                 )
                 if let originSurfaceID {
                     coord.splitPaneCoordinator.trackAgentBrowserPane(newPaneID, origin: originSurfaceID)

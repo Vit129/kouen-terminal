@@ -20,7 +20,8 @@ final class BrowserIntegrationController {
         } else if let pending = SessionCoordinator.shared.splitPaneCoordinator.takeBackgroundBrowserPane(for: leaf.id) {
             bv = pending
         } else {
-            bv = BrowserPaneView(url: leaf.url, paneID: leaf.id)
+            let allowLocalFile = SessionCoordinator.shared.splitPaneCoordinator.consumeTrustedLocalHTML(for: leaf.id, url: leaf.url)
+            bv = BrowserPaneView(url: leaf.url, paneID: leaf.id, allowLocalFile: allowLocalFile)
         }
         let paneIDCopy = leaf.id
         bv.onClosePaneRequested = {
