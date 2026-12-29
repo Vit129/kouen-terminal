@@ -19,6 +19,39 @@ final class FileTreeNode: Identifiable {
         self.children = node.isDirectory ? [] : nil
     }
 
+    /// Reconciles already-loaded subfolders (expanded or previously loaded and collapsed)
+    /// when `scanOptions` changes, preserving existing `FileTreeNode` identity (RL-040).
+    @discardableResult
+    static func reconcileLoadedSubtrees(
+        in nodes: [FileTreeNode],
+        expand: (FileNode, [String: GitStatusType], FileTreeScanOptions) async throws -> [FileNode],
+        gitStatus: [String: GitStatusType],
+        options: FileTreeScanOptions
+    ) async -> [FileTreeNode] {
+        var retired: [FileTreeNode] = []
+        for node in nodes where node.node.isDirectory {
+            guard !Task.isCancelled else { return retired }
+            let hasLoadedChildren = node.children?.isEmpty == false
+            guard node.isExpanded || hasLoadedChildren else { continue }
+            guard let fresh = try? await expand(node.node, gitStatus, options) else { continue }
+            let existingChildren = node.children ?? []
+            let existingByID = Dictionary(existingChildren.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let nextChildren = fresh.map { existingByID[$0.id] ?? FileTreeNode(node: $0) }
+            retired.append(contentsOf: existingChildren.filter { existing in
+                !nextChildren.contains { $0 === existing }
+            })
+            node.children = nextChildren
+            let nestedRetired = await reconcileLoadedSubtrees(
+                in: nextChildren,
+                expand: expand,
+                gitStatus: gitStatus,
+                options: options
+            )
+            retired.append(contentsOf: nestedRetired)
+        }
+        return retired
+    }
+
     static func buildSearchTree(
         from rawNodes: [FileNode],
         rootPath: String,
@@ -147,6 +180,7 @@ struct FileTreeSwiftUIView: View {
     @State private var retiredNodes: [FileTreeNode] = []
     /// Kept alive across expands so child nodes inherit the same status map.
     @State private var currentGitStatus: [String: GitStatusType] = [:]
+    @State private var lastLoadedScanOptions: FileTreeScanOptions?
     /// Coalesces bursts of `scheduleLoadRoot()` calls (e.g. rapid `.fileTreeDidChange`
     /// notifications) into a single `loadRoot()` — see its doc comment.
     @State private var pendingLoadTask: Task<Void, Never>?
@@ -531,9 +565,11 @@ struct FileTreeSwiftUIView: View {
     private func loadRoot() async {
         let taskRootPath = rootPath
         let taskSessionID = sessionID
+        let taskScanOptions = scanOptions
+        let scanOptionsChanged = lastLoadedScanOptions != nil && lastLoadedScanOptions != taskScanOptions
         let statusProvider = GitStatusProvider()
         async let gitStatusTask  = statusProvider.status(rootPath: rootPath)
-        async let rawNodesTask   = (try? watcher.scan(rootPath: rootPath, options: scanOptions)) ?? []
+        async let rawNodesTask   = (try? watcher.scan(rootPath: rootPath, options: taskScanOptions)) ?? []
         async let branchTask     = getCurrentBranch()
         let (status, rawNodes, branch) = await (gitStatusTask, rawNodesTask, branchTask)
 
@@ -541,6 +577,7 @@ struct FileTreeSwiftUIView: View {
         // we've since switched away from can still finish and land here. Drop it instead
         // of clobbering whatever the current root's own loadRoot() already wrote.
         guard rootPath == taskRootPath, sessionID == taskSessionID else { return }
+        lastLoadedScanOptions = taskScanOptions
 
         currentGitStatus = status
         let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
@@ -569,11 +606,26 @@ struct FileTreeSwiftUIView: View {
             }
         }
         rootNodes = reconciled
+        var removedNodes = Array(existingByID.values.filter { existing in
+            !reconciled.contains { $0 === existing }
+        })
+        if scanOptionsChanged {
+            let subtreeRetired = await FileTreeNode.reconcileLoadedSubtrees(
+                in: reconciled,
+                expand: { node, status, opts in
+                    try await watcher.expand(node: node, gitStatus: status, options: opts)
+                },
+                gitStatus: status,
+                options: taskScanOptions
+            )
+            removedNodes.append(contentsOf: subtreeRetired)
+            guard rootPath == taskRootPath, sessionID == taskSessionID else { return }
+        }
         // Auto-expand single top-level folder so the user isn't faced with a lone collapsed root folder
         if reconciled.count == 1, let singleFolder = reconciled.first, singleFolder.node.isDirectory, !singleFolder.isExpanded {
             if singleFolder.children == nil || singleFolder.children?.isEmpty == true {
                 singleFolder.isLoadingChildren = true
-                if let children = try? await watcher.expand(node: singleFolder.node, gitStatus: currentGitStatus, options: scanOptions),
+                if let children = try? await watcher.expand(node: singleFolder.node, gitStatus: currentGitStatus, options: taskScanOptions),
                    singleFolder.children == nil || singleFolder.children?.isEmpty == true {
                     singleFolder.children = children.map { FileTreeNode(node: $0) }
                 }
@@ -584,9 +636,7 @@ struct FileTreeSwiftUIView: View {
         updateVisiblePaths()
         // RL-040: Keep removed nodes alive until the next render cycle completes,
         // preventing SwiftUI closures from dereferencing freed @Observable objects.
-        retiredNodes = Array(existingByID.values.filter { existing in
-            !reconciled.contains { $0 === existing }
-        })
+        retiredNodes = removedNodes
         Task { @MainActor in retiredNodes = [] }
         if !trimmedSearchText.isEmpty {
             await loadSearchResults(query: trimmedSearchText)
