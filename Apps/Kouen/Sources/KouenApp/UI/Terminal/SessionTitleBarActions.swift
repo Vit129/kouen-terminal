@@ -16,32 +16,35 @@ struct SessionTitleBarActions: View {
 
     var body: some View {
         HStack(spacing: KouenDesign.Spacing.xs) {
-            button("rectangle.righthalf.inset.filled", "Split Right (⌘D)", id: "btn_splitRight_titleBar") {
-                SessionCoordinator.shared.splitActivePane(direction: .horizontal)
-            }
-            button("rectangle.bottomhalf.inset.filled", "Split Down (⌘⇧D)", id: "btn_splitDown_titleBar") {
-                SessionCoordinator.shared.splitActivePane(direction: .vertical)
-            }
-            button("safari", browserHelp, id: "btn_browserMenu_titleBar") {
-                Task { await showBrowserMenu() }
-            }
-            .background(MenuAnchorView(anchor: anchor))
-            // Drawn over the icon, so a new count does not push the other buttons.
-            .overlay(alignment: .topTrailing) {
-                if artifactCount > 0 {
-                    Text("\(min(artifactCount, 99))")
-                        .font(KouenDesign.Typography.SUI.caption2)
-                        .monospacedDigit()
-                        .foregroundStyle(Color(KouenDesign.chrome.accent))
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+            Group {
+                button("rectangle.righthalf.inset.filled", "Split Right (⌘D)", id: "btn_splitRight_titleBar") {
+                    SessionCoordinator.shared.splitActivePane(direction: .horizontal)
+                }
+                button("rectangle.bottomhalf.inset.filled", "Split Down (⌘⇧D)", id: "btn_splitDown_titleBar") {
+                    SessionCoordinator.shared.splitActivePane(direction: .vertical)
+                }
+                button("safari", browserHelp, id: "btn_browserMenu_titleBar") {
+                    Task { await showBrowserMenu() }
+                }
+                .background(MenuAnchorView(anchor: anchor))
+                // Drawn over the icon, so a new count does not push the other buttons.
+                .overlay(alignment: .topTrailing) {
+                    if artifactCount > 0 {
+                        Text("\(min(artifactCount, 99))")
+                            .font(KouenDesign.Typography.SUI.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(Color(KouenDesign.chrome.accent))
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
+            .disabled(tabID == nil)
+            // History and Automations also open without a session, so this one always works.
             button("sidebar.right", "Show or Hide Side Panel", id: "btn_sidePanel_titleBar") {
                 (anchor.view?.window?.contentViewController as? MainSplitViewController)?.contentVC.toggleSidePanel()
             }
         }
-        .disabled(tabID == nil)
         .onAppear { paneID = SessionPanelMenu.activePaneID }
         .onReceive(NotificationCenter.default.publisher(for: NotificationBus.shared.snapshotChanged)) { _ in
             let active = SessionPanelMenu.activePaneID

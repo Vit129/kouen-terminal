@@ -226,13 +226,9 @@ final class SidePanelCoordinatorTests: XCTestCase {
         let sidePanel = try XCTUnwrap(workbench.sidePanelViewForTesting)
 
         let full = try XCTUnwrap(findButton(identifier: "side_panel_full", in: sidePanel))
-        let hide = try XCTUnwrap(findButton(identifier: "side_panel_hide", in: sidePanel))
-        containerView.layoutSubtreeIfNeeded()
-        XCTAssertLessThan(full.convert(full.bounds, to: sidePanel).minX, hide.convert(hide.bounds, to: sidePanel).minX)
-        for button in [full, hide] {
-            XCTAssertNotNil(button.toolTip)
-            XCTAssertNotNil(button.accessibilityLabel())
-        }
+        XCTAssertNotNil(full.toolTip)
+        XCTAssertNotNil(full.accessibilityLabel())
+        XCTAssertNil(findButton(identifier: "side_panel_hide", in: sidePanel), "the title bar hides the panel")
 
         full.performClick(nil)
         XCTAssertTrue(workbench.currentState.isFull)
@@ -242,7 +238,7 @@ final class SidePanelCoordinatorTests: XCTestCase {
         }
         try XCTUnwrap(findButton(identifier: "side_panel_restore", in: sidePanel)).performClick(nil)
         XCTAssertFalse(workbench.currentState.isFull)
-        hide.performClick(nil)
+        workbench.toggleSidePanel()
         XCTAssertTrue(sidePanel.isHidden)
     }
 

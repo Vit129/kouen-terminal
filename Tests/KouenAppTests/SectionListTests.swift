@@ -101,14 +101,13 @@ final class SectionListTests: XCTestCase {
         XCTAssertTrue(workbench.isSectionVisible(.files))
         XCTAssertFalse(tree.isHiddenOrHasHiddenAncestor)
 
-        let hide = try XCTUnwrap(buttons(in: container).first { $0.accessibilityIdentifier() == "side_panel_hide" })
-        hide.performClick(nil)
+        workbench.toggleSidePanel()
         XCTAssertFalse(workbench.isSectionVisible(.files))
         workbench.toggleSidePanel()
         XCTAssertTrue(workbench.isSectionVisible(.files))
 
         workbench.setFull(true)
-        workbench.hideSidePanel()
+        workbench.toggleSidePanel()
         XCTAssertFalse(workbench.currentState.isFull, "hiding from full size shows the terminals")
         XCTAssertFalse(workbench.isSectionVisible(.files))
     }
@@ -126,8 +125,8 @@ final class SectionListTests: XCTestCase {
         workbench.onRequestOpenSection = { requested.append($0) }
 
         let ids = buttons(in: container).map { $0.accessibilityIdentifier() }.filter { $0.hasPrefix("side_panel_tab_") }
-        XCTAssertEqual(ids, ["files", "changes", "browser", "history", "checks", "automations"].map { "side_panel_tab_" + $0 })
-        XCTAssertEqual(WorkbenchSection.allCases.map(\.title), ["Files", "Changes", "Browser", "History", "Checks", "Automations"])
+        XCTAssertEqual(ids, ["files", "changes", "checks", "browser", "history", "automations"].map { "side_panel_tab_" + $0 })
+        XCTAssertEqual(WorkbenchSection.allCases.map(\.title), ["Files", "Changes", "Checks", "Browser", "History", "Automations"])
 
         workbench.activateTab(.checks)
         XCTAssertEqual(requested, [.checks])
@@ -159,7 +158,7 @@ final class SectionListTests: XCTestCase {
             header.configure(selected: .files, isFull: false, open: [.files], counts: [.changes: 12, .history: 3])
             header.layoutSubtreeIfNeeded()
             let frames = buttons(in: header).map { $0.convert($0.bounds, to: header) }
-            XCTAssertEqual(frames.count, WorkbenchSection.allCases.count + 2)
+            XCTAssertEqual(frames.count, WorkbenchSection.allCases.count + 1)
             for (left, right) in zip(frames, frames.dropFirst()) {
                 XCTAssertLessThanOrEqual(left.maxX, right.minX, "\(width)")
             }

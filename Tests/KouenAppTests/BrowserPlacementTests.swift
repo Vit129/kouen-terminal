@@ -535,7 +535,7 @@ final class BrowserPlacementTests: XCTestCase {
         XCTAssertEqual(f.repaintCounts[bID], 1)
 
         // Hidden with the panel, then back.
-        f.workbench.hideSidePanel()
+        f.workbench.toggleSidePanel()
         f.workbench.toggleSidePanel()
         XCTAssertEqual(f.repaintCounts[bID], 2)
 

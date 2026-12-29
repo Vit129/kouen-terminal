@@ -1,22 +1,19 @@
 import AppKit
 
-/// Header of the side panel. Its tabs keep their place at every size, and the buttons their
-/// order: full size / restore, then hide into the right edge.
+/// Header of the side panel. Its tabs keep their place at every size, then comes full size / restore.
+/// The title bar has the button that hides the panel, because it is still there to bring it back.
 @MainActor
 final class SidePanelHeaderView: NSView {
     static let headerHeight: CGFloat = 32
 
     var onSelectSection: ((WorkbenchSection) -> Void)?
-    var onHidePanel: (() -> Void)?
     var onSetFull: ((Bool) -> Void)?
     var onClose: ((WorkbenchSection) -> Void)?
 
     private let tabsStack = NSStackView()
-    private let actionsStack = NSStackView()
     private let bottomHairline = NSView()
 
     private let fullButton = SidePanelHeaderIconButton()
-    private let hideButton = SidePanelHeaderIconButton()
 
     private var counts: [WorkbenchSection: Int] = [:]
     private var isFull = false
@@ -39,22 +36,8 @@ final class SidePanelHeaderView: NSView {
         tabsStack.alignment = .centerY
         tabsStack.translatesAutoresizingMaskIntoConstraints = false
 
-        actionsStack.orientation = .horizontal
-        actionsStack.spacing = KouenDesign.Spacing.xxs
-        actionsStack.alignment = .centerY
-        actionsStack.translatesAutoresizingMaskIntoConstraints = false
-
         fullButton.target = self
         fullButton.action = #selector(handleFull)
-        hideButton.target = self
-        hideButton.action = #selector(handleHide)
-        hideButton.configure(
-            image: SidePanelIcons.hidePanel,
-            tooltip: "Hide side panel",
-            accessibilityLabel: "Hide side panel",
-            identifier: "side_panel_hide"
-        )
-
         for section in WorkbenchSection.allCases {
             let button = SidePanelTabButton(section: section)
             button.target = self
@@ -64,14 +47,12 @@ final class SidePanelHeaderView: NSView {
             tabButtons[section] = button
         }
 
-        actionsStack.addArrangedSubview(fullButton)
-        actionsStack.addArrangedSubview(hideButton)
 
         bottomHairline.wantsLayer = true
         bottomHairline.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(tabsStack)
-        addSubview(actionsStack)
+        addSubview(fullButton)
         addSubview(bottomHairline)
 
         NSLayoutConstraint.activate([
@@ -79,10 +60,10 @@ final class SidePanelHeaderView: NSView {
 
             tabsStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: KouenDesign.Spacing.sm),
             tabsStack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            tabsStack.trailingAnchor.constraint(lessThanOrEqualTo: actionsStack.leadingAnchor, constant: -KouenDesign.Spacing.sm),
+            tabsStack.trailingAnchor.constraint(lessThanOrEqualTo: fullButton.leadingAnchor, constant: -KouenDesign.Spacing.sm),
 
-            actionsStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -KouenDesign.Spacing.sm),
-            actionsStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            fullButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -KouenDesign.Spacing.sm),
+            fullButton.centerYAnchor.constraint(equalTo: centerYAnchor),
 
             bottomHairline.leadingAnchor.constraint(equalTo: leadingAnchor),
             bottomHairline.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -105,7 +86,7 @@ final class SidePanelHeaderView: NSView {
         fitTabs()
         let label = isFull ? "Restore side panel size" : "Show side panel full size"
         fullButton.configure(
-            symbol: isFull ? SidePanelIcons.restoreSymbol : SidePanelIcons.fullSizeSymbol,
+            symbol: isFull ? "arrow.up.right.and.arrow.down.left" : "arrow.down.left.and.arrow.up.right",
             tooltip: label,
             accessibilityLabel: label,
             identifier: isFull ? "side_panel_restore" : "side_panel_full"
@@ -121,9 +102,8 @@ final class SidePanelHeaderView: NSView {
 
     private func fitTabs() {
         let gaps = tabsStack.spacing * CGFloat(tabButtons.count - 1)
-        let buttons = SidePanelHeaderIconButton.side * 2 + actionsStack.spacing
         let style = SidePanelTabStyle.fitting(
-            width: bounds.width - gaps - buttons - KouenDesign.Spacing.sm * 3,
+            width: bounds.width - gaps - SidePanelHeaderIconButton.side - KouenDesign.Spacing.sm * 3,
             titles: tabButtons.keys.map { SidePanelTabButton.width(of: $0.title) },
             titlesWithCounts: tabButtons.keys.map { SidePanelTabButton.width(of: $0.title(count: counts[$0])) }
         )
@@ -145,7 +125,6 @@ final class SidePanelHeaderView: NSView {
             button.applyChrome()
         }
         fullButton.applyChrome()
-        hideButton.applyChrome()
     }
 
     private func closeMenu(for section: WorkbenchSection) -> NSMenu {
@@ -163,8 +142,6 @@ final class SidePanelHeaderView: NSView {
     }
 
     @objc private func handleFull() { onSetFull?(!isFull) }
-
-    @objc private func handleHide() { onHidePanel?() }
 
     @objc private func handleClose(_ sender: NSMenuItem) {
         guard let section = sender.representedObject as? WorkbenchSection else { return }
@@ -268,17 +245,8 @@ private final class SidePanelHeaderIconButton: NSButton {
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(symbol: String, tooltip: String, accessibilityLabel: String, identifier: String) {
-        configure(
-            image: NSImage(systemSymbolName: symbol, accessibilityDescription: accessibilityLabel)?
-                .withSymbolConfiguration(KouenDesign.symbolConfig(pointSize: KouenDesign.IconSize.small, weight: .medium)),
-            tooltip: tooltip,
-            accessibilityLabel: accessibilityLabel,
-            identifier: identifier
-        )
-    }
-
-    func configure(image: NSImage?, tooltip: String, accessibilityLabel: String, identifier: String) {
-        self.image = image
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: accessibilityLabel)?
+            .withSymbolConfiguration(KouenDesign.symbolConfig(pointSize: KouenDesign.IconSize.small, weight: .medium))
         toolTip = tooltip
         setAccessibilityLabel(accessibilityLabel)
         setAccessibilityIdentifier(identifier)

@@ -157,10 +157,6 @@ final class WorkbenchLayoutController {
         }
     }
 
-    func hideSidePanel() {
-        updateState { $0.hide() }
-    }
-
     func setFull(_ full: Bool) {
         updateState { $0.setFull(full) }
     }
@@ -380,7 +376,6 @@ final class WorkbenchLayoutController {
         container.header.onSelectSection = { [weak self] section in
             self?.activateTab(section)
         }
-        container.header.onHidePanel = { [weak self] in self?.hideSidePanel() }
         container.header.onSetFull = { [weak self] in self?.setFull($0) }
         container.header.onClose = { [weak self] section in
             if section == .browser, let onRequestCloseBrowser = self?.onRequestCloseBrowser {

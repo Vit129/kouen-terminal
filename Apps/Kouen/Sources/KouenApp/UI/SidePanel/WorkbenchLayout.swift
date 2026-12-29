@@ -5,9 +5,9 @@ import Foundation
 enum WorkbenchSection: String, CaseIterable, Hashable, Sendable {
     case files
     case changes
+    case checks
     case browser
     case history
-    case checks
     case automations
 
     var title: String {
@@ -144,8 +144,8 @@ enum WorkbenchLayoutEngine {
     static let minSidePanelFraction: Double = 0.15
     static let maxSidePanelFraction: Double = 0.75
     static let minTerminalWidth: CGFloat = 320
-    /// Room for the icons of all tabs and the two buttons.
-    static let minSidePanelWidth: CGFloat = 236
+    /// Room for the icons of all tabs and the full-size button.
+    static let minSidePanelWidth: CGFloat = 212
     static let collapsedStripWidth: CGFloat = 28
     static let dividerThickness: CGFloat = 2
 

@@ -114,10 +114,10 @@ Steps 4-6 sit behind one setting, `sessionFirstLayout` (Settings › Appearance,
 
 ### Side panel (steps 4-6)
 
-- Six tabs, always all there and in this order, also at full size: Files, Changes, Browser, History, Checks, Automations. One that is not open yet is dimmed and opens on a click. A narrow panel drops the counts first, then shows icons instead of titles; no tab ever goes away.
+- Six tabs, always all there and in this order, also at full size: Files, Changes, Checks, Browser, History, Automations. The first four belong to the session, the last two are the same in all of them. One that is not open yet is dimmed and opens on a click. A narrow panel drops the counts first, then shows icons instead of titles; no tab ever goes away.
 - Terminals left, side panel right. The panel opens at 40% width and the terminals keep at least 320 pt. At full size it covers the terminals, and its tabs switch sections without leaving full size.
 - When there is no room for both, the side panel shrinks first and then becomes a strip whose sections stay one click away. Terminals never shrink below their minimum.
-- The panel header has two buttons in a fixed order: full size or restore, then an arrow into the right edge that hides the panel. Close is in the context menu of a section's tab. A button at the right end of the title bar hides the panel and brings it back as it was; opening a section also brings it back. Escape does not leave full size, because terminals and vi editing use it.
+- The panel header ends with one button, full size or restore. The panel is hidden and brought back as it was by one button at the right end of the title bar, which never moves; opening a section also brings it back. Close is in the context menu of a section's tab. Escape does not leave full size, because terminals and vi editing use it.
 - Changes, Files and Browser list what they hold on the left and show the chosen item on the right. Below 440 pt the list goes above the content (Browser uses its tab bar).
 - The sidebar lists only sessions. Its width is fixed, and the side panel is what the user resizes; ⌘\ still hides the sidebar.
 - Files holds the file tree next to the open file, so choosing a session on the left shows its files on the right. The branch is named on top of the tree; the folder is named only when it is not the session's own. Closing the last file keeps the tree.

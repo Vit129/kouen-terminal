@@ -54,7 +54,7 @@ final class SidePanelFollowTests: XCTestCase {
             XCTAssertTrue(workbench.isSectionVisible(.files), tab)
             XCTAssertEqual(workbench.currentState.widthFraction, 0.5, accuracy: 0.001)
         }
-        workbench.hideSidePanel()
+        workbench.toggleSidePanel()
         for tab in ["b", "c", "a"] {
             files.switchToTab(tabID: tab)
             XCTAssertNil(workbench.currentState.visibleSection, tab)
