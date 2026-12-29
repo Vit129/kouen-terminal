@@ -43,7 +43,7 @@ final class TopRowHeightTests: XCTestCase {
             defer { window.close() }
             window.contentView = host
             host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
             return tables(in: host).first.map { $0.numberOfRows > 0 ? $0.rect(ofRow: 0).height : 0 } ?? 0
         }
         let short = height("Searching…")
