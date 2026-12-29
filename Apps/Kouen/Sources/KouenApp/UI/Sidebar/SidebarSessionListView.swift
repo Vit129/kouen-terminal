@@ -135,14 +135,15 @@ struct SidebarSessionListView: View {
             } else if let fleetModel {
                 let items = fleetModel.itemsFor(filter: selectedFilter)
                 if items.isEmpty {
-                    VStack(spacing: 6) {
-                        Spacer()
-                        Text(selectedFilter == .agents ? "No active agents" : "No waiting sessions")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                    let empty = FleetRowText.empty(for: selectedFilter)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(empty.title).foregroundStyle(.primary)
+                        Text(empty.detail).foregroundStyle(.secondary)
                         Spacer()
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .font(.system(size: 11))
+                    .padding(KouenDesign.horizontalInset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 } else {
                     ScrollView(.vertical, showsIndicators: false) {
                         LazyVStack(spacing: 0) {

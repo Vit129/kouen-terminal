@@ -1,74 +1,90 @@
-import SwiftUI
 import KouenCore
 import KouenIPC
+import SwiftUI
+
+/// The words of one row under the Agents and Waiting filters.
+struct FleetRowText: Equatable {
+    let title: String
+    /// What the agent asks for while it waits, otherwise where it works.
+    let detail: String?
+    let help: String
+
+    init(item: FleetSessionItem, name: SessionName?) {
+        title = name?.title ?? item.title
+        let question = item.isWaiting
+            ? item.notificationText?.split(whereSeparator: \.isWhitespace).joined(separator: " ") : nil
+        let place = name?.subtitle ?? item.gitBranch.map { "⎇ \($0)" }
+        detail = question.flatMap { $0.isEmpty ? nil : $0 } ?? place
+        // The id stays reachable here: it is the only difference between two blank shells.
+        help = [title, place, item.cwd, "\(item.workspaceName) · \(item.shortID)"]
+            .compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    static func empty(for filter: ProjectTabFilter) -> (title: String, detail: String) {
+        filter == .waiting
+            ? ("Nothing needs you", "Agents that stop to ask you something appear here.")
+            : ("No agents running", "Start Claude or another agent in a terminal and it appears here.")
+    }
+}
 
 struct FleetRowView: View {
     let item: FleetSessionItem
 
     var body: some View {
+        let chrome = KouenDesign.chrome
+        let text = FleetRowText(item: item, name: tab.map { tabSessionName($0) })
         HStack(alignment: .top, spacing: 8) {
-            statusDot
+            Circle()
+                .fill(statusColor)
+                .frame(width: 7, height: 7)
                 .padding(.top, 4)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(item.title)
+                    Text(text.title)
                         .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color(nsColor: chrome.textPrimary))
                         .lineLimit(1)
-                    if item.isActive {
-                        Text("current")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Color.accentColor.opacity(0.15), in: Capsule())
-                    }
+                    Spacer(minLength: 0)
                     if let agentName = item.agentName {
                         Text(agentName)
                             .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Color.secondary.opacity(0.12), in: Capsule())
+                            .foregroundStyle(Color(nsColor: chrome.textTertiary))
+                            .fixedSize()
                     }
                 }
-                // Two blank shell tabs in the same session/cwd render identically otherwise —
-                // the short id is the only thing that actually tells them apart.
-                Text("\(item.shortID) · \(subtitle)")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                if let notificationText = item.notificationText, item.isWaiting {
-                    Text(notificationText)
+                if let detail = text.detail {
+                    Text(detail)
                         .font(.system(size: 10.5))
-                        .foregroundStyle(Color.orange)
-                        .lineLimit(1)
+                        .foregroundStyle(Color(nsColor: item.isWaiting ? chrome.waiting : chrome.textSecondary))
+                        .lineLimit(item.isWaiting ? 2 : 1)
                 }
             }
-            Spacer(minLength: 0)
         }
         .padding(.vertical, 4)
+        .padding(.horizontal, 6)
+        .background {
+            if item.isActive {
+                RoundedRectangle(cornerRadius: KouenDesign.Radius.card, style: .continuous)
+                    .fill(Color(nsColor: chrome.rowHoverFill))
+            }
+        }
+        .help(text.help)
+        .accessibilityAddTraits(item.isActive ? .isSelected : [])
     }
 
-    private var subtitle: String {
-        var parts = [item.workspaceName]
-        if let taskName = item.taskName { parts.append(taskName) }
-        if let branch = item.gitBranch { parts.append("⎇ \(branch)") }
-        parts.append(item.cwd)
-        return parts.joined(separator: " · ")
-    }
-
-    private var statusDot: some View {
-        Circle()
-            .fill(statusColor)
-            .frame(width: 7, height: 7)
+    private var tab: KouenIPC.Tab? {
+        SessionCoordinator.shared.snapshot.workspaces.lazy
+            .flatMap(\.sessions).flatMap(\.tabs)
+            .first { $0.id.uuidString == item.tabID }
     }
 
     private var statusColor: Color {
         switch item.status {
-        case .waiting: return .orange
-        case .error: return .red
-        case .done: return .green
-        default: return item.activity == "working" ? .blue : .secondary.opacity(0.4)
+        case .waiting: Color(nsColor: BoardColumnKind.needsAttention.color)
+        case .error: .red
+        case .done: Color(nsColor: BoardColumnKind.done.color)
+        default: item.activity == "working"
+            ? Color(nsColor: BoardColumnKind.running.color) : .secondary.opacity(0.4)
         }
     }
 }
