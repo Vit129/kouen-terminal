@@ -18,14 +18,20 @@ public enum AgentTaskTitle {
         options: [.caseInsensitive]
     )
 
+    private static let slashCommand = try! NSRegularExpression(
+        pattern: #"<command-name>\s*(\S+?)\s*</command-name>[\s\S]*?<command-args>\s*([\s\S]*?)\s*</command-args>"#
+    )
+    /// Some clients put this line in front of what the user typed.
+    private static let clientTimestampPrefix = "Current time when this message was sent:"
+
     /// One readable line from a raw first prompt, or nil when nothing human is left.
     public static func clean(_ rawPrompt: String, maxLength: Int = 60) -> String? {
         guard maxLength >= 2 else { return nil }
         // Strip wrapper tags before `humanText`, because `humanText` drops any string starting with
         // `<system-reminder>` and would discard real text that follows a reminder block.
-        let unwrapped = stripWrappers(rawPrompt)
+        let unwrapped = expandSlashCommand(stripWrappers(rawPrompt))
         guard let human = ClaudeTranscriptLine.humanText(unwrapped, isUser: true) else { return nil }
-        for rawLine in human.components(separatedBy: .newlines) {
+        for rawLine in human.components(separatedBy: .newlines) where !rawLine.hasPrefix(clientTimestampPrefix) {
             let stripped = stripLeadingMarkdownMarks(rawLine)
             let collapsed = stripped
                 .split(whereSeparator: \.isWhitespace)
@@ -56,6 +62,16 @@ public enum AgentTaskTitle {
         default:
             return nil
         }
+    }
+
+    /// A command with arguments is a task ("/watch <url>"); a bare one such as /clear is not, so its
+    /// markup stays and `humanText` drops it.
+    private static func expandSlashCommand(_ source: String) -> String {
+        guard let match = slashCommand.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
+              let name = Range(match.range(at: 1), in: source),
+              let args = Range(match.range(at: 2), in: source),
+              !args.isEmpty else { return source }
+        return "\(source[name]) \(source[args])"
     }
 
     private static func stripWrappers(_ source: String) -> String {

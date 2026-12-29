@@ -118,6 +118,20 @@ final class AgentTaskTitleTests: XCTestCase {
         XCTAssertEqual(AgentTaskTitle.clean("/review the parser"), "/review the parser")
     }
 
+    func testCleanNamesASlashCommandByItsArgumentsAndSkipsBareOnes() {
+        let run = "<command-message>watch</command-message>\n<command-name>/watch</command-name>\n<command-args>the demo video\nthen compare</command-args>"
+        XCTAssertEqual(AgentTaskTitle.clean(run), "/watch the demo video")
+        XCTAssertNil(AgentTaskTitle.clean("<command-name>/clear</command-name>\n<command-args></command-args>"))
+    }
+
+    func testCleanSkipsTheClientTimestampLine() {
+        XCTAssertEqual(
+            AgentTaskTitle.clean("Current time when this message was sent: Monday, 1 June\n\nCheck the backup job"),
+            "Check the backup job"
+        )
+        XCTAssertNil(AgentTaskTitle.clean("Current time when this message was sent: Monday, 1 June"))
+    }
+
     // MARK: - load(kind:sessionID:cwd:home:)
 
     func testLoadClaudeDirectProjectFolderMatch() throws {

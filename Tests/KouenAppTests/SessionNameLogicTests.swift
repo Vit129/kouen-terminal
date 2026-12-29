@@ -88,7 +88,8 @@ final class SessionNameLogicTests: XCTestCase {
 
     func testLiveAgentInPaneAgentsIsEnough() {
         var tab = makeAgentTab(records: [(.codex, "c1")], live: [])
-        tab.paneAgents = ["any": AgentSnapshot(kind: .codex, executable: "codex", pid: 2)]
+        let surface = tab.rootPane.allSurfaceIDs()[0].uuidString
+        tab.paneAgents = [surface: AgentSnapshot(kind: .codex, executable: "codex", pid: 2)]
         XCTAssertEqual(SessionNameLogic.agentSession(for: tab)?.key, AgentSessionKey(kind: .codex, sessionID: "c1"))
     }
 
@@ -100,5 +101,18 @@ final class SessionNameLogicTests: XCTestCase {
 
         let mixed = makeAgentTab(records: [(.claudeCode, "left"), (.codex, "c1")], live: [.claudeCode], activeIndex: 1)
         XCTAssertEqual(SessionNameLogic.agentSession(for: mixed)?.key.sessionID, "left")
+    }
+
+    func testExitedAgentInTheActivePaneDoesNotNameTheTab() {
+        var tab = makeAgentTab(records: [(.claudeCode, "exited"), (.claudeCode, "running")], live: [.claudeCode])
+        let running = tab.rootPane.allSurfaceIDs()[1].uuidString
+        tab.paneAgents = [running: AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 2)]
+        XCTAssertEqual(SessionNameLogic.agentSession(for: tab)?.key.sessionID, "running")
+    }
+
+    func testAutomationPlaceholderYieldsToTheAgentTitle() {
+        let tab = makeAgentTab(records: [(.claudeCode, "s1")], live: [.claudeCode], taskName: "Automation")
+        XCTAssertEqual(name(tab).title, "Fix the login bug")
+        XCTAssertEqual(name(tab, agentTitle: nil).title, "Automation")
     }
 }

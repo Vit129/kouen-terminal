@@ -93,7 +93,7 @@ Problem: with many tabs open, tabs and sidebar say where a session is, not what 
 
 Rules:
 - **Left chooses, centre is the terminal, right shows the work.** The session list lives in one place only: the sidebar.
-- **A session is named by its task.** Order: the name the user set, then the first prompt given to the agent in that pane, then the project name. The project and branch move to the second line when the first line is a task. The prompt is read from the local transcript and never leaves the Mac.
+- **A session is named by its task.** Order: the name the user set, then the worktree's task name, then the first prompt given to the agent in that pane, then the project name. The project and branch move to the second line when the first line is a task. The prompt is read from the local transcript and never leaves the Mac.
 - Idle sessions take one line; working and waiting sessions take two, the second being their latest line or question.
 - Colour marks status only.
 

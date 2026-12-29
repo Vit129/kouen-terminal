@@ -24,20 +24,25 @@ struct SessionName: Equatable {
 }
 
 enum SessionNameLogic {
+    /// The daemon gives every automation worktree this same task name, so it identifies nothing.
+    private static let automationPlaceholder = "Automation"
+
     /// Every agent session recorded on the tab's panes, live or not.
     static func recordedSessionKeys(for tab: KouenIPC.Tab) -> [AgentSessionKey] {
         tab.rootPane.allSurfaceRecoveries().compactMap { ref(for: $0.recovery)?.key }
     }
 
     /// The session that names the tab. A recovery record's `state` reads "exited" even for live
-    /// agents, so a record counts only while a live agent of the same kind is on the tab.
+    /// agents, so a record counts only while an agent of the same kind is live in that pane. Older
+    /// snapshots have no per-pane agents; the tab's own agent decides there.
     static func agentSession(for tab: KouenIPC.Tab) -> AgentSessionRef? {
-        var liveKinds = Set((tab.paneAgents ?? [:]).values.map(\.kind))
-        if let kind = tab.agent?.kind { liveKinds.insert(kind) }
-        guard !liveKinds.isEmpty else { return nil }
+        let paneAgents = tab.paneAgents ?? [:]
+        func isLive(_ surfaceID: SurfaceID, _ kind: AgentKind) -> Bool {
+            paneAgents.isEmpty ? tab.agent?.kind == kind : paneAgents[surfaceID.uuidString]?.kind == kind
+        }
 
         let matches = tab.rootPane.allSurfaceRecoveries().compactMap { entry -> (SurfaceID, AgentSessionRef)? in
-            guard liveKinds.contains(entry.recovery.agentKind), let ref = ref(for: entry.recovery) else { return nil }
+            guard isLive(entry.surfaceID, entry.recovery.agentKind), let ref = ref(for: entry.recovery) else { return nil }
             return (entry.surfaceID, ref)
         }
         let activePane = tab.rootPane.allLeaves().first { $0.id == tab.activePaneID }
@@ -54,7 +59,10 @@ enum SessionNameLogic {
         let project = root.map { ProjectGroupResolver.projectGroupDisplayName(forRootPath: $0) }
         let branch = tab.gitBranch.flatMap { $0.isEmpty ? nil : "⎇ \($0)" }
 
-        if let title = (isUserNamed ? tabTitle : nil) ?? trimmed(tab.taskName) ?? trimmed(agentTitle) {
+        let taskName = trimmed(tab.taskName)
+        let ownTaskName = taskName == automationPlaceholder ? nil : taskName
+
+        if let title = (isUserNamed ? tabTitle : nil) ?? ownTaskName ?? trimmed(agentTitle) ?? taskName {
             let subtitle = [project, branch].compactMap(\.self).joined(separator: " ")
             return SessionName(title: title, subtitle: subtitle.isEmpty ? nil : subtitle)
         }
