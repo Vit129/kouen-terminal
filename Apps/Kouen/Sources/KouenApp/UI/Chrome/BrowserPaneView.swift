@@ -14,6 +14,8 @@ public final class BrowserPaneView: NSView {
         let id: UUID
         let webView: WKWebView
         var title: String
+        var allowedLocalFileURL: URL?
+        var lastRequestedURL: URL?
     }
 
     private var tabs: [BrowserTab] = []
@@ -114,7 +116,7 @@ public final class BrowserPaneView: NSView {
         return df
     }()
 
-    public convenience init(url: URL, paneID: PaneID = UUID()) {
+    public convenience init(url: URL, paneID: PaneID = UUID(), allowLocalFile: Bool = false) {
         let web: WKWebView
         if let warmed = BrowserPaneRegistry.shared.dequeueWarmedWebView() {
             web = warmed
@@ -132,10 +134,10 @@ public final class BrowserPaneView: NSView {
             web.configuration.preferences.setValue(true, forKey: "developerExtrasEnabled")
 #endif
         }
-        self.init(url: url, paneID: paneID, webView: web)
+        self.init(url: url, paneID: paneID, webView: web, allowLocalFile: allowLocalFile)
     }
 
-    internal init(url: URL, paneID: PaneID, webView: WKWebView) {
+    internal init(url: URL, paneID: PaneID, webView: WKWebView, allowLocalFile: Bool = false) {
         self.paneID = paneID
         self.webView = webView
 
@@ -170,7 +172,14 @@ public final class BrowserPaneView: NSView {
             resolvedURL = url
         }
 
-        navigate(to: resolvedURL)
+        if allowLocalFile && resolvedURL.isFileURL {
+            if !loadLocalHTMLFile(resolvedURL, in: 0) {
+                let schemeDesc = resolvedURL.scheme ?? "unknown"
+                showErrorBanner(message: "Blocked unsupported URL scheme '\(schemeDesc)' — only http, https, and about:blank are allowed")
+            }
+        } else {
+            navigate(to: resolvedURL)
+        }
     }
 
     @available(*, unavailable)
@@ -586,9 +595,15 @@ public final class BrowserPaneView: NSView {
     }
 
     @discardableResult
-    func createTab(url: URL, configuration: WKWebViewConfiguration? = nil, skipLoad: Bool = false) -> WKWebView {
+    func createTab(url: URL, configuration: WKWebViewConfiguration? = nil, skipLoad: Bool = false, allowLocalFile: Bool = false) -> WKWebView {
         // A URL we would refuse to load must not leave an empty tab behind: keep the current tab instead.
-        if !skipLoad && !Self.isAllowedNavigationURL(url) {
+        let useLocalHTML = !skipLoad && allowLocalFile && url.isFileURL
+        if useLocalHTML {
+            guard Self.isAllowedLocalHTMLFileURL(url) else {
+                showErrorBanner(message: "Blocked unsupported URL scheme 'file' — only http, https, and about:blank are allowed")
+                return webView
+            }
+        } else if !skipLoad && !Self.isAllowedNavigationURL(url) {
             showErrorBanner(message: "Blocked unsupported URL scheme '\(url.scheme ?? "unknown")' — only http, https, and about:blank are allowed")
             return webView
         }
@@ -660,7 +675,12 @@ public final class BrowserPaneView: NSView {
         // delegate method. Calling .load() ourselves here starts a second, disconnected
         // navigation that severs window.opener (breaks postMessage-based OAuth handoffs).
         if !skipLoad {
-            newWeb.load(URLRequest(url: url))
+            if useLocalHTML {
+                _ = loadLocalHTMLFile(url, in: tabs.count - 1)
+            } else {
+                tabs[tabs.count - 1].lastRequestedURL = url
+                newWeb.load(URLRequest(url: url))
+            }
         }
         return newWeb
     }
@@ -679,8 +699,15 @@ public final class BrowserPaneView: NSView {
     func selectTab(at index: Int) {
         guard tabs.indices.contains(index) else { return }
         let oldWeb = webView
-        activeTabIndex = index
         let newWeb = tabs[index].webView
+
+        if oldWeb !== newWeb {
+            teardownDesignModeIfActive(on: oldWeb)
+            designModePopover?.close()
+            designModePopover = nil
+        }
+
+        activeTabIndex = index
 
         if oldWeb !== newWeb {
             cancelRetry()
@@ -702,8 +729,8 @@ public final class BrowserPaneView: NSView {
             progressLine.setProgress(newWeb.estimatedProgress, isLoading: newWeb.isLoading)
             repaintAfterAttachment()
         }
-        urlTextField.stringValue = newWeb.url?.absoluteString ?? ""
-        updateViewSourceButtonVisibility(for: newWeb.url)
+        urlTextField.stringValue = newWeb.url?.absoluteString ?? tabs[index].allowedLocalFileURL?.absoluteString ?? ""
+        updateViewSourceButtonVisibility(for: newWeb.url ?? tabs[index].allowedLocalFileURL)
         refreshTabBar()
         refreshReviewDrawer()
         syncCommentModeToActiveWebView()
@@ -1671,16 +1698,18 @@ public final class BrowserPaneView: NSView {
     }
 
     /// Toggle-off, pane close, or tab switch — always safe to call even when already off.
-    private func teardownDesignModeIfActive() {
+    private func teardownDesignModeIfActive(on targetWebView: WKWebView? = nil) {
         guard isDesignModeActive else { return }
+        let webToTeardown = targetWebView ?? webView
         isDesignModeActive = false
         designModeButton.contentTintColor = KouenDesign.chrome.textSecondary
         designModePopover?.close()
         designModePopover = nil
         refreshReviewDrawer()
-        Task { @MainActor [weak self] in
-            _ = try? await self?.evaluateJS("window.__kouenSetElementPickerEnabled && window.__kouenSetElementPickerEnabled(false, true)")
-        }
+        webToTeardown.evaluateJavaScript(
+            "window.__kouenSetElementPickerEnabled && window.__kouenSetElementPickerEnabled(false, true)",
+            completionHandler: nil
+        )
     }
 
     private func handleDesignModeSelection(_ body: Any) {
@@ -1986,6 +2015,27 @@ public final class BrowserPaneView: NSView {
         if webView.isLoading {
             webView.stopLoading()
         } else {
+            reloadActiveTab()
+        }
+    }
+
+    func reloadActiveTab(fromOrigin: Bool = false) {
+        // Real WKWebView.reload() returns a non-nil navigation yet does nothing when no
+        // page has ever committed (webView.url == nil), so re-issue the requested load.
+        if webView.url == nil, tabs.indices.contains(activeTabIndex) {
+            let tab = tabs[activeTabIndex]
+            if let localURL = tab.allowedLocalFileURL, Self.isAllowedLocalHTMLFileURL(localURL) {
+                _ = loadLocalHTMLFile(localURL, in: activeTabIndex)
+                return
+            }
+            if let requestedURL = tab.lastRequestedURL, Self.isAllowedNavigationURL(requestedURL) {
+                webView.load(URLRequest(url: requestedURL))
+                return
+            }
+        }
+        if fromOrigin {
+            webView.reloadFromOrigin()
+        } else {
             webView.reload()
         }
     }
@@ -2047,7 +2097,7 @@ public final class BrowserPaneView: NSView {
         }
     }
 
-    private func attemptRetry() {
+    internal func attemptRetry() {
         guard retryTimer != nil else { return }
         retryCount += 1
         if retryCount > Self.maxRetries {
@@ -2057,7 +2107,7 @@ public final class BrowserPaneView: NSView {
             return
         }
         errorLabel.stringValue = "Reconnecting… (\(retryCount)/\(Self.maxRetries))"
-        webView.reload()
+        reloadActiveTab()
     }
 
     private func cancelRetry() {
@@ -2079,6 +2129,35 @@ public final class BrowserPaneView: NSView {
             return true
         }
         return url.absoluteString.lowercased() == "about:blank"
+    }
+
+    static func normalizedLocalFileURL(_ url: URL) -> URL? {
+        guard url.isFileURL else { return nil }
+        return url.standardizedFileURL.resolvingSymlinksInPath()
+    }
+
+    static func isAllowedLocalHTMLFileURL(_ url: URL) -> Bool {
+        guard let resolved = normalizedLocalFileURL(url) else { return false }
+        let ext = resolved.pathExtension.lowercased()
+        guard ext == "html" || ext == "htm" else { return false }
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDirectory) && !isDirectory.boolValue
+    }
+
+    private func loadLocalHTMLFile(_ url: URL, in tabIndex: Int) -> Bool {
+        guard tabs.indices.contains(tabIndex),
+              Self.isAllowedLocalHTMLFileURL(url),
+              let resolved = Self.normalizedLocalFileURL(url)
+        else { return false }
+        tabs[tabIndex].allowedLocalFileURL = resolved
+        tabs[tabIndex].lastRequestedURL = resolved
+        tabs[tabIndex].webView.loadFileURL(resolved, allowingReadAccessTo: resolved.deletingLastPathComponent())
+        if tabIndex == activeTabIndex {
+            urlTextField.stringValue = resolved.absoluteString
+            updateViewSourceButtonVisibility(for: resolved)
+            dismissErrorBanner()
+        }
+        return true
     }
 
     public static func isAllowedSubframeNavigationURL(_ url: URL) -> Bool {
@@ -2109,6 +2188,10 @@ public final class BrowserPaneView: NSView {
             let schemeDesc = url.scheme ?? "unknown"
             showErrorBanner(message: "Blocked unsupported URL scheme '\(schemeDesc)' — only http, https, and about:blank are allowed")
             return false
+        }
+        if tabs.indices.contains(activeTabIndex) {
+            tabs[activeTabIndex].allowedLocalFileURL = nil
+            tabs[activeTabIndex].lastRequestedURL = url
         }
         webView.load(URLRequest(url: url))
         urlTextField.stringValue = url.absoluteString
@@ -2263,7 +2346,7 @@ public final class BrowserPaneView: NSView {
         if cmd && characters.lowercased() == "r" {
             // WKWebView has no ⌘R of its own and Kouen's menu doesn't claim it, so without this
             // the keys did nothing. ⌘⇧R skips caches, like Safari/Chrome.
-            if event.modifierFlags.contains(.shift) { webView.reloadFromOrigin() } else { webView.reload() }
+            reloadActiveTab(fromOrigin: event.modifierFlags.contains(.shift))
             return true
         }
         if cmd && characters.lowercased() == "d" {
@@ -2294,7 +2377,36 @@ extension BrowserPaneView: WKNavigationDelegate {
         decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
     ) {
         let isMainFrame = navigationAction.targetFrame?.isMainFrame != false
-        let (policy, blockedScheme) = Self.navigationActionPolicy(for: navigationAction.request.url, isMainFrame: isMainFrame)
+        let targetURL = navigationAction.request.url
+        if isMainFrame, let url = targetURL, url.isFileURL {
+            let tabIndex = tabs.firstIndex(where: { $0.webView === webView })
+            let allowedLocal = tabIndex.flatMap { tabs[$0].allowedLocalFileURL }
+            let navType = navigationAction.navigationType
+            // A link to a section of the page already showing (`#part`) reads nothing new.
+            let isSectionOfCurrentPage = url.fragment != nil
+                && webView.url.flatMap(Self.normalizedLocalFileURL)?.path == allowedLocal?.path
+            let isTrustedLoad = (navType != .linkActivated && navType != .formSubmitted) || isSectionOfCurrentPage
+            if isTrustedLoad,
+               let allowedLocal,
+               Self.normalizedLocalFileURL(url)?.path == allowedLocal.path,
+               Self.isAllowedLocalHTMLFileURL(url) {
+                decisionHandler(.allow)
+                return
+            }
+            if isActiveWebView(webView) {
+                showErrorBanner(message: "Blocked unsupported URL scheme 'file' — only http, https, and about:blank are allowed")
+            }
+            decisionHandler(.cancel)
+            return
+        }
+        let (policy, blockedScheme) = Self.navigationActionPolicy(for: targetURL, isMainFrame: isMainFrame)
+        if policy == .allow, isMainFrame,
+           let scheme = targetURL?.scheme?.lowercased(), scheme == "http" || scheme == "https",
+           let tabIndex = tabs.firstIndex(where: { $0.webView === webView }) {
+            // Navigating to a remote origin revokes any local-file allowance on this tab
+            // so the remote page cannot later redirect back to the local file.
+            tabs[tabIndex].allowedLocalFileURL = nil
+        }
         if let schemeDesc = blockedScheme {
             showErrorBanner(message: "Blocked unsupported URL scheme '\(schemeDesc)' — only http, https, and about:blank are allowed")
         }

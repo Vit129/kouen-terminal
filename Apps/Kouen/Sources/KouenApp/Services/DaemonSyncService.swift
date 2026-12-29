@@ -149,7 +149,8 @@ final class DaemonSyncService {
             } else {
                 let newPaneID = UUID()
                 coord.splitPaneCoordinator.openBrowserPane(
-                    url: url, direction: direction ?? .horizontal, paneID: newPaneID, originSurfaceID: originSurfaceID
+                    url: url, direction: direction ?? .horizontal, paneID: newPaneID,
+                    originSurfaceID: originSurfaceID, allowLocalHTMLFile: false
                 )
                 if let originSurfaceID {
                     coord.splitPaneCoordinator.trackAgentBrowserPane(newPaneID, origin: originSurfaceID)
@@ -314,7 +315,7 @@ final class DaemonSyncService {
                 _ = await request(.browserResponse(id: id, response: .error("Browser pane not found")))
                 return
             }
-            view.webView.reload()
+            view.reloadActiveTab()
             _ = await request(.browserResponse(id: id, response: .ok))
         }
     }
@@ -430,10 +431,11 @@ final class DaemonSyncService {
         coord.notificationCoordinator.pushVerificationFailureNotifications(from: remote)
         coord.notificationCoordinator.pushAgentActivityNotifications(from: remote)
         ActivityAssertionManager.shared.update(from: remote)
-        // Surface index only needs rebuild when pane tree changes; index `merged` so
-        // locally-preserved browser panes remain discoverable by `kouenBrowserOpen`.
-        if structureChanged {
+        // Surface index needs rebuild when the terminal pane tree changes OR when a local
+        // snapshot edit (open/close browser pane) bypassed structureFingerprint.
+        if structureChanged || !preserveBrowserPanes {
             coord.surfaceIndex = buildSurfaceIndex(merged)
+            coord.splitPaneCoordinator.disposeBackgroundBrowserPanes(missingFrom: merged)
         }
         if !metadataOnly {
             let themeKey = "\(remote.themeName)|\(coord.settings.backgroundOpacity)|\(coord.settings.backgroundBlur)|\(coord.settings.customBackgroundHex ?? "")|\(coord.settings.customForegroundHex ?? "")|\(coord.settings.customCursorHex ?? "")"
