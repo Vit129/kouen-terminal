@@ -40,6 +40,16 @@ final class EndpointTests: XCTestCase {
         }
     }
 
+    /// On a busy machine the accept thread falls behind and a full listen backlog refuses the
+    /// connect; that is not what the test below checks, so wait briefly and try again.
+    private func connectRetryingFullBacklog(_ path: String) throws -> Int32 {
+        for _ in 0 ..< 1000 {
+            if let fd = try? EndpointConnector.connect(.unix(path: path)) { return fd }
+            usleep(1000)
+        }
+        return try EndpointConnector.connect(.unix(path: path))
+    }
+
     #if canImport(Darwin)
     /// A peer that hangs up right after `accept` (the sleep helper does this to a caller whose
     /// signature it rejects) must not leave the client without `SO_NOSIGPIPE`: Darwin refuses
@@ -61,7 +71,8 @@ final class EndpointTests: XCTestCase {
         XCTAssertEqual(bound, 0)
         XCTAssertEqual(listen(listener, 128), 0)
 
-        let attempts = 5000
+        // The peer rarely hangs up inside the window, so it takes many attempts to see a regression.
+        let attempts = 60_000
         let hangUp = Thread {
             for _ in 0 ..< attempts {
                 let peer = accept(listener, nil, nil)
@@ -74,7 +85,7 @@ final class EndpointTests: XCTestCase {
 
         var unprotected = 0
         for _ in 0 ..< attempts {
-            let fd = try EndpointConnector.connect(.unix(path: path))
+            let fd = try connectRetryingFullBacklog(path)
             var value: Int32 = 0
             var size = socklen_t(MemoryLayout<Int32>.size)
             let status = getsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &value, &size)
