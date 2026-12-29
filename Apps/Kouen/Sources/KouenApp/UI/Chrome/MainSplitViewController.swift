@@ -363,6 +363,60 @@ final class MainSplitViewController: NSViewController {
         sidebar.openExternalFile(path: path)
     }
 
+    struct ChromeSignature: Equatable {
+        let themeName: String
+        let isDark: Bool
+        let backgroundOpacity: Float
+        let backgroundBlur: Int
+        let transparentTitlebar: Bool
+        let windowBorderHex: String?
+        let windowBorderOpacity: Float
+        let dividerHex: String?
+        let statusLineHex: String?
+        let lightThemeName: String?
+        let darkThemeName: String?
+        let customBackgroundHex: String?
+        let customForegroundHex: String?
+        let customCursorHex: String?
+        let agentColorOverrides: [String: String]
+        let appearanceName: String?
+
+        @MainActor
+        static func current(window: NSWindow?) -> ChromeSignature {
+            make(
+                settings: SessionCoordinator.shared.settings,
+                themeName: SessionCoordinator.shared.snapshot.themeName,
+                isDark: KouenChrome.current.isDark,
+                appearanceName: window?.effectiveAppearance.name.rawValue
+            )
+        }
+
+        static func make(
+            settings: KouenSettings, themeName: String, isDark: Bool, appearanceName: String?
+        ) -> ChromeSignature {
+            ChromeSignature(
+                themeName: themeName,
+                isDark: isDark,
+                backgroundOpacity: settings.backgroundOpacity,
+                backgroundBlur: settings.backgroundBlur,
+                transparentTitlebar: settings.transparentTitlebar,
+                windowBorderHex: settings.windowBorderHex,
+                windowBorderOpacity: settings.windowBorderOpacity,
+                dividerHex: settings.dividerHex,
+                statusLineHex: settings.statusLineHex,
+                lightThemeName: settings.lightThemeName,
+                darkThemeName: settings.darkThemeName,
+                customBackgroundHex: settings.customBackgroundHex,
+                customForegroundHex: settings.customForegroundHex,
+                customCursorHex: settings.customCursorHex,
+                agentColorOverrides: settings.agentColorOverrides,
+                appearanceName: appearanceName
+            )
+        }
+    }
+
+    private var lastAppliedChromeSignature: ChromeSignature?
+
     func applyChrome() {
         // Never `makeClear(view)` here: the root contentView must stay non-layer-backed
         // (see loadView) so the window stays rounded with no dark perimeter seam. It is
@@ -373,15 +427,15 @@ final class MainSplitViewController: NSViewController {
             KouenDesign.makeClear(sidebarContainer)
         }
         edgeDivider.layer?.backgroundColor = resolvedDividerColor().cgColor
-        // Tell the window controller to repaint the window bg with the (possibly
-        // new) chrome color × opacity.
-        (view.window?.windowController as? MainWindowController)?.applyTransparency()
         appTitleLabel.textColor = KouenDesign.chrome.textSecondary
         sidebar.applyChromeColors()
         content.applyChrome()
         statusLine.applyChrome()
+        // Tell the window controller once to repaint the window bg with the (possibly
+        // new) chrome color × opacity.
         (view.window?.windowController as? MainWindowController)?.applyTransparency()
         updateContentLeadingInset()
+        lastAppliedChromeSignature = ChromeSignature.current(window: view.window)
     }
 
     @objc private func snapshotChanged(_ note: Notification) {
@@ -389,13 +443,23 @@ final class MainSplitViewController: NSViewController {
         let payload = note.snapshotPayload
         let metadataOnly = payload.metadataOnly
         if payload.chromeChanged {
-            // Cross-dissolve the chrome (theme switch) instead of a hard color pop.
-            // Re-arming the flag per cascade means rapid successive switches just
-            // restart the fade rather than queueing.
-            ChromeBackdrop.crossfadeNextUpdate = true
-            applyChrome()
-            (view.window?.windowController as? MainWindowController)?.applyChrome()
-            ChromeBackdrop.crossfadeNextUpdate = false
+            let signature = ChromeSignature.current(window: view.window)
+            if signature != lastAppliedChromeSignature {
+                // Cross-dissolve the chrome (theme switch) instead of a hard color pop.
+                // Re-arming the flag per cascade means rapid successive switches just
+                // restart the fade rather than queueing.
+                ChromeBackdrop.crossfadeNextUpdate = true
+                if let windowController = view.window?.windowController as? MainWindowController {
+                    windowController.applyChrome()
+                } else {
+                    applyChrome()
+                }
+                ChromeBackdrop.crossfadeNextUpdate = false
+            } else {
+                // Layout settings (sidebar side, tab bar height) also arrive through snapshots.
+                updateContentLeadingInset()
+                content.updateTrafficLightClearance()
+            }
         }
         if metadataOnly {
             sidebar.refreshMetadata()

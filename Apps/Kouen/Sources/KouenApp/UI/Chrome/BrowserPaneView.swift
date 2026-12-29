@@ -1665,7 +1665,8 @@ public final class BrowserPaneView: NSView {
         designModeButton.contentTintColor = KouenDesign.chrome.accent
         refreshReviewDrawer()
         Task { @MainActor [weak self] in
-            _ = try? await self?.evaluateJS("window.__kouenSetElementPickerEnabled && window.__kouenSetElementPickerEnabled(true, false)")
+            // Clear stale data-kouen-design-ref markers across all frames before starting a new pick.
+            _ = try? await self?.evaluateJS("window.__kouenSetElementPickerEnabled && window.__kouenSetElementPickerEnabled(true, true)")
         }
     }
 

@@ -5,6 +5,20 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.31.3] - 2026-12-29
+
+### Changed
+- Eliminate redundant awake probes, settings loads, chrome redraws, and sidebar FS calls ([`2dd494a`](https://github.com/Vit129/kouen-terminal/commit/2dd494ab8996753bcf54f1379b3883dd3a647448))
+
+### Fixed
+- Resolve 4 v4.31.2 review defects and add missing regression tests ([`c6cd14c`](https://github.com/Vit129/kouen-terminal/commit/c6cd14c834079bd5f237b9f8e7ecd10f108e7718))
+- Plug proven surface-state retention and cap VS Code session loads ([`1c4fbe7`](https://github.com/Vit129/kouen-terminal/commit/1c4fbe788c1720f88bccb23744f894e808c3bb3c))
+- Repaint chrome on custom colors and keep lease state between helper probes ([`919435e`](https://github.com/Vit129/kouen-terminal/commit/919435e48d184f79ea3144c5e5898cdb5122c1e3))
+- Repaint chrome immediately when settings colors change ([`ef543a0`](https://github.com/Vit129/kouen-terminal/commit/ef543a0732d674c678b3742826c4a1b3d6c84dbc))
+- Repaint chrome when agent colors change ([`b0bce51`](https://github.com/Vit129/kouen-terminal/commit/b0bce515049c191fea3e77094b1d3f473be91448))
+- Refresh awake status only on full snapshots ([`f7d2af0`](https://github.com/Vit129/kouen-terminal/commit/f7d2af00a27c9a9966f99fe7f8dd52111842a5a8))
+
+
 ## [4.31.2] - 2026-12-28
 
 ### Added

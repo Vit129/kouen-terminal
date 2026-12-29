@@ -415,10 +415,16 @@ final class ProjectStore {
         return projects.first { Self.directoryIdentity($0.path) == identity }
     }
 
-    func projects(inCategory categoryID: String?, revealing path: String? = nil) -> [ProjectEntry] {
-        visibleProjects.filter {
-            $0.categoryID == categoryID && !missingProjectPaths.contains($0.path)
-                && ($0.path == path || !pendingReconciliationPaths.contains($0.path))
+    func projects(
+        inCategory categoryID: String?,
+        revealing path: String? = nil,
+        identity: (String) -> String = ProjectStore.directoryIdentity
+    ) -> [ProjectEntry] {
+        var seen = Set<String>()
+        return projects.filter { entry in
+            guard seen.insert(identity(entry.path)).inserted else { return false }
+            return entry.categoryID == categoryID && !missingProjectPaths.contains(entry.path)
+                && (entry.path == path || !pendingReconciliationPaths.contains(entry.path))
         }
     }
 }

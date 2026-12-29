@@ -103,4 +103,84 @@ final class AwakeCoordinatorTests: XCTestCase {
         XCTAssertTrue(merged.pauseReasons.contains(.helperRequiresApproval))
         XCTAssertFalse(merged.pauseReasons.contains(.helperNotInstalled))
     }
+
+    func testReconcileDeduplicatesUnchangedExternalHintAndCachesHelperState() async {
+        let recorded = RecordedDaemonRequests()
+        var currentSettings = AwakeSettings()
+        currentSettings.closedLidForExternalAIApps = true
+        let apps = [
+            DetectedExternalAIApp(displayName: "Claude", bundleIdentifier: "com.anthropic.claudefordesktop", processIdentifier: 901),
+        ]
+        var helperChecks = 0
+        let monitor = ExternalAIProviderMonitor(runningAppsProvider: { apps })
+        let coordinator = AwakeCoordinator(
+            externalMonitor: monitor,
+            assertions: ActivityAssertionManager(),
+            settingsProvider: { currentSettings },
+            daemonRequester: { req in
+                recorded.append(req)
+                if case .getAwakeStatus = req {
+                    return .awakeStatus(AwakeStatusSnapshot(helperState: .ready))
+                }
+                return .ok
+            },
+            migrateSettings: { KouenSettings() },
+            sleepDisabledReader: { false },
+            helperStateProvider: {
+                helperChecks += 1
+                return .ready
+            }
+        )
+
+        await coordinator.reconcileExternalAIProviders()
+        await coordinator.reconcileExternalAIProviders()
+        let hintCount = recorded.requests.filter {
+            if case .setTransientActivityHint = $0 { return true }
+            return false
+        }.count
+        XCTAssertEqual(hintCount, 1, "repeated reconcile with unchanged apps must not spam transient hints")
+
+        await coordinator.refreshNow()
+        await coordinator.refreshNow()
+        XCTAssertEqual(helperChecks, 1, "ready helper installer state must be cached within TTL")
+    }
+
+    func testOnlyFullTypedSnapshotsTriggerARefresh() async {
+        let recorded = RecordedDaemonRequests()
+        let coordinator = AwakeCoordinator(
+            externalMonitor: ExternalAIProviderMonitor(runningAppsProvider: { [] }),
+            assertions: ActivityAssertionManager(),
+            settingsProvider: { AwakeSettings() },
+            daemonRequester: { req in
+                recorded.append(req)
+                return .awakeStatus(AwakeStatusSnapshot(helperState: .ready))
+            },
+            migrateSettings: { KouenSettings() },
+            sleepDisabledReader: { false },
+            helperStateProvider: { .ready }
+        )
+        func post(_ userInfo: [String: Any]) {
+            NotificationCenter.default.post(
+                name: NotificationBus.shared.snapshotChanged, object: nil, userInfo: userInfo
+            )
+        }
+        func payload(metadataOnly: Bool) -> SnapshotChangedPayload {
+            SnapshotChangedPayload(revision: 1, structureChanged: false, metadataOnly: metadataOnly, chromeChanged: true)
+        }
+
+        coordinator.start()
+        defer { coordinator.stop() }
+        // Outlast the refresh that start() runs and the 2 s snapshot throttle; the 5 s poll is still ahead.
+        try? await Task.sleep(for: .milliseconds(2_200))
+        recorded.clear()
+
+        post(["payload": payload(metadataOnly: true)])
+        post(["revision": 2])
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(recorded.requests.count, 0, "color ticks and revision pings must not query the daemon")
+
+        post(["payload": payload(metadataOnly: false)])
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertGreaterThan(recorded.requests.count, 0, "a full snapshot must refresh the awake status")
+    }
 }

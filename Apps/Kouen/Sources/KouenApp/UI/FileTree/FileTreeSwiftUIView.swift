@@ -1234,16 +1234,40 @@ private struct NodeRow: View {
 @MainActor
 final class BranchSwitchHelper: NSObject {
     static let shared = BranchSwitchHelper()
+    /// Large repos can take well over `GitRunner.defaultTimeout` (15s) to check out; killing git
+    /// mid-checkout risks a partial checkout or stale `index.lock`.
+    nonisolated static let checkoutTimeout: TimeInterval = 120
 
     @objc func switchBranch(_ sender: NSMenuItem) {
         guard let pair = sender.representedObject as? (String, String) else { return }
         let (rootPath, branch) = pair
+        switchBranch(rootPath: rootPath, branch: branch)
+    }
+
+    static func failureMessage(branch: String, result: GitResult) -> String {
+        let stderr = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stdout = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail = !stderr.isEmpty ? stderr : (!stdout.isEmpty ? stdout : "exit code \(result.exitCode)")
+        return "Failed to switch to \(branch): \(detail)"
+    }
+
+    func switchBranch(
+        rootPath: String,
+        branch: String,
+        execute: @escaping @Sendable ([String], String, TimeInterval?) -> GitResult = { args, dir, timeout in
+            GitRunner.shared.execute(args, in: dir, timeout: timeout)
+        },
+        notify: @escaping @MainActor (String) -> Void = { DisplayMessage.show($0) },
+        onSuccess: @escaping @MainActor () -> Void = { SessionCoordinator.shared.syncFromDaemon() }
+    ) {
         Task.detached(priority: .userInitiated) {
-            let res = GitRunner.shared.execute(["checkout", branch], in: rootPath)
-            if res.isSuccess {
-                await MainActor.run {
-                    DisplayMessage.show("Switched to \(branch)")
-                    SessionCoordinator.shared.syncFromDaemon()
+            let res = execute(["checkout", branch], rootPath, Self.checkoutTimeout)
+            await MainActor.run {
+                if res.isSuccess {
+                    notify("Switched to \(branch)")
+                    onSuccess()
+                } else {
+                    notify(Self.failureMessage(branch: branch, result: res))
                 }
             }
         }

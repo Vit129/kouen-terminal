@@ -337,17 +337,32 @@ final class DaemonSyncService {
         }
     }
 
+    var ensureSubscriptionForTest: (() -> Void)?
+    var noteDaemonErrorForTest: ((Error) -> Void)?
+    var syncFetchSnapshotForTest: (() throws -> SessionSnapshot)?
+    var asyncFetchSnapshotForTest: (() async throws -> SessionSnapshot)?
+
     @discardableResult
     func sync(metadataOnly: Bool = false) -> Bool {
-        ensureSnapshotSubscription()
+        if let hook = ensureSubscriptionForTest {
+            hook()
+        } else {
+            ensureSnapshotSubscription()
+        }
+        snapshotFetchSeq &+= 1
+        let seq = snapshotFetchSeq
         let remote: SessionSnapshot
         do {
-            remote = try daemon.fetchSnapshot()
+            remote = try syncFetchSnapshotForTest?() ?? daemon.fetchSnapshot()
         } catch {
             fputs("Kouen: snapshot fetch failed: \(error)\n", kouenStderr)
-            coord.noteDaemonError(error)
+            if seq > lastAppliedFetchSeq {
+                if let hook = noteDaemonErrorForTest { hook(error) } else { coord.noteDaemonError(error) }
+            }
             return false
         }
+        guard seq > lastAppliedFetchSeq else { return true }
+        lastAppliedFetchSeq = seq
         StartupMetrics.shared.mark(.firstSnapshot)
         applySnapshot(remote, metadataOnly: metadataOnly)
         return true
@@ -358,19 +373,30 @@ final class DaemonSyncService {
 
     @discardableResult
     func sync(metadataOnly: Bool = false) async -> Bool {
-        ensureSnapshotSubscription()
+        if let hook = ensureSubscriptionForTest {
+            hook()
+        } else {
+            ensureSnapshotSubscription()
+        }
         snapshotFetchSeq &+= 1
         let seq = snapshotFetchSeq
         let remote: SessionSnapshot
         do {
-            remote = try await daemon.fetchSnapshot()
+            if let override = asyncFetchSnapshotForTest {
+                remote = try await override()
+            } else {
+                remote = try await daemon.fetchSnapshot()
+            }
         } catch {
             fputs("Kouen: snapshot fetch failed: \(error)\n", kouenStderr)
-            coord.noteDaemonError(error)
+            if seq > lastAppliedFetchSeq {
+                if let hook = noteDaemonErrorForTest { hook(error) } else { coord.noteDaemonError(error) }
+            }
             return false
         }
         // Drop responses from earlier async fetches that returned after a newer fetch already applied.
-        guard seq > lastAppliedFetchSeq else { return false }
+        // Return true so callers do not treat a dropped stale response as a daemon error.
+        guard seq > lastAppliedFetchSeq else { return true }
         lastAppliedFetchSeq = seq
         StartupMetrics.shared.mark(.firstSnapshot)
         applySnapshot(remote, metadataOnly: metadataOnly)

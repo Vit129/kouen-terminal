@@ -60,6 +60,7 @@ final class SessionCoordinator: NSObject {
             PromptQueue.shared.forget(surfaceID)
             SurfaceProgressTracker.shared.forget(surfaceID)
             ActivityAssertionManager.shared.releaseAssertions(forSurface: surfaceID)
+            self?.splitPaneCoordinator.forgetOrigin(surfaceID)
             if self?.runSurfaceID == surfaceID { self?.runSurfaceID = nil }
         }
         // Update the floating queue bar whenever a surface's queue changes.

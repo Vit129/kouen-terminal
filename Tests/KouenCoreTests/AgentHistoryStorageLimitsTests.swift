@@ -299,4 +299,30 @@ final class AgentHistoryStorageLimitsTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: newest.path))
         withExtendedLifetime(live) {}
     }
+
+    func testReadVSCodeStorageSessionsSkipsOversizedFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vscode-cap-\(UUID().uuidString)")
+        let wsDir = dir.appendingPathComponent("ws-1")
+        let chatDir = wsDir.appendingPathComponent("chatSessions")
+        try FileManager.default.createDirectory(at: chatDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let sessionJSON = """
+        {"sessionId":"s1","requests":[{"message":{"text":"hello"},"response":[{"value":"world"}]}]}
+        """
+        let smallFile = chatDir.appendingPathComponent("small.json")
+        let largeFile = chatDir.appendingPathComponent("large.json")
+        try sessionJSON.write(to: smallFile, atomically: true, encoding: .utf8)
+        let padding = String(repeating: "a", count: 500)
+        try "{\"sessionId\":\"s2\",\"requests\":[{\"message\":{\"text\":\"\(padding)\"},\"response\":[{\"value\":\"ok\"}]}]}".write(to: largeFile, atomically: true, encoding: .utf8)
+
+        var cache: [String: AgentHistoryScanner.FileCacheEntry] = [:]
+        let records = AgentHistoryScanner.readVSCodeStorageSessions(
+            storageDirs: [dir],
+            fileCache: &cache,
+            maxSessionBytes: 200
+        )
+        XCTAssertEqual(records.count, 1, "oversized VS Code chat session file must be skipped")
+        XCTAssertEqual(records.first?.firstPrompt, "hello")
+    }
 }

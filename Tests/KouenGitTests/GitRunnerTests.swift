@@ -20,6 +20,28 @@ final class GitRunnerTests: XCTestCase {
         XCTAssertTrue(output?.hasPrefix("git version") == true)
     }
 
+    // MARK: - [BE-UT] GitRunner Default Timeout
+    func testGitRunnerDefaultTimeoutIsFifteenSecondsAndKillsSlowProcess() throws {
+        XCTAssertEqual(GitRunner.defaultTimeout, 15)
+
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kouen-git-timeout-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fakeGit = dir.appendingPathComponent("fake-git")
+        try "#!/bin/sh\nsleep 5\n".write(to: fakeGit, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeGit.path)
+
+        let runner = GitRunner(executablePath: fakeGit.path)
+        let start = Date()
+        let result = runner.execute(["status"], timeout: 0.25)
+        let elapsed = Date().timeIntervalSince(start)
+
+        XCTAssertFalse(result.isSuccess, "timed-out git command must fail")
+        XCTAssertLessThan(elapsed, 3.0, "timeout must kill slow git process promptly")
+    }
+
     // MARK: - [BE-IT] GitService Repository Discovery
     func testGitServiceDiscoversRepositoryAndRemote() throws {
         let fileManager = FileManager.default

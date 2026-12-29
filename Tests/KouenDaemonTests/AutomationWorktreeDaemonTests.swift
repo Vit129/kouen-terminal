@@ -359,6 +359,155 @@ final class AutomationWorktreeDaemonTests: XCTestCase {
         }
     }
 
+    private func automationSurfaceIDs(in registry: SurfaceRegistry) -> Set<String> {
+        guard case let .snapshot(snap) = registry.handle(.getSnapshot) else { return [] }
+        var ids = Set<String>()
+        for ws in snap.workspaces {
+            for session in ws.sessions where session.name == "Automation" {
+                if let leaf = session.tabs.first?.rootPane.allLeaves().first {
+                    ids.insert((leaf.activeSurfaceID ?? leaf.surfaceID).uuidString)
+                }
+            }
+        }
+        return ids
+    }
+
+    private func automationSurfaceID(in registry: SurfaceRegistry, excluding: Set<String> = []) -> String? {
+        automationSurfaceIDs(in: registry).subtracting(excluding).first
+    }
+
+    private func agentSnapshot(activity: AgentActivity) -> AgentSnapshot {
+        AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 1234, activity: activity)
+    }
+
+    private func waitForPromptDelivered(in registry: SurfaceRegistry, id: UUID, timeout: TimeInterval = 2.0) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if registry.isAutomationPromptDelivered(id) { return true }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        return registry.isAutomationPromptDelivered(id)
+    }
+
+    func testAutomationOverlapReleasesOnErroredAndExitAfterDetectionButHoldsBeforePromptOrDetection() throws {
+        let repo = try initGitRepo()
+        let registry = SurfaceRegistry(automationPromptDelay: 0.25)
+
+        guard case let .automationInfo(created?) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: nil, agent: "claude", prompt: "lifecycle", intervalMinutes: 1
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+
+        // Start run 1.
+        guard case .ok = registry.handle(.automationRunNow(id: created.id)) else {
+            return XCTFail("Expected first run to succeed")
+        }
+        let surfaceID = try XCTUnwrap(automationSurfaceID(in: registry))
+
+        // Before prompt is delivered: even if the pane reports .idle, lock must stay held.
+        registry.applyAgentChanges([surfaceID: AgentDetector.AgentDetection(primary: agentSnapshot(activity: .idle), subagents: [])])
+        if case .error = registry.handle(.automationRunNow(id: created.id)) {
+            // expected
+        } else {
+            XCTFail("Lock must not release before prompt is delivered")
+        }
+
+        // Separate registry with short prompt delay for post-delivery lifecycle checks.
+        let registry2 = SurfaceRegistry(automationPromptDelay: 0.01)
+        guard case let .automationInfo(auto2?) = registry2.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: nil, agent: "claude", prompt: "err2", intervalMinutes: 1
+        )) else { return XCTFail() }
+        let existingBeforeRun2 = automationSurfaceIDs(in: registry2)
+        guard case .ok = registry2.handle(.automationRunNow(id: auto2.id)) else { return XCTFail() }
+        let surface2 = try XCTUnwrap(automationSurfaceID(in: registry2, excluding: existingBeforeRun2))
+        XCTAssertTrue(waitForPromptDelivered(in: registry2, id: auto2.id), "prompt should be delivered before post-delivery checks")
+
+        // After prompt delivered, BEFORE agent is detected (activity == nil, sawAgent == false): must stay held.
+        if case .error = registry2.handle(.automationRunNow(id: auto2.id)) {
+            // expected
+        } else {
+            XCTFail("Lock must stay held before agent is detected")
+        }
+
+        // Agent detected as working -> still held.
+        registry2.applyAgentChanges([surface2: AgentDetector.AgentDetection(primary: agentSnapshot(activity: .working), subagents: [])])
+        if case .error = registry2.handle(.automationRunNow(id: auto2.id)) {
+            // expected
+        } else {
+            XCTFail("Lock must stay held while agent is working")
+        }
+
+        // Agent exits while pane stays open (activity == nil, sawAgent == true) -> must release.
+        registry2.applyAgentChanges([surface2: AgentDetector.AgentDetection(primary: nil, subagents: [])])
+        let afterExit = registry2.handle(.automationRunNow(id: auto2.id))
+        guard case .ok = afterExit else {
+            return XCTFail("Lock must release when detected agent exits with pane open, got \(afterExit)")
+        }
+
+        // New run ends in .errored -> must release.
+        let surface3 = try XCTUnwrap(automationSurfaceID(in: registry2, excluding: existingBeforeRun2.union([surface2])))
+        XCTAssertTrue(waitForPromptDelivered(in: registry2, id: auto2.id), "prompt should be delivered for run 3")
+        registry2.applyAgentChanges([surface3: AgentDetector.AgentDetection(primary: agentSnapshot(activity: .errored), subagents: [])])
+        let afterError = registry2.handle(.automationRunNow(id: auto2.id))
+        guard case .ok = afterError else {
+            return XCTFail("Lock must release when agent ends errored, got \(afterError)")
+        }
+    }
+
+    func testAutomationOverlapLockIsPerPaneNotTabLevel() throws {
+        let repo = try initGitRepo()
+        let registry = SurfaceRegistry(automationPromptDelay: 0.01)
+
+        guard case let .automationInfo(created?) = registry.handle(.automationCreate(
+            repoPath: repo.path, workspaceID: nil, agent: "claude", prompt: "per-pane", intervalMinutes: 1
+        )) else {
+            return XCTFail("Expected .automationInfo")
+        }
+        guard case .ok = registry.handle(.automationRunNow(id: created.id)) else { return XCTFail() }
+        let autoSurfaceID = try XCTUnwrap(automationSurfaceID(in: registry))
+        guard let autoUUID = SurfaceID(uuidString: autoSurfaceID),
+              case let .snapshot(initialSnap) = registry.handle(.getSnapshot),
+              let initialSession = initialSnap.workspaces.flatMap(\.sessions).first(where: { $0.name == "Automation" }),
+              let initialTab = initialSession.tabs.first else {
+            return XCTFail("Expected automation tab")
+        }
+
+        // Split a sibling pane in the same tab.
+        guard case .paneID = registry.handle(.newSplit(tabID: initialTab.id, paneID: initialTab.rootPane.allLeaves().first?.id, direction: .horizontal, cwd: repo.path)) else {
+            return XCTFail("Expected newSplit to succeed")
+        }
+        _ = autoUUID
+        guard case let .snapshot(snap) = registry.handle(.getSnapshot),
+              let session = snap.workspaces.flatMap(\.sessions).first(where: { $0.name == "Automation" }),
+              let allSurfaces = session.tabs.first?.rootPane.allSurfaceIDs().map(\.uuidString),
+              let siblingSurfaceID = allSurfaces.first(where: { $0 != autoSurfaceID }) else {
+            return XCTFail("Expected sibling surface")
+        }
+        XCTAssertTrue(waitForPromptDelivered(in: registry, id: created.id), "prompt should be delivered before per-pane check")
+
+        // Automation pane is working; sibling pane reports idle -> MUST NOT release lock!
+        registry.applyAgentChanges([
+            autoSurfaceID: AgentDetector.AgentDetection(primary: agentSnapshot(activity: .working), subagents: []),
+            siblingSurfaceID: AgentDetector.AgentDetection(primary: agentSnapshot(activity: .idle), subagents: []),
+        ])
+        if case .error = registry.handle(.automationRunNow(id: created.id)) {
+            // expected
+        } else {
+            XCTFail("Sibling pane reporting idle must not release automation overlap lock")
+        }
+
+        // Automation pane finishes (errored); sibling pane is still working -> MUST release lock!
+        registry.applyAgentChanges([
+            autoSurfaceID: AgentDetector.AgentDetection(primary: agentSnapshot(activity: .errored), subagents: []),
+            siblingSurfaceID: AgentDetector.AgentDetection(primary: agentSnapshot(activity: .working), subagents: []),
+        ])
+        let resp = registry.handle(.automationRunNow(id: created.id))
+        guard case .ok = resp else {
+            return XCTFail("Sibling pane working must not hold automation overlap lock, got \(resp)")
+        }
+    }
+
     func testMidFlightAbortCleansUpPreparedWorktree() throws {
         let repo = try initGitRepo()
         let registry = SurfaceRegistry()

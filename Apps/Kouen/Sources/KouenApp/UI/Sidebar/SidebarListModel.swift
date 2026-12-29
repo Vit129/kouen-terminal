@@ -155,6 +155,10 @@ final class SidebarListModel {
     private var gitStatusFetchInProgress: Set<String> = []
     private static let gitStatusTTL: TimeInterval = 60.0
 
+    private var primaryRepoCheckCache: [String: (isPrimary: Bool, checkedAt: Date)] = [:]
+    private static let primaryRepoCheckTTL: TimeInterval = 10.0
+    private static let linkedWorktreeRecheckInterval: TimeInterval = 30.0
+
     private var prInfoByDir: [String: GitHubCLIClient.PRInfo] = [:]
     private var prFetchedAt: [String: Date] = [:]
     private var prFetchInProgress: Set<String> = []
@@ -177,7 +181,6 @@ final class SidebarListModel {
         activeSessionID = newActiveSessionID
         activeWorkspaceID = newActiveWorkspaceID
 
-        registerSessionProjects()
         pruneCachesIfNeeded()
         rebuildRows()
     }
@@ -192,6 +195,9 @@ final class SidebarListModel {
         }
         if lastWorktreeFetchTime.count > 100 {
             lastWorktreeFetchTime = lastWorktreeFetchTime.filter { now.timeIntervalSince($0.value) < 300 }
+        }
+        if primaryRepoCheckCache.count > 100 {
+            primaryRepoCheckCache = primaryRepoCheckCache.filter { now.timeIntervalSince($0.value.checkedAt) < 300 }
         }
     }
 
@@ -272,8 +278,12 @@ final class SidebarListModel {
         let now = Date()
         var scans: [Task<Void, Never>] = []
         for rootPath in rootPaths {
+            // Linked worktree paths always return nil for worktreeSignature (.git is a file);
+            // once mapped to their primary repo root, recheck them less frequently.
+            let isMappedLinkedWorktree = repositoryRootsByFolder[rootPath].map { $0 != rootPath } ?? false
+            let minInterval: TimeInterval = isMappedLinkedWorktree ? Self.linkedWorktreeRecheckInterval : 3.0
             if !force, let lastFetch = lastWorktreeFetchTime[rootPath],
-               now.timeIntervalSince(lastFetch) < 3.0 { continue }
+               now.timeIntervalSince(lastFetch) < minInterval { continue }
             lastWorktreeFetchTime[rootPath] = now
             // Snapshots arrive constantly while a pane prints; only spawn git when a worktree's
             // HEAD moved, registrations changed, or a known checkout disappeared from disk.
@@ -305,6 +315,7 @@ final class SidebarListModel {
     /// Missing worktree directories are omitted by `fetchWorktrees`; registered primary
     /// projects remain in the catalog so moved repositories can still be reconciled.
     func refreshProjects() async {
+        primaryRepoCheckCache.removeAll()
         await projectStore?.syncAllWatchedCategories()
         await projectStore?.refreshProjectAvailability()
         rebuildRows()
@@ -332,9 +343,19 @@ final class SidebarListModel {
     /// which used to persist worktrees and non-repo folders as phantom projects.
     private func registerSessionProjects() {
         guard let store = projectStore else { return }
+        let now = Date()
+        let knownPaths = Set(store.projects.map(\.path))
         for session in sessions {
             let root = repoRootForSession(session)
-            if !root.isEmpty, root != "Other", WorkspaceRepositoryScanner.isPrimaryRepository(root) {
+            guard !root.isEmpty, root != "Other", !knownPaths.contains(root) else { continue }
+            if let cached = primaryRepoCheckCache[root],
+               now.timeIntervalSince(cached.checkedAt) < Self.primaryRepoCheckTTL {
+                if cached.isPrimary { store.addProject(root) }
+                continue
+            }
+            let isPrimary = WorkspaceRepositoryScanner.isPrimaryRepository(root)
+            primaryRepoCheckCache[root] = (isPrimary, now)
+            if isPrimary {
                 store.addProject(root)
             }
         }
@@ -346,6 +367,15 @@ final class SidebarListModel {
         defer { isRebuilding = false }
 
         registerSessionProjects()
+
+        // Memoize realpath lookups within a single rebuild pass.
+        var identityCache: [String: String] = [:]
+        func identity(_ path: String) -> String {
+            if let cached = identityCache[path] { return cached }
+            let resolved = ProjectStore.directoryIdentity(path)
+            identityCache[path] = resolved
+            return resolved
+        }
 
         var newRows: [SidebarSessionRow] = []
         let activeSession = sessions.first { $0.id == activeSessionID }
@@ -359,12 +389,12 @@ final class SidebarListModel {
             let availableProjects = store.projects.filter { !store.missingProjectPaths.contains($0.path) }
             let catalog = availableProjects.filter { repositoryRootsByFolder[$0.path] == nil }
             // The same resolved identity serves deduplication and active-project matching.
-            let catalogRoots = catalog.map { (project: $0, path: ProjectStore.directoryIdentity($0.path)) }
+            let catalogRoots = catalog.map { (project: $0, path: identity($0.path)) }
             var seen = Set(catalogRoots.map(\.path))
             let inferredRoots = availableProjects.compactMap { entry -> (project: ProjectEntry, path: String)? in
                 guard let root = repositoryRootsByFolder[entry.path],
                       !store.pendingReconciliationPaths.contains(entry.path) else { return nil }
-                let path = ProjectStore.directoryIdentity(root)
+                let path = identity(root)
                 guard seen.insert(path).inserted else { return nil }
                 var projected = entry
                 projected.path = root
@@ -372,7 +402,7 @@ final class SidebarListModel {
             }
             let inferred = inferredRoots.map(\.project)
             if let activeRoot {
-                let root = ProjectStore.directoryIdentity(activeRoot)
+                let root = identity(activeRoot)
                 activeProject = (catalogRoots.filter {
                     !store.pendingReconciliationPaths.contains($0.project.path) || $0.project.path == projectReveal?.path
                 } + inferredRoots)
@@ -381,7 +411,7 @@ final class SidebarListModel {
             }
             // Grouped by user-defined categories (e.g. "Personal")
             for category in store.categories {
-                let catProjects = store.projects(inCategory: category.id, revealing: projectReveal?.path)
+                let catProjects = store.projects(inCategory: category.id, revealing: projectReveal?.path, identity: identity)
                     .filter { repositoryRootsByFolder[$0.path] == nil }
                     + inferred.filter { $0.categoryID == category.id }
                 let isCollapsed = collapsedGroups.contains(category.id) && !isProjectSearchActive
@@ -401,7 +431,7 @@ final class SidebarListModel {
             }
 
             // Standalone / Uncategorized projects
-            let uncategorized = store.projects(inCategory: nil, revealing: projectReveal?.path)
+            let uncategorized = store.projects(inCategory: nil, revealing: projectReveal?.path, identity: identity)
                 .filter { repositoryRootsByFolder[$0.path] == nil }
                 + inferred.filter { $0.categoryID == nil }
             if !store.categories.isEmpty && !uncategorized.isEmpty {
@@ -413,13 +443,15 @@ final class SidebarListModel {
         } else {
             // Standalone repos without groups: render directly as project headers
             var seenProjects = Set<String>()
+            let activeIdentity = activeRoot.map(identity)
             for session in sessions {
                 let sessionPath = repoRootForSession(session)
                 let rootPath = repositoryRootsByFolder[sessionPath] ?? sessionPath
+                let rootIdentity = identity(rootPath)
                 guard !rootPath.isEmpty, rootPath != "Other",
-                      seenProjects.insert(ProjectStore.directoryIdentity(rootPath)).inserted else { continue }
+                      seenProjects.insert(rootIdentity).inserted else { continue }
                 let entry = ProjectEntry(path: rootPath, categoryID: nil)
-                if let activeRoot, ProjectStore.directoryIdentity(activeRoot) == ProjectStore.directoryIdentity(rootPath) {
+                if let activeIdentity, activeIdentity == rootIdentity {
                     activeProject = entry
                 }
                 appendProjectAndSessions(entry, into: &newRows)

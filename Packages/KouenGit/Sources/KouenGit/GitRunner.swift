@@ -4,6 +4,7 @@ import KouenCore
 /// Safe, timed Git execution wrapper ensuring proper pipe-draining and timeout boundaries.
 public final class GitRunner: Sendable {
     public static let shared = GitRunner()
+    public static let defaultTimeout: TimeInterval = 15
 
     public let gitExecutableURL: URL
 
@@ -26,7 +27,7 @@ public final class GitRunner: Sendable {
     public func execute(
         _ args: [String],
         in directory: String? = nil,
-        timeout: TimeInterval? = 15
+        timeout: TimeInterval? = GitRunner.defaultTimeout
     ) -> GitResult {
         var finalArgs: [String] = []
         if let directory, !directory.isEmpty {
@@ -47,7 +48,7 @@ public final class GitRunner: Sendable {
     public func executeOutput(
         _ args: [String],
         in directory: String? = nil,
-        timeout: TimeInterval? = 15
+        timeout: TimeInterval? = GitRunner.defaultTimeout
     ) -> String? {
         let res = execute(args, in: directory, timeout: timeout)
         guard res.isSuccess else { return nil }

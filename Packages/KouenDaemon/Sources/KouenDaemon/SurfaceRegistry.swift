@@ -75,8 +75,13 @@ public final class SurfaceRegistry: @unchecked Sendable {
     private let precheckGroup = DispatchGroup()
     private var hookExecutor: DaemonCommandExecutor?
     private let hookExecutionHelper: HookExecutor
+    private struct ActiveAutomationRun {
+        let surfaceID: String
+        var promptDelivered: Bool = false
+        var sawAgent: Bool = false
+    }
     private var inFlightAutomationIDs: Set<UUID> = []
-    private var activeAutomationSurfaceByID: [UUID: String] = [:]
+    private var activeAutomationRuns: [UUID: ActiveAutomationRun] = [:]
     private let automationPromptDelay: TimeInterval
     private let computeDirtyTree: @Sendable (String) -> Bool
     /// Invoked after every layout commit with the new revision. `DaemonServer` uses
@@ -726,9 +731,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
                     idleInterval: idleWindow
                 ) {
                     let response = self.handle(.send(surfaceID: surfaceID, text: prompt + "\n", origin: .automation))
-                    if case let .error(message) = response {
-                        self.automationStore.recordRun(id: automationID, status: "error: \(message)")
-                    }
+                    self.recordAutomationPromptResult(automationID: automationID, surfaceID: surfaceID, response: response)
                     return
                 }
 
@@ -738,9 +741,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
                     self.log(msg)
                     fputs(msg + "\n", kouenStderr)
                     let response = self.handle(.send(surfaceID: surfaceID, text: prompt + "\n", origin: .automation))
-                    if case let .error(message) = response {
-                        self.automationStore.recordRun(id: automationID, status: "error: \(message)")
-                    }
+                    self.recordAutomationPromptResult(automationID: automationID, surfaceID: surfaceID, response: response)
                     return
                 }
 
@@ -2161,6 +2162,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
             editor.setAgent(snapshot, forSurfaceKey: surfaceKey)
             editor.setSubagents(detection.subagents, forSurfaceKey: surfaceKey)
             if let snapshot {
+                for (id, run) in activeAutomationRuns where run.surfaceID == surfaceKey {
+                    activeAutomationRuns[id]?.sawAgent = true
+                }
                 updateRecoveryForLiveAgentLocked(surfaceKey: surfaceKey, snapshot: snapshot)
             } else if !isShuttingDown, sessions[surfaceKey] != nil,
                       var info = editor.surfaceRecovery(forSurfaceKey: surfaceKey),
@@ -2470,6 +2474,52 @@ public final class SurfaceRegistry: @unchecked Sendable {
             .sessions.flatMap { $0.tabs }
             .first(where: { $0.id == match.tabID })?
             .agent?.activity.rawValue
+    }
+
+    /// Per-pane agent activity for `surfaceKey`, isolated from sibling panes in the same tab.
+    /// Caller must hold `lock`.
+    private func paneAgentActivityLocked(forSurfaceKey surfaceKey: String) -> AgentActivity? {
+        guard let match = editor.tab(forSurfaceKey: surfaceKey) else { return nil }
+        return editor.snapshot.workspaces
+            .first(where: { $0.id == match.workspaceID })?
+            .sessions.flatMap { $0.tabs }
+            .first(where: { $0.id == match.tabID })?
+            .paneAgents?[surfaceKey]?.activity
+    }
+
+    func setSurfaceCommandForTesting(_ command: String, surfaceID: String) {
+        lock.lock()
+        surfaceCommands[surfaceID] = command
+        lock.unlock()
+    }
+
+    func hasSurfaceCommandForTesting(_ surfaceID: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return surfaceCommands[surfaceID] != nil
+    }
+
+    func isAutomationPromptDelivered(_ id: UUID) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return activeAutomationRuns[id]?.promptDelivered ?? false
+    }
+
+    private func recordAutomationPromptResult(automationID: UUID, surfaceID: String, response: IPCResponse) {
+        if case let .error(message) = response {
+            automationStore.recordRun(id: automationID, status: "error: \(message)")
+            lock.lock()
+            if activeAutomationRuns[automationID]?.surfaceID == surfaceID {
+                activeAutomationRuns.removeValue(forKey: automationID)
+            }
+            lock.unlock()
+            return
+        }
+        lock.lock()
+        if activeAutomationRuns[automationID]?.surfaceID == surfaceID {
+            activeAutomationRuns[automationID]?.promptDelivered = true
+        }
+        lock.unlock()
     }
 
     public func refreshSurfaceMetadata() {
@@ -3656,7 +3706,9 @@ public final class SurfaceRegistry: @unchecked Sendable {
             // The RealPty (and its ScrollbackFile) is gone in that case, so this can't be resurrected.
             try? FileManager.default.removeItem(at: KouenPaths.scrollbackFileURL(forSurfaceID: surfaceID))
             stopPipe(surfaceID: surfaceID)
-            activeAutomationSurfaceByID = activeAutomationSurfaceByID.filter { $0.value != surfaceID }
+            surfaceCommands.removeValue(forKey: surfaceID)
+            AgentDetector.unregisterRootPID(forSurfaceKey: surfaceID)
+            activeAutomationRuns = activeAutomationRuns.filter { $0.value.surfaceID != surfaceID }
             // Drop per-surface state (monitors, verification output, human writes), else it leaks across tab/session/pane churn.
             monitorLock.lock()
             pruneSurfaceStateLocked(surfaceID: surfaceID)
@@ -3946,7 +3998,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
         guard let session, sessions[surfaceID] === session else { lock.unlock(); return }
         sessions.removeValue(forKey: surfaceID)
         surfaceCommands.removeValue(forKey: surfaceID)
-        activeAutomationSurfaceByID = activeAutomationSurfaceByID.filter { $0.value != surfaceID }
+        activeAutomationRuns = activeAutomationRuns.filter { $0.value.surfaceID != surfaceID }
         monitorLock.lock()
         pruneSurfaceStateLocked(surfaceID: surfaceID)
         pruneStaleDirtyTreeCacheLocked()
@@ -4041,20 +4093,33 @@ public final class SurfaceRegistry: @unchecked Sendable {
 
     private func isAutomationActiveLocked(_ id: UUID) -> Bool {
         if inFlightAutomationIDs.contains(id) { return true }
-        if let surfaceID = activeAutomationSurfaceByID[id] {
-            if sessions[surfaceID] == nil {
-                activeAutomationSurfaceByID.removeValue(forKey: id)
-                return false
+        guard var run = activeAutomationRuns[id] else { return false }
+        if sessions[run.surfaceID] == nil {
+            activeAutomationRuns.removeValue(forKey: id)
+            return false
+        }
+        // Keep the overlap lock during startup until the prompt has been delivered.
+        guard run.promptDelivered else { return true }
+        // Read per-pane activity so a sibling pane's agent in the same tab cannot release or hold this lock.
+        switch paneAgentActivityLocked(forSurfaceKey: run.surfaceID) {
+        case .idle, .errored:
+            activeAutomationRuns.removeValue(forKey: id)
+            return false
+        case .working, .awaiting:
+            if !run.sawAgent {
+                run.sawAgent = true
+                activeAutomationRuns[id] = run
             }
-            // Release overlap lock once the agent finishes and returns to idle so
-            // subsequent scheduled runs aren't skipped indefinitely while the pane stays open.
-            if agentActivityString(forSurfaceKey: surfaceID) == "idle" {
-                activeAutomationSurfaceByID.removeValue(forKey: id)
+            return true
+        case nil:
+            // Only release when the agent was previously detected on this pane and has now exited;
+            // hold during startup before first detection.
+            if run.sawAgent {
+                activeAutomationRuns.removeValue(forKey: id)
                 return false
             }
             return true
         }
-        return false
     }
 
     public func tickAutomations(now: Date = Date()) {
@@ -4238,7 +4303,7 @@ public final class SurfaceRegistry: @unchecked Sendable {
             return false
         }
         let surfaceID = (leaf.activeSurfaceID ?? leaf.surfaceID).uuidString
-        activeAutomationSurfaceByID[automation.id] = surfaceID
+        activeAutomationRuns[automation.id] = ActiveAutomationRun(surfaceID: surfaceID)
         let settings = KouenSettings.load()
         let resolvedAgent: String
         if automation.agent.lowercased() == "auto" {

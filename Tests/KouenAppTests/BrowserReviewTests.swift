@@ -245,6 +245,178 @@ final class BrowserReviewTests: XCTestCase {
         XCTAssertNotNil(captured?.styles?["color"])
     }
 
+    func testElementPickerClearsStaleRefAcrossFramesWhenStartingNewPick() {
+        let pane = BrowserPaneView(url: URL(string: "about:blank")!, paneID: UUID())
+        defer { pane.prepareForDisposal() }
+
+        let html = """
+        <html><body>
+          <h1 id="main-target">Main Heading</h1>
+          <iframe id="frame-a" srcdoc="<html><body><p id='target-a'>Frame A</p></body></html>"></iframe>
+          <iframe id="frame-b" srcdoc="<html><body><p id='target-b'>Frame B</p></body></html>"></iframe>
+        </body></html>
+        """
+        pane.webView.loadHTMLString(html, baseURL: URL(string: "https://example.com/frames"))
+
+        let done = expectation(description: "all three picks verified")
+
+        func pollJS(_ script: String, until check: @escaping (Any?) -> Bool, timeout: TimeInterval = 6, then next: @escaping (Any?) -> Void) {
+            let deadline = Date().addingTimeInterval(timeout)
+            func step() {
+                pane.webView.evaluateJavaScript(script) { result, _ in
+                    if check(result) {
+                        next(result)
+                    } else if Date() < deadline {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { step() }
+                    } else {
+                        XCTFail("Timed out waiting for JS condition; last=\(String(describing: result))")
+                        done.fulfill()
+                    }
+                }
+            }
+            step()
+        }
+
+        // Wait until main + both iframes have injected the picker script.
+        pollJS(
+            """
+            (() => {
+              const fa = document.getElementById('frame-a');
+              const fb = document.getElementById('frame-b');
+              return Boolean(
+                typeof window.__kouenSetElementPickerEnabled === 'function' &&
+                fa && fa.contentDocument && fa.contentDocument.getElementById('target-a') &&
+                fb && fb.contentDocument && fb.contentDocument.getElementById('target-b')
+              );
+            })()
+            """,
+            until: { $0 as? Bool == true }
+        ) { _ in
+            // 1. Pick in frame-a.
+            var pickedA = false
+            pane.onRequestCommentForTest = { _ in pickedA = true }
+            pane.designModeButton.performClick(nil)
+            pollJS(
+                """
+                (() => {
+                  const fa = document.getElementById('frame-a');
+                  return Boolean(fa && fa.contentDocument.getElementById('__kouenDesignOverlay'));
+                })()
+                """,
+                until: { $0 as? Bool == true }
+            ) { _ in
+                pane.webView.evaluateJavaScript(
+                    "document.getElementById('frame-a').contentDocument.getElementById('target-a').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));"
+                ) { _, _ in
+                    // Wait for selection callback + overlay teardown.
+                    pollJS(
+                        "Boolean(!document.getElementById('__kouenDesignOverlay') && document.getElementById('frame-a').contentDocument.querySelectorAll('[data-kouen-design-ref]').length === 1)",
+                        until: { pickedA && ($0 as? Bool == true) }
+                    ) { _ in
+                        // 2. Start a new pick and select in main frame; frame-a marker must be cleared.
+                        var pickedMain = false
+                        pane.onRequestCommentForTest = { _ in pickedMain = true }
+                        pane.designModeButton.performClick(nil)
+                        pollJS(
+                            "Boolean(document.getElementById('__kouenDesignOverlay'))",
+                            until: { $0 as? Bool == true }
+                        ) { _ in
+                            pane.webView.evaluateJavaScript(
+                                "document.getElementById('main-target').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));"
+                            ) { _, _ in
+                                pollJS(
+                                    "Boolean(!document.getElementById('__kouenDesignOverlay'))",
+                                    until: { pickedMain && ($0 as? Bool == true) }
+                                ) { _ in
+                                    pane.webView.evaluateJavaScript(
+                                        """
+                                        (() => {
+                                          window.__kouenApplyElementStyle('color', 'rgb(1, 2, 3)');
+                                          const fa = document.getElementById('frame-a').contentDocument;
+                                          const fb = document.getElementById('frame-b').contentDocument;
+                                          return {
+                                            mainRefs: document.querySelectorAll('[data-kouen-design-ref]').length,
+                                            frameARefs: fa.querySelectorAll('[data-kouen-design-ref]').length,
+                                            frameBRefs: fb.querySelectorAll('[data-kouen-design-ref]').length,
+                                            mainColor: document.getElementById('main-target').style.color,
+                                            frameAColor: fa.getElementById('target-a').style.color
+                                          };
+                                        })()
+                                        """
+                                    ) { result, _ in
+                                        let dict = result as? [String: Any]
+                                        XCTAssertEqual(dict?["mainRefs"] as? Int, 1, "current pick in main frame must keep its marker")
+                                        XCTAssertEqual(dict?["frameARefs"] as? Int, 0, "stale marker in frame-a must be cleared")
+                                        XCTAssertEqual(dict?["frameBRefs"] as? Int, 0)
+                                        XCTAssertEqual(dict?["mainColor"] as? String, "rgb(1, 2, 3)")
+                                        XCTAssertEqual(dict?["frameAColor"] as? String, "", "live style edit must not touch previously picked frame-a element")
+
+                                        // 3. Pick in frame-a again, then start a new pick and select in frame-b.
+                                        var pickedA2 = false
+                                        pane.onRequestCommentForTest = { _ in pickedA2 = true }
+                                        pane.designModeButton.performClick(nil)
+                                        pollJS(
+                                            "Boolean(document.getElementById('frame-a').contentDocument.getElementById('__kouenDesignOverlay'))",
+                                            until: { $0 as? Bool == true }
+                                        ) { _ in
+                                            pane.webView.evaluateJavaScript(
+                                                "document.getElementById('frame-a').contentDocument.getElementById('target-a').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));"
+                                            ) { _, _ in
+                                                pollJS(
+                                                    "Boolean(!document.getElementById('__kouenDesignOverlay'))",
+                                                    until: { pickedA2 && ($0 as? Bool == true) }
+                                                ) { _ in
+                                                    var pickedB = false
+                                                    pane.onRequestCommentForTest = { _ in pickedB = true }
+                                                    pane.designModeButton.performClick(nil)
+                                                    pollJS(
+                                                        "Boolean(document.getElementById('frame-b').contentDocument.getElementById('__kouenDesignOverlay'))",
+                                                        until: { $0 as? Bool == true }
+                                                    ) { _ in
+                                                        pane.webView.evaluateJavaScript(
+                                                            "document.getElementById('frame-b').contentDocument.getElementById('target-b').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));"
+                                                        ) { _, _ in
+                                                            pollJS(
+                                                                "Boolean(!document.getElementById('__kouenDesignOverlay'))",
+                                                                until: { pickedB && ($0 as? Bool == true) }
+                                                            ) { _ in
+                                                                pane.webView.evaluateJavaScript(
+                                                                    """
+                                                                    (() => {
+                                                                      const fa = document.getElementById('frame-a').contentDocument;
+                                                                      const fb = document.getElementById('frame-b').contentDocument;
+                                                                      return {
+                                                                        mainRefs: document.querySelectorAll('[data-kouen-design-ref]').length,
+                                                                        frameARefs: fa.querySelectorAll('[data-kouen-design-ref]').length,
+                                                                        frameBRefs: fb.querySelectorAll('[data-kouen-design-ref]').length
+                                                                      };
+                                                                    })()
+                                                                    """
+                                                                ) { res2, _ in
+                                                                    let d2 = res2 as? [String: Any]
+                                                                    XCTAssertEqual(d2?["mainRefs"] as? Int, 0)
+                                                                    XCTAssertEqual(d2?["frameARefs"] as? Int, 0, "stale marker in frame-a must be cleared when picking in frame-b")
+                                                                    XCTAssertEqual(d2?["frameBRefs"] as? Int, 1, "current pick in frame-b must keep its marker")
+                                                                    done.fulfill()
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        wait(for: [done], timeout: 15)
+    }
+
     func testDraftBatchesTextAndDOMElementPinInOnePrompt() {
         let draft = BrowserReviewDraft()
         draft.beginComment(selection: BrowserReviewSelection(

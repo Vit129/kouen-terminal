@@ -33,14 +33,13 @@ final class ThemeService {
             applyTerminalIdentity(to: host)
             pushBorderColors(to: host)
         }
-        NotificationCenter.default.post(
-            name: NotificationBus.shared.snapshotChanged,
-            object: nil,
-            userInfo: [
-                "revision": coord.snapshot.revision,
-                "structureChanged": false,
-                "chromeChanged": true,
-            ]
+        NotificationBus.shared.postSnapshotChanged(
+            SnapshotChangedPayload(
+                revision: coord.snapshot.revision,
+                structureChanged: false,
+                metadataOnly: true,
+                chromeChanged: true
+            )
         )
     }
 

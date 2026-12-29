@@ -226,6 +226,50 @@ final class AgentHistoryIncrementalTests: XCTestCase {
         XCTAssertFalse(result.append)
         XCTAssertGreaterThan(result.cursor.offset, 0)
     }
+
+    func testIndexSessionsBatchSkipsStaleItemAndIndexesValidItem() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let staleFile = dir.appendingPathComponent("stale.jsonl")
+        let validFile = dir.appendingPathComponent("valid.jsonl")
+        let staleContent = "{\"message\":{\"role\":\"user\",\"content\":\"staleneedle\"}}\n"
+        let validContent = "{\"message\":{\"role\":\"user\",\"content\":\"validbatchneedle\"}}\n"
+        try staleContent.write(to: staleFile, atomically: true, encoding: .utf8)
+        try validContent.write(to: validFile, atomically: true, encoding: .utf8)
+
+        let db = AgentHistoryFTSIndex(dbPath: dir.appendingPathComponent("index.sqlite").path)
+        let now = Date()
+        var staleItem = AgentHistoryFTSIndex.SessionIndexItem(
+            sessionID: "stale-session",
+            transcriptPath: staleFile.path,
+            mtime: now,
+            fileSize: staleContent.utf8.count + 999, // mismatch simulates file changing mid-index
+            title: "Stale",
+            firstPrompt: "stale",
+            fullTranscript: "",
+            agentName: AgentKind.claudeCode.displayName
+        )
+        staleItem.incrementalJSONL = true
+
+        var validItem = AgentHistoryFTSIndex.SessionIndexItem(
+            sessionID: "valid-session",
+            transcriptPath: validFile.path,
+            mtime: now,
+            fileSize: validContent.utf8.count,
+            title: "Valid",
+            firstPrompt: "valid",
+            fullTranscript: "",
+            agentName: AgentKind.claudeCode.displayName
+        )
+        validItem.incrementalJSONL = true
+
+        db.indexSessionsBatch([staleItem, validItem])
+
+        XCTAssertTrue(db.searchRanked(query: "staleneedle").isEmpty, "stale item must be skipped")
+        XCTAssertFalse(db.searchRanked(query: "validbatchneedle").isEmpty, "valid item in the same batch must still be indexed")
+    }
     #endif
 }
 #endif
