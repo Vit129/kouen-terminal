@@ -188,20 +188,44 @@ final class PaletteSearchTests: XCTestCase {
         XCTAssertEqual(note("/Users/me", [])?.hasPrefix("Only file names"), true, "an empty list must say why")
         XCTAssertEqual(note("/Users/me", hasFiles: true, [])?.hasPrefix("Only file names"), true)
         XCTAssertEqual(note("/Users/me/app", nil), "Searching…")
-        XCTAssertEqual(note("/Users/me/app", []), "No file name or text matches.")
+        XCTAssertEqual(note("/Users/me/app", [])?.hasPrefix("No file name or text matches."), true)
         XCTAssertNil(note("/Users/me/app", hasFiles: true, []))
 
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try "one\nif login ok\n".write(to: root.appendingPathComponent("auth.ts"), atomically: true, encoding: .utf8)
-        let found = await FileTreeTextSearch.matches(query: "login", root: root.path)
+        let found = await FileTreeTextSearch.matches(query: "login", root: root.path, hidden: .init())
         XCTAssertEqual(found?.map { "\($0.relativePath):\($0.line)" }, ["auth.ts:2"])
 
-        let overtaken = Task { await FileTreeTextSearch.matches(query: "login", root: root.path) }
+        let overtaken = Task { await FileTreeTextSearch.matches(query: "login", root: root.path, hidden: .init()) }
         overtaken.cancel()
         let stale = await overtaken.value
         XCTAssertNil(stale, "newer typing must not be replaced by older results")
+    }
+
+    /// The tree listed `.claude/…/notes.md`, but searching its text found nothing.
+    func testTreeTextSearchReadsTheHiddenFilesTheTreeShows() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for path in ["a.md", ".notes", ".claude/notes.md", ".claude/.draft", ".git/config", "node_modules/x.js"] {
+            let file = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try "login\n".write(to: file, atomically: true, encoding: .utf8)
+        }
+        func found(files: Bool, folders: Bool) async -> [String] {
+            let options = FileTreeScanOptions(showsHiddenFiles: files, showsHiddenFolders: folders)
+            return await (FileTreeTextSearch.matches(query: "login", root: root.path, hidden: options) ?? [])
+                .map(\.relativePath).filter { !$0.hasPrefix("node_modules") }.sorted()
+        }
+        let none = await found(files: false, folders: false)
+        let files = await found(files: true, folders: false)
+        let folders = await found(files: false, folders: true)
+        let all = await found(files: true, folders: true)
+        XCTAssertEqual(none, ["a.md"])
+        XCTAssertEqual(files, [".notes", "a.md"])
+        XCTAssertEqual(folders, [".claude/notes.md", "a.md"])
+        XCTAssertEqual(all, [".claude/.draft", ".claude/notes.md", ".notes", "a.md"])
     }
 
     func testProjectsAndFoldersLeaveOutWhatIsOpenOrListed() {

@@ -425,9 +425,11 @@ struct FileTreeSwiftUIView: View {
         // different branches sharing the same rootPath.
         .task(id: taskID) { await loadRoot() }
         .task(id: "\(taskID)|search|\(trimmedSearchText)") { await loadSearchResults(query: trimmedSearchText) }
-        .task(id: "\(rootPath)|text|\(trimmedSearchText)") {
+        .task(id: "\(taskID)|text|\(trimmedSearchText)") {
             textMatches = nil
-            if let found = await FileTreeTextSearch.matches(query: trimmedSearchText, root: rootPath) { textMatches = found }
+            if let found = await FileTreeTextSearch.matches(
+                query: trimmedSearchText, root: rootPath, hidden: scanOptions
+            ) { textMatches = found }
         }
         // FSEvents live watcher: per-task instance so an outgoing task's stopWatching()
         // can never cancel a newly-started session's watcher.

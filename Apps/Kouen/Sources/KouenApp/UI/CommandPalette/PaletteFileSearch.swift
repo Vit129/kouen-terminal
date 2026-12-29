@@ -48,12 +48,15 @@ enum PaletteFileSearch {
     }
 
     /// Cancelling the calling task stops the process, so typing never leaves searches running.
-    static func contents(matching query: String, isRegex: Bool, root: String, limit: Int) async -> [PaletteGrepMatch] {
+    static func contents(
+        matching query: String, isRegex: Bool, root: String, limit: Int, hidden: FileTreeScanOptions = .init()
+    ) async -> [PaletteGrepMatch] {
         let ripgrep = ["/opt/homebrew/bin/rg", "/usr/local/bin/rg", "/usr/bin/rg"]
             .first { FileManager.default.fileExists(atPath: $0) }
         let arguments = if ripgrep != nil {
             ["--line-number", "--column", "--no-heading", "--color=never", "--max-columns=400", "--max-columns-preview"]
                 + (isRegex ? [] : ["--fixed-strings", "--smart-case"])
+                + hiddenArguments(hidden)
                 + ["--max-count=\(limit)", "-e", query, "."]
         } else {
             [isRegex ? "-rnI" : "-rnIF", "-e", query, "."]
@@ -64,6 +67,13 @@ enum PaletteFileSearch {
         // 1 is "no match"; 2 comes with matches when only some files could not be read.
         guard result.exitCode == 0 || result.exitCode == 2 || result.isTimedOut else { return [] }
         return PaletteSearchLogic.grepMatches(output: result.stdout, root: root, limit: limit)
+    }
+
+    /// Files Git ignores stay out either way.
+    private static func hiddenArguments(_ options: FileTreeScanOptions) -> [String] {
+        guard options.showsHiddenFiles || options.showsHiddenFolders else { return [] }
+        let folders = [".git", "node_modules", ".build", "DerivedData"] + (options.showsHiddenFolders ? [] : [".*/"])
+        return ["--hidden"] + folders.flatMap { ["-g", "!\($0)"] }
     }
 }
 

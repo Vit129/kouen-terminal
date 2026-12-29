@@ -26,15 +26,20 @@ enum FileTreeTextSearch {
             return "Only file names are searched here. To search text, choose a project in the folder menu above."
         }
         guard let matches else { return "Searching…" }
-        return hasFiles || !matches.isEmpty ? nil : "No file name or text matches."
+        return hasFiles || !matches.isEmpty ? nil
+            : "No file name or text matches. Text in files that Git ignores is not searched."
     }
 
     /// Nil when newer typing took over. Names appear first; this waits until typing stops.
-    static func matches(query: String, root: String) async -> [PaletteGrepMatch]? {
+    /// Reads the hidden files the tree shows, no others.
+    static func matches(query: String, root: String, hidden: FileTreeScanOptions) async -> [PaletteGrepMatch]? {
         guard canSearch(query, root: root) else { return [] }
         guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return nil }
-        let found = await PaletteFileSearch.contents(matching: query, isRegex: false, root: root, limit: limit)
-        return Task.isCancelled ? nil : found
+        let found = await PaletteFileSearch.contents(
+            matching: query, isRegex: false, root: root, limit: limit, hidden: hidden
+        )
+        guard !Task.isCancelled else { return nil }
+        return hidden.showsHiddenFiles ? found : found.filter { !$0.filename.hasPrefix(".") }
     }
 }
 
