@@ -105,10 +105,22 @@ Steps, each usable alone and shipped alone:
 | 1 | Task names on tabs | Built, not yet used |
 | 2 | Sidebar grouped by project with task names; idle projects take one row | In progress |
 | 3 | "N need you" panel: answer from any tab, oldest first | In progress |
-| Review point | Use steps 1-3 for about a week, then decide on the rest | |
-| 4 | File preview and Review move to the right as one side panel; full size button; tab strip removed | Not approved to build |
-| 5 | File and Review can be pulled out as panes equal to a terminal | Not approved to build |
-| 6 | Browser joins the side panel | Not approved to build |
+| 4 | File preview and Changes move to the right as one side panel with a full-size button; the tab strip becomes a title of the current session | In progress |
+| 5 | Files and Changes can be pulled out as a column as wide as a terminal | In progress |
+| 6 | Browser joins the side panel and can be pulled out as a pane | In progress |
+
+Steps 4-6 sit behind one setting, `sessionFirstLayout` (Settings › Appearance, off by default, read once at launch), so the old layout stays one click away while the new one is tried.
+
+### Side panel (steps 4-6)
+
+- Three sections: Files, Changes, Browser. Each lives in exactly one place at a time: the side panel (default), its own column, or full size over the terminals.
+- Row order, left to right: terminals, pulled-out columns, side panel. The side panel opens at 40% width, a pulled-out column takes the same width as the terminal area, and the terminals keep at least 320 pt.
+- When there is no room for all of them, the side panel gives way first and its sections stay one click away. Terminals never shrink below their minimum.
+- Every section header has the same buttons in the same order: pull out or put back, full size or restore, close. Escape does not leave full size, because terminals and vi editing use it.
+- More than five open files, or a panel narrower than 420 pt, turns the file tabs into one drop-down that names the current file; files with the same name show their folder.
+- Placement and open items belong to the session. Switching sessions restores them; moving a section never reloads a page, loses unsaved text or drops a review comment.
+- Terminals keep running at full size behind a full-size section; they are hidden, not closed.
+- With the tab strip gone, everything it offered has another home: rename, pin, split, close and close others in the sidebar row's context menu, new session on the project row, reorder by dragging the sidebar row. The next/previous and number shortcuts do not change.
 
 ## Avoid
 - System accent blue in chrome
