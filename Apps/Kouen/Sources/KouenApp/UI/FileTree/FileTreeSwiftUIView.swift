@@ -1342,7 +1342,10 @@ final class BranchSwitchHelper: NSObject {
             GitRunner.shared.execute(args, in: dir, timeout: timeout)
         },
         notify: @escaping @MainActor (String) -> Void = { DisplayMessage.show($0) },
-        onSuccess: @escaping @MainActor () -> Void = { SessionCoordinator.shared.syncFromDaemon() }
+        onSuccess: @escaping @MainActor () -> Void = {
+            NotificationCenter.default.post(name: .fileTreeDidChange, object: nil)
+            SessionCoordinator.shared.syncFromDaemon()
+        }
     ) {
         Task.detached(priority: .userInitiated) {
             let res = execute(["checkout", branch], rootPath, Self.checkoutTimeout)
