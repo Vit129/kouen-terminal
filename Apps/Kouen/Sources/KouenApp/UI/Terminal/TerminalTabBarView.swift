@@ -119,7 +119,14 @@ final class TerminalTabBarView: NSView {
         super.mouseUp(with: event)
     }
 
+    /// Loads start here, where the tab list changes, never from a SwiftUI body.
+    private func refreshAgentTitles() {
+        AgentTaskTitleStore.shared.refresh(
+            tabs: SessionCoordinator.shared.snapshot.workspaces.flatMap(\.sessions).flatMap(\.tabs))
+    }
+
     func reload(tabs: [Tab], activeTabID: TabID?, activeSessionID: SessionID? = nil, sessionPersistent: Bool = false) {
+        refreshAgentTitles()
         if model.tabs != tabs { model.tabs = tabs }
         if model.activeTabID != activeTabID { model.activeTabID = activeTabID }
         if model.activeSessionID != activeSessionID { model.activeSessionID = activeSessionID }
@@ -128,6 +135,7 @@ final class TerminalTabBarView: NSView {
     }
 
     func refreshMetadata(tabs: [Tab], activeTabID: TabID?, activeSessionID: SessionID? = nil, sessionPersistent: Bool = false) {
+        refreshAgentTitles()
         let currentIDs = model.tabs.map(\.id)
         let newIDs = tabs.map(\.id)
         if currentIDs != newIDs {
@@ -135,7 +143,9 @@ final class TerminalTabBarView: NSView {
             return
         }
 
+        // `isStableEqual` ignores pane recovery records, so compare the agent sessions too.
         guard !tabs.isStableEqual(to: model.tabs)
+            || tabs.map(SessionNameLogic.agentSession) != model.tabs.map(SessionNameLogic.agentSession)
             || activeTabID != model.activeTabID
             || activeSessionID != model.activeSessionID
             || sessionPersistent != model.sessionPersistent
@@ -525,7 +535,7 @@ private struct TabPillView: View {
         let _ = model.chromeEpoch
         let c = KouenDesign.chrome
         let foreground = isActive || isHovered ? c.textPrimary : c.textSecondary
-        let branch = tab.gitBranch?.isEmpty == false ? tab.gitBranch : nil
+        let name = tabSessionName(tab)
 
         HStack(spacing: KouenDesign.Spacing.xs) {
             workingDot
@@ -560,14 +570,14 @@ private struct TabPillView: View {
             }
 
             VStack(alignment: .leading, spacing: -1) {
-                Text(tabDisplayTitle(tab))
-                    .font(.system(size: 12, weight: branch == nil ? .medium : .semibold))
+                Text(name.title)
+                    .font(.system(size: 12, weight: name.subtitle == nil ? .medium : .semibold))
                     .foregroundStyle(Color(foreground))
                     .lineLimit(1)
                     .truncationMode(.tail)
 
-                if let branch {
-                    Text("⎇ \(branch)")
+                if let subtitle = name.subtitle {
+                    Text(subtitle)
                         .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(Color(c.textTertiary))
                         .lineLimit(1)
@@ -658,6 +668,7 @@ private struct TabPillView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tab_item_tabBar")
         .accessibilityAddTraits(isActive ? .isSelected : [])
+        .help(name.help)
         .onHover { hovered in
             isHovered = hovered
         }
@@ -902,23 +913,17 @@ enum TabMenuSplitAction {
 }
 
 @MainActor
+func tabSessionName(
+    _ tab: Tab,
+    manuallyRenamedTabIDs: Set<TabID> = SessionCoordinator.shared.manuallyRenamedTabIDs,
+    titles: AgentTaskTitleStore = .shared
+) -> SessionName {
+    SessionNameLogic.name(for: tab, isUserNamed: manuallyRenamedTabIDs.contains(tab.id), agentTitle: titles.title(for: tab))
+}
+
+@MainActor
 func tabDisplayTitle(_ tab: Tab, manuallyRenamedTabIDs: Set<TabID> = SessionCoordinator.shared.manuallyRenamedTabIDs) -> String {
-    let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
-    if manuallyRenamedTabIDs.contains(tab.id), !title.isEmpty {
-        return title
-    }
-
-    if let parentRepo = tab.parentRepoPath?.trimmingCharacters(in: .whitespacesAndNewlines),
-       !parentRepo.isEmpty {
-        return ProjectGroupResolver.projectGroupDisplayName(forRootPath: parentRepo)
-    }
-
-    let cwd = tab.cwd.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !cwd.isEmpty {
-        return ProjectGroupResolver.projectGroupDisplayName(forRootPath: cwd)
-    }
-
-    return title.isEmpty ? "Shell" : title
+    tabSessionName(tab, manuallyRenamedTabIDs: manuallyRenamedTabIDs).title
 }
 
 @MainActor
