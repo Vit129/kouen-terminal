@@ -12,7 +12,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
     private var pasteboardCountAtMouseDown: Int = NSPasteboard.general.changeCount
 
     // Coordinators — initialized in viewDidLoad once views exist.
-    private let sessionFirstLayout = SessionCoordinator.shared.settings.sessionFirstLayout
+    private let sessionFirstLayout = SidebarSessionRowMenu.sessionFirstAtLaunch
     private var filePreview: FilePreviewCoordinator!
     private var paneLifecycle: PaneLifecycleManager!
     private var sideBrowserHost: SideBrowserHost?
@@ -162,7 +162,12 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         NotificationCenter.default.addObserver(self, selector: #selector(viNextBufferCommand(_:)), name: .viNextBufferCommand, object: nil)
         installCopySelectionToast()
         reloadTabBar()
-        let initialTab = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab
+        let snapshot = SessionCoordinator.shared.snapshot
+        let initialTab = snapshot.activeWorkspace?.activeTab
+        // Without the sessions of the launch, the first new one would not count as new.
+        filePreview.workbench?.pruneStates(keepingTabIDs: Set(
+            snapshot.workspaces.flatMap(\.sessions).flatMap(\.tabs).map(\.id.uuidString)
+        ))
         sideBrowserHost?.prepareForTabSwitch(to: initialTab)
         filePreview.switchToTab(tabID: initialTab?.id.uuidString)
         filePreview.restoreEditorState()

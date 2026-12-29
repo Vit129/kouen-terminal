@@ -70,6 +70,10 @@ struct ReviewChangesView: View {
             if changes != nil {
                 try? await Task.sleep(for: SectionLoadDelay.afterSwitch)
                 if Task.isCancelled { return }
+                // Unlike `refresh`, this leaves a comment being written alone.
+                await refreshLive()
+                if let changes { liveTargets = ReviewAgentTarget.idle(in: changes.root) }
+                return
             }
             await refresh()
             // The agent may have kept editing while the first diff loaded.

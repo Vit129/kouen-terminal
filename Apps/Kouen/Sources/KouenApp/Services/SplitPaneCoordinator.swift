@@ -120,10 +120,11 @@ final class SplitPaneCoordinator {
             return
         }
         NSLog("[DBG-activestate] splitActivePane() workspace=\(workspace.id) tab=\(tab.id) paneID=\(paneID)")
+        // Before the picker, which points at the terminal: a section at full size hides it.
+        NotificationCenter.default.post(name: .kouenWillSplitPane, object: tab.id.uuidString)
         let anchor = coord.activeSurfaceID.flatMap { coord.terminalHosts.host(for: $0) }
         worktreePicker.choose(tabID: tab.id, currentFolder: currentFolder(of: tab, paneID: paneID), anchor: anchor) { [self] outcome in
             guard case let .split(cwd) = outcome else { return }
-            NotificationCenter.default.post(name: .kouenWillSplitPane, object: tab.id.uuidString)
             Task {
                 let response = await coord.requestDaemon(.newSplit(tabID: tab.id, paneID: paneID, direction: direction, shell: coord.settings.defaultShell, before: before, cwd: cwd))
                 await coord.syncFromDaemon()

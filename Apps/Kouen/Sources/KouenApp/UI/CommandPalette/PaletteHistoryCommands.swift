@@ -84,11 +84,14 @@ extension CommandPaletteController {
 
     /// Every session that matches, best first; the window decides how many it shows.
     static func historyActions(query: String, parent: NSWindow?) async -> [PaletteAction] {
-        let hits = await Task.detached(priority: .userInitiated) {
+        let search = Task.detached(priority: .userInitiated) { () -> [AgentHistorySearch.Hit] in
             let records = await AgentHistoryScanner.shared.getOrScan(force: false)
+            // The next letter was typed already.
+            guard !Task.isCancelled else { return [] }
             // Results by meaning only are guesses.
             return Array(AgentHistorySearch.rank(query: query, records: records).filter { !$0.isSemanticMatch }.prefix(200))
-        }.value
+        }
+        let hits = await withTaskCancellationHandler { await search.value } onCancel: { search.cancel() }
         return hits.map { hit in
             historyAction(PaletteHistoryEntry(hit.record), projectName: hit.record.projectName, evidence: hit.snippet, parent: parent)
         }

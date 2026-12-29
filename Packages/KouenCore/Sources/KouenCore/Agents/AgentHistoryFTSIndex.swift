@@ -874,7 +874,9 @@ public final class AgentHistoryFTSIndex: @unchecked Sendable {
                     }
                 }
                 if isExpired || isCapped || item.incremental?.append != true {
-                    try deleteRows([item.sessionID], from: ["session_fts", "session_fts_cursor"], context: "batch reindex delete")
+                    // An expired session gets no new row, so what the person typed must go here too.
+                    let tables = ["session_fts", "session_fts_cursor"] + (isExpired ? [Self.userTextTable] : [])
+                    try deleteRows([item.sessionID], from: tables, context: "batch reindex delete")
                 }
                 try deleteRows([item.sessionID], from: ["session_index_meta"], context: "batch metadata delete")
                 validItems.append(item)

@@ -15,6 +15,8 @@ final class WorkspaceSymbolIndex {
     private(set) var scanTask: Task<Void, Never>?
     private var rootCache: [String: Set<String>] = [:]
 
+    deinit { scanTask?.cancel() }
+
     func scan(root: String) {
         scanTask?.cancel()
         if let cached = rootCache[root] {

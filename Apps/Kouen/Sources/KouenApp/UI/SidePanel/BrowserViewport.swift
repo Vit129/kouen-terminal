@@ -72,8 +72,8 @@ final class BrowserViewportController: NSObject {
     private weak var container: NSView?
     private var edges: (leading: NSLayoutConstraint, trailing: NSLayoutConstraint)?
     private var room: CGFloat = 0
-    /// What `page` was last given; each page starts at 1.
-    private var scale: CGFloat = 1
+    /// What each page was last given: every browser tab has a page of its own. One not listed is at 1.
+    private let scales = NSMapTable<WKWebView, NSNumber>.weakToStrongObjects()
 
     /// `page` must already be inside `container`. The constraints of the page before went with it.
     func pin(_ page: WKWebView, to container: NSView) {
@@ -83,7 +83,6 @@ final class BrowserViewportController: NSObject {
         self.page = page
         self.container = container
         edges = (leading, trailing)
-        scale = 1
         apply()
     }
 
@@ -105,9 +104,9 @@ final class BrowserViewportController: NSObject {
         let (margin, scale) = viewport.placement(in: room, isLandscape: isLandscape)
         edges?.leading.constant = margin
         edges?.trailing.constant = -margin
-        guard scale != self.scale else { return }
-        self.scale = scale
-        page?.setLayoutScale(scale)
+        guard let page, scale != scales.object(forKey: page)?.doubleValue ?? 1 else { return }
+        scales.setObject(scale as NSNumber, forKey: page)
+        page.setLayoutScale(scale)
     }
 
     func showMenu(from button: NSView) {

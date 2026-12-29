@@ -122,6 +122,27 @@ final class SidePanelFollowTests: XCTestCase {
         XCTAssertTrue(workbench.currentState.isFull)
     }
 
+    func testASectionLeftBeforeItLoadedLoadsWhenChosenAgain() async throws {
+        let (files, workbench) = try makeCoordinator()
+        workbench.pruneStates(keepingTabIDs: ["a", "b"])
+        var current = "a"
+        files.activeTabAndCWD = { (current, NSTemporaryDirectory()) }
+        files.switchToTab(tabID: "a")
+        files.toggleReviewChanges(tabID: "a", cwd: NSTemporaryDirectory())
+        current = "b"
+        workbench.open(.changes, inTabID: "b", select: true)
+        files.switchToTab(tabID: "b")
+        files.openFilesSection()
+        try await Task.sleep(for: SectionLoadDelay.afterSwitch * 2)
+        XCTAssertNil(files.reviewViewForTesting(tabID: "b"), "nobody is looking at Changes")
+
+        workbench.activateTab(.changes)
+        for _ in 0..<100 where files.reviewViewForTesting(tabID: "b") == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNotNil(files.reviewViewForTesting(tabID: "b"))
+    }
+
     func testSessionsPassedOnTheWayLoadNothing() async throws {
         let (files, workbench) = try makeCoordinator()
         let tabs = (0..<6).map { "tab-\($0)" }

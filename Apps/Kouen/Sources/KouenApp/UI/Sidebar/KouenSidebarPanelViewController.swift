@@ -43,7 +43,8 @@ final class KouenSidebarPanelViewController: NSViewController {
     private(set) var jobsHostingView: NSHostingView<AutomationsFleetView>?
     let jobsModel = AutomationsFleetModel()
     private(set) var sessionHistoryHostingView: NSHostingView<AgentSessionHistoryView>?
-    let sessionHistoryModel = AgentSessionHistoryModel()
+    /// Only for the old layout: it scans every session each time the user goes to another one.
+    lazy var sessionHistoryModel = AgentSessionHistoryModel()
     let externalSessionsModel = ExternalSessionsModel()
     let fleetModel = FleetViewModel()
     // Project & Workspace Storage (Orca Session == Project)
@@ -547,8 +548,13 @@ final class KouenSidebarPanelViewController: NSViewController {
     }
 
     private func setupSessionHistoryView() {
-        sessionHistoryModel.warmUp()
         externalSessionsModel.start()
+        if isTreeInSidePanel {
+            // ⌘P shows past sessions here. One scan at launch, so that its first search finds the latest.
+            Task.detached(priority: .utility) { _ = await AgentHistoryScanner.shared.getOrScan(force: true) }
+            return
+        }
+        sessionHistoryModel.warmUp()
         let historyView = makeSessionHistoryView()
         let hosting = NSHostingView(rootView: historyView)
         hosting.translatesAutoresizingMaskIntoConstraints = false
@@ -677,7 +683,7 @@ final class KouenSidebarPanelViewController: NSViewController {
     /// picked and pulled into this Mac. Teleport needs the matching repo as its cwd.
     /// `projectPath` pins the directory to a project root (Recent Projects menu); nil uses the active pane.
     func teleportCloudSession(projectPath: String? = nil) {
-        let cwd = Self.teleportDirectory(activeCWD: projectPath ?? sessionHistoryModel.activeCWDProvider())
+        let cwd = Self.teleportDirectory(activeCWD: projectPath ?? SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab?.cwd ?? "")
         let req = DefaultTerminalLaunchRequest(
             command: AgentLaunchCommands.claudeTeleportPicker,
             cwd: cwd,

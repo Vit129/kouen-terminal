@@ -210,6 +210,7 @@ final class SessionLifecycleService {
     }
 
     func addTab(to workspaceID: WorkspaceID, cwd: String? = nil) {
+        lastNewSessionKeepsSidePanel = false
         Task {
             await coord.requestDaemon(.newTab(workspaceID: workspaceID, cwd: cwd ?? coord.activeTabCWD ?? coord.newTabFallbackCWD, shell: coord.settings.defaultShell))
             await coord.syncFromDaemon()
@@ -222,6 +223,7 @@ final class SessionLifecycleService {
     /// per session, so `.newTab` (a hidden tab inside the current session) looks like it replaced
     /// the visible one.
     func newSessionTab(workspaceID: WorkspaceID, cwd: String, name: String?) async -> TabID? {
+        lastNewSessionKeepsSidePanel = false
         guard case let .sessionID(sessionID)? = await coord.requestDaemon(.newSession(
             workspaceID: workspaceID, cwd: cwd, name: name, shell: coord.settings.defaultShell
         )) else {
@@ -477,6 +479,7 @@ final class SessionLifecycleService {
     }
 
     func reopenLastClosedTab() {
+        lastNewSessionKeepsSidePanel = false
         guard let workspace = coord.snapshot.activeWorkspace, let closed = coord.lastClosedTab else { return }
         let cwd = closed.cwd.isEmpty ? coord.settings.defaultCWD : closed.cwd
         guard case let .tabID(tabID)? = coord.requestDaemon(.newTab(workspaceID: workspace.id, cwd: cwd, shell: coord.settings.defaultShell)) else {

@@ -257,6 +257,18 @@ final class AgentHistoryStorageLimitsTests: XCTestCase {
             )
         ])
 
+        // A session indexed while recent and met again when expired leaves nothing it was typed.
+        func typed(at date: Date) -> AgentHistoryFTSIndex.SessionIndexItem {
+            AgentHistoryFTSIndex.SessionIndexItem(
+                sessionID: "aged", transcriptPath: "/fixture/aged.jsonl", mtime: date, fileSize: 100, title: "Aged",
+                firstPrompt: "agedNeedle", fullTranscript: "agedNeedle", repoName: "repo", agentName: "Claude Code"
+            )
+        }
+        index.indexSessionsBatch([typed(at: recentDate)])
+        XCTAssertNotNil(index.userTexts(ids: ["aged"])["aged"])
+        index.indexSessionsBatch([typed(at: expiredDate)])
+        XCTAssertNil(index.userTexts(ids: ["aged"])["aged"])
+
         // Metadata in session_records is preserved for both, while FTS only retains recent.
         let cachedIDs = Set(index.loadCachedEntries().map(\.record.id))
         XCTAssertEqual(cachedIDs, ["recent", "expired"])

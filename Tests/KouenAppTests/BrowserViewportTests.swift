@@ -62,6 +62,8 @@ final class BrowserViewportTests: XCTestCase {
         try await check(.laptop, page: 1512)
         try await check(.phone, isLandscape: true, page: 932)
         try await check(.fit, page: room)
+        browser.selectTab(at: 0)
+        try await check(.fit, page: room)
     }
 
     /// In a window the change goes through a still of the page, which must always leave again.

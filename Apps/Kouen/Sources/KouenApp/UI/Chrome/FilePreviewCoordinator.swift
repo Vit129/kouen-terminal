@@ -98,6 +98,7 @@ final class FilePreviewCoordinator {
             }
             controller.onSectionSelectionChanged = { [weak self] selected in
                 if selected == .files { self?.refreshTabBarDirtyState() }
+                self?.loadShownSection()
             }
             controller.countOfSection = { [weak self] section in
                 guard let self else { return nil }
@@ -273,7 +274,9 @@ final class FilePreviewCoordinator {
         contentLoad = Task { [weak self] in
             try? await Task.sleep(for: SectionLoadDelay.afterSwitch)
             guard !Task.isCancelled, let self, let active = activeTabAndCWD?(),
-                  active.tabID == tabID, currentTabID == tabID else { return }
+                  active.tabID == tabID, currentTabID == tabID,
+                  // The user went on to another section; a hidden panel may still come back to this one.
+                  [nil, section].contains(workbench.currentState.visibleSection) else { return }
             if section == .changes {
                 mountReviewChanges(tabID: tabID, cwd: active.cwd)
             } else {
@@ -410,6 +413,7 @@ final class FilePreviewCoordinator {
         }
         loadedFileTabID = nil
         loadedFilePath = nil
+        fileEditorView?.teardown()
         workbench.close(.files)
         refreshTabBarDirtyState()
         persistEditorState()
@@ -422,6 +426,7 @@ final class FilePreviewCoordinator {
         } else if let workbench {
             loadedFileTabID = nil
             loadedFilePath = nil
+            fileEditorView?.teardown()
             // The section still has the tree to pick the next file from.
             if fileTreeView == nil { workbench.close(.files) }
             refreshTabBarDirtyState()
