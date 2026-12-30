@@ -162,8 +162,9 @@ Kouen does not ship its own mobile app or relay. To watch or steer an agent from
 | --- | --- | --- |
 | Claude Code | `claude remote-control` → Claude app / claude.ai/code (Kouen's default launch mode) | Confirmed |
 | Codex | ChatGPT mobile app | Not yet confirmed for `codex` CLI sessions started inside Kouen |
-| Antigravity | Antigravity remote control / companion app | Not yet confirmed for `agy` CLI sessions |
+| Antigravity | Antigravity remote control / companion app | Jobs started from the phone: confirmed. A session started in a pane: not yet confirmed |
 
+Jobs you start from the phone run on the Mac without a terminal. They have a row in the sidebar; see [Session-first layout](#session-first-layout).
 
 Trade-off: no single cross-vendor mobile dashboard by default — Kouen's need-you list is desktop-only. The earlier built-in Mobile Connect bridge (QR + Tailscale web client) was removed. Reasoning: [ARCHITECTURE.md](../ARCHITECTURE.md) § Architecture Decisions (2026-09-23).
 

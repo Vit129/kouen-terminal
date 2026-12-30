@@ -36,6 +36,7 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - **Worktree-first sessions** — worktree lineage/drift tracking, auto-isolate that no longer strands the primary checkout (P45, P47)
 - **History across agents** — Claude Code, Codex, Antigravity, Copilot and VS Code Copilot Chat sessions in one list, resume in place, or hand off between agents (v4.20.0); ◀ ▶ previous/next-session buttons beside the sidebar toggle (P48)
 - **Sessions from mobile and Claude Desktop** — the search window (`⌘P`) lists the ones not opened in Kouen yet and opens each; a session that may still be open elsewhere continues in a copy
+- **Phone jobs** — work sent from the phone to `claude rc` or `agy remote-control` has a sidebar row; read its conversation and changed files, and continue it in a terminal
 - **Session artifacts** — a pane button lists the Claude artifacts its session published and opens them, the full gallery, or the session's changes
 - **File preview** — CSV and TSV as a table, part of a large file with Load more, ⌘F in every text, table and Markdown preview
 - **Per-agent launch modes** — local, remote-control or cloud per agent via a data-driven launch table (P50); default is remote-control so sessions appear in the vendor's mobile/desktop app while staying on the Mac
