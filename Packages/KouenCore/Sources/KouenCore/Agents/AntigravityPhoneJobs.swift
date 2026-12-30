@@ -1,6 +1,7 @@
 #if canImport(SQLite3)
 import Foundation
 import KouenIPC
+import os
 import SQLite3
 
 /// Conversations started from the phone through `agy remote-control`, which runs them in a background service.
@@ -52,8 +53,20 @@ public enum AntigravityPhoneJobs {
         Set(panePIDs.compactMap(AntigravitySessionLocator.conversationIDOnCommandLine))
     }
 
+    /// A conversation keeps its source, so its store is opened once. Opening one touches its -shm file, and
+    /// Kouen reads again when a file in this folder changes: opening them each time would never stop.
+    private static let sources = OSAllocatedUnfairLock<[String: Int32]>(initialState: [:])
+
     private static func source(of id: String, in base: URL) -> Int32? {
-        guard let db = AgentStoreReader.open(base.appendingPathComponent("conversations/\(id).db").path) else { return nil }
+        let path = base.appendingPathComponent("conversations/\(id).db").path
+        if let known = sources.withLock({ $0[path] }) { return known }
+        guard let source = readSource(path) else { return nil }
+        sources.withLock { $0[path] = source }
+        return source
+    }
+
+    private static func readSource(_ path: String) -> Int32? {
+        guard let db = AgentStoreReader.open(path) else { return nil }
         defer { sqlite3_close(db) }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, "SELECT source FROM trajectory_meta LIMIT 1;", -1, &statement, nil) == SQLITE_OK else { return nil }

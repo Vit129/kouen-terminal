@@ -1,5 +1,6 @@
 import KouenIPC
 import KouenSettings
+import SQLite3
 import XCTest
 @testable import KouenApp
 @testable import KouenCore
@@ -214,6 +215,48 @@ final class ExternalSessionsModelTests: XCTestCase {
         let deadline = Date().addingTimeInterval(3)
         while counter.value <= afterInitial && Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertGreaterThan(counter.value, afterInitial, "Expected agy directory change to trigger refresh before 60s fallback")
+    }
+
+    // [PJ-37][FE-IT] Opening a store in WAL mode touches its -shm file, which the watcher reports.
+    func testReadingAgysStoreDoesNotCauseTheNextRead() async throws {
+        let home = dir.appendingPathComponent("home"), base = home.appendingPathComponent(".gemini/antigravity-cli")
+        try FileManager.default.createDirectory(at: base.appendingPathComponent("conversations"), withIntermediateDirectories: true)
+        let id = UUID().uuidString.lowercased()
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(base.appendingPathComponent("conversation_summaries.db").path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_exec(db, """
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE conversation_summaries (conversation_id text, title text, preview text, workspace_uris text,
+            not_fully_idle numeric, last_modified_time datetime, non_top_level numeric, killed numeric);
+            INSERT INTO conversation_summaries VALUES ('\(id)','Read','','["file:///work"]',0,
+            strftime('%Y-%m-%d %H:%M:%f','now') || '+00:00',0,0);
+            """, nil, nil, nil), SQLITE_OK)
+        var conversation: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(dir.appendingPathComponent("\(id).db").path, &conversation), SQLITE_OK)
+        defer { sqlite3_close(conversation) }
+        XCTAssertEqual(sqlite3_exec(conversation, """
+            PRAGMA journal_mode=WAL; CREATE TABLE trajectory_meta (source integer); INSERT INTO trajectory_meta VALUES (18);
+            """, nil, nil, nil), SQLITE_OK)
+        // As agy leaves them: the -wal and -shm files stay, and nothing has the store open.
+        for end in ["", "-wal", "-shm"] {
+            try FileManager.default.copyItem(at: dir.appendingPathComponent("\(id).db\(end)"),
+                                             to: base.appendingPathComponent("conversations/\(id).db\(end)"))
+        }
+        XCTAssertEqual(AntigravityPhoneJobs.read(home: home).map(\.id), [id])
+        let counter = LockCounter()
+        let watched = ExternalSessionsModel(
+            store: ClaudeSessionOriginStore(fileURL: dir.appendingPathComponent("origins.json"),
+                                            projectsDirectory: dir.appendingPathComponent("projects")),
+            sessionsDirectory: sessions, agyDirectory: base, kouenPIDs: { [] },
+            agyJobs: { { counter.increment(); return AntigravityPhoneJobs.read(home: home) } }
+        )
+        watched.start(fallback: .seconds(60), pause: .milliseconds(50))
+        defer { watched.stop() }
+        try await Task.sleep(for: .seconds(2))
+        let settled = counter.value
+        try await Task.sleep(for: .seconds(3))
+        XCTAssertLessThanOrEqual(counter.value - settled, 1, "reads: \(counter.value)")
     }
 }
 
