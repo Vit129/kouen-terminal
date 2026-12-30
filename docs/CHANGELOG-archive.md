@@ -2,6 +2,98 @@
 
 Older releases. See [CHANGELOG.md](../CHANGELOG.md) for recent versions.
 
+## [4.30.11] - 2026-12-22
+
+### Fixed
+- Stop counting a macOS service as Cursor, and count OpenMausBot ([`2f0cee4`](https://github.com/Vit129/kouen-terminal/commit/2f0cee403c74ed83a584898ceedd6bf20e07b360))
+
+## [4.30.10] - 2026-12-22
+
+### Added
+- Run claude rc and idle agy again after a daemon restart ([`1ef4d01`](https://github.com/Vit129/kouen-terminal/commit/1ef4d017cd4ec1482a0d26cee9b6e0444269eb4c))
+
+### Fixed
+- Keep test runs out of the user's real Kouen home ([`82c49f0`](https://github.com/Vit129/kouen-terminal/commit/82c49f0eb3d4b314e3fbf4f41d17cfb20554dea1))
+- Put a closed Mac to sleep when the battery or heat guard trips ([`50e3590`](https://github.com/Vit129/kouen-terminal/commit/50e3590476f2ffc189567ce38db4482eaa4f01d0))
+- Resume work with the lid closed once a hot Mac has cooled ([`96a6316`](https://github.com/Vit129/kouen-terminal/commit/96a6316c853bd50e676e71c9f8c7491d0bffeed7))
+- Put the pane buttons back in the corner, clear of app close buttons ([`f614182`](https://github.com/Vit129/kouen-terminal/commit/f614182ab202309e1895b97f88407523a77dd66f))
+
+## [4.30.9] - 2026-12-22
+
+### Added
+- Open Review Changes by itself when an agent edits files ([`b0a76e7`](https://github.com/Vit129/kouen-terminal/commit/b0a76e726bef8fac18bdb35fc937adc7affc65d6))
+
+## [4.30.8] - 2026-12-22
+
+### Fixed
+- List Claude models from the CLI so pickers show the account's newest ones ([`4513cac`](https://github.com/Vit129/kouen-terminal/commit/4513cacfe892d1d4bc1f590c36e3f9b2bc887d16))
+- Refuse Kitty file media and allow re-placing virtual images ([`6b4cdf0`](https://github.com/Vit129/kouen-terminal/commit/6b4cdf08e241352928e5fd2fa14cde7c9ecbadb3))
+- Stop SIGPIPE from killing the app on lid close ([`803f31e`](https://github.com/Vit129/kouen-terminal/commit/803f31ed294e0c200903a970d4874509efef1107))
+- Keep a running daemon's file so the sleep helper accepts it ([`32ca6d3`](https://github.com/Vit129/kouen-terminal/commit/32ca6d31de82bca32f2b2818cd25b3d47e077289))
+
+## [4.30.7] - 2026-12-22
+
+### Documentation
+- Update test locations and CI commands ([`19c078a`](https://github.com/Vit129/kouen-terminal/commit/19c078a5e7ab0c2514f98806c5f28136f9b94bac))
+
+### Fixed
+- Draw Kitty Unicode placeholder images (Claude Code thumbnails) ([`45acbd6`](https://github.com/Vit129/kouen-terminal/commit/45acbd690a8ed04a124e0b0418ceaa4558ff73b9))
+
+## [4.30.6] - 2026-12-18
+
+### Added
+- Harden closed-lid sleep leases, daemon coordinator, and zero-terminal UI ([`090573f`](https://github.com/Vit129/kouen-terminal/commit/090573f5ed907b8812a068779d354a614d56ec30))
+
+## [4.30.5] - 2026-12-18
+
+### Fixed
+- Keep split pane focus on active/clicked pane instead of drifting left ([`2acbec9`](https://github.com/Vit129/kouen-terminal/commit/2acbec9d1a47eeecec58f3de4782591fc40961db))
+
+## [4.30.4] - 2026-12-17
+
+### Documentation
+- Adopt 4-doc model with PROJECT_STRUCTURE.md and retire CONTEXT.md ([#241](https://github.com/Vit129/kouen-terminal/pull/241)) ([`2e31751`](https://github.com/Vit129/kouen-terminal/commit/2e317515c32fc0089365fbb1e13e5ff8d1f83224))
+- Merge installer script fixes before installing from Kouen ([#242](https://github.com/Vit129/kouen-terminal/pull/242)) ([`d170969`](https://github.com/Vit129/kouen-terminal/commit/d170969ce6930579aaffb9755926204ee7b47d44))
+
+### Fixed
+- Quote shell/JS inputs and gate runScript on project trust ([#243](https://github.com/Vit129/kouen-terminal/pull/243)) ([`bd8a559`](https://github.com/Vit129/kouen-terminal/commit/bd8a5598edd9ddaa816dc0c010fa4f72be9ce729))
+- Quote shell/JS inputs, gate runScript on project trust; build-release installer order rule ([`469c63c`](https://github.com/Vit129/kouen-terminal/commit/469c63c36389cfb516fcf2fa0f6d33e263e7f255))
+
+## [4.30.3] - 2026-12-16
+
+### Fixed
+- Pin labels and session pin icon on tabs (release v4.30.3) ([`e0f43df`](https://github.com/Vit129/kouen-terminal/commit/e0f43dff8eeea44eaf73a825ecea07548ebcff39))
+- Detach the background installer with setsid so a daemon restart can't kill it mid-install ([#239](https://github.com/Vit129/kouen-terminal/pull/239)) ([`b1aa300`](https://github.com/Vit129/kouen-terminal/commit/b1aa3001a2524f95ac88970600beb6d22358055d))
+- Actually ship the setsid installer detach (missed from #239) ([#240](https://github.com/Vit129/kouen-terminal/pull/240)) ([`66ddb28`](https://github.com/Vit129/kouen-terminal/commit/66ddb288c195c31369a29a0437df66889ec30476))
+
+## [4.30.2] - 2026-12-16
+
+### Changed
+- Structure KouenUITests with Screen Objects and SharedFixtures ([`8371901`](https://github.com/Vit129/kouen-terminal/commit/83719018b16e1e1741cbc3484086b5249085bdf7))
+
+### Documentation
+- Point pre-build guard gate at XCTest suites ([`c634fef`](https://github.com/Vit129/kouen-terminal/commit/c634fef5b99da18a140b86fc9e26193420394bbb))
+
+### Fixed
+- Regenerate release notes for v4.30.1 ([`7f98232`](https://github.com/Vit129/kouen-terminal/commit/7f9823274db3b1028219ddaca23811a3be114966))
+- Pass claude rc/remote-control subcommands through unchanged ([#237](https://github.com/Vit129/kouen-terminal/pull/237)) ([`7310a88`](https://github.com/Vit129/kouen-terminal/commit/7310a88f447a885bdd8e2f39051a620c904d0bf2))
+- Pass claude rc/remote-control subcommands through (release v4.30.2) ([`07a5c5c`](https://github.com/Vit129/kouen-terminal/commit/07a5c5c92ce9194e3cec6074458d4db047fa5363))
+
+## [4.30.1] - 2026-12-16
+
+### Fixed
+- Join soft-wrapped rows when copying selection (release v4.30.1) ([`fda5e7a`](https://github.com/Vit129/kouen-terminal/commit/fda5e7a9029777f59acf8299d006525470b5ee5b))
+
+## [4.30.0] - 2026-12-16
+
+### Added
+- Teleport cloud sessions started from phone or claude.ai ([`bf0b5af`](https://github.com/Vit129/kouen-terminal/commit/bf0b5afd60f60cb8e1268af69e2df2073356bd91))
+- Teleport a cloud session into a chosen recent project ([`3bfcf13`](https://github.com/Vit129/kouen-terminal/commit/3bfcf13ab99c2ce6a767368e48b0b86c59bbc50f))
+
+### Documentation
+- Confirm the live daemon with kouen-cli version --json ([`7df74d2`](https://github.com/Vit129/kouen-terminal/commit/7df74d23f22eeb3a412998444e7c3b713f23ed95))
+- Drop Termius SSH workflow from mobile docs ([`da52246`](https://github.com/Vit129/kouen-terminal/commit/da522463acb548eca3a91734e446f21150407c9e))
+
 ## [4.29.2] - 2026-12-10
 
 ### Fixed
