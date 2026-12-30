@@ -49,7 +49,7 @@ final class ReopenClosedTabTests: XCTestCase {
 
     func testComesBackAsItsOwnSessionWithFolderAndName() async {
         let (daemon, coord) = makeDaemon()
-        coord.closedTabs = [(cwd: "/tmp", title: "Fix login")]
+        coord.closedTabs = [ClosedTab(cwd: "/tmp", title: "Fix login")]
         let first = coord.sessionLifecycleService.reopenLastClosedTab()
         XCTAssertNil(coord.sessionLifecycleService.reopenLastClosedTab(), "a second press must not open the same one twice")
         await first?.value
@@ -75,6 +75,35 @@ final class ReopenClosedTabTests: XCTestCase {
         XCTAssertEqual(folders, ["/tmp/12", "/tmp/11"])
     }
 
+    func testResumesTheAgentThatWasRunning() async {
+        let (daemon, coord) = makeDaemon()
+        coord.sessionLifecycleService.rememberTabForReopen(agentTab(isRunning: true))
+        await coord.sessionLifecycleService.reopenLastClosedTab()?.value
+
+        let folders = daemon.requests.compactMap { if case let .newSession(_, cwd, _, _, _, _, _) = $0 { cwd } else { nil } }
+        XCTAssertEqual(folders, ["/tmp/agent"], "a conversation resumes in the folder it ran in")
+        let typed = daemon.requests.compactMap { if case let .sendData(_, data, _) = $0 { String(decoding: data, as: UTF8.self) } else { nil } }
+        let mode = coord.settings.sessionMode(for: .claudeCode)
+        XCTAssertEqual(typed, [AgentKind.claudeCode.resumeCommand(sessionID: "abc-123", mode: mode) + "\r"])
+    }
+
+    func testAnAgentThatWasExitedStaysClosed() async {
+        let (daemon, coord) = makeDaemon()
+        coord.sessionLifecycleService.rememberTabForReopen(agentTab(isRunning: false))
+        await coord.sessionLifecycleService.reopenLastClosedTab()?.value
+
+        XCTAssertFalse(daemon.requests.contains { if case .sendData = $0 { true } else { false } })
+    }
+
+    private func agentTab(isRunning: Bool) -> Tab {
+        let surfaceID = UUID()
+        let recovery = PaneRecoveryInfo(agentKind: .claudeCode, agentSessionID: "abc-123", cwd: "/tmp/agent", preCrashActivity: .idle)
+        let surface = PaneSurface(id: surfaceID, recovery: recovery)
+        var tab = Tab(id: UUID(), title: "T", cwd: "/tmp", rootPane: .leaf(PaneLeaf(surfaceID: surfaceID, surfaces: [surface])))
+        tab.paneAgents = isRunning ? [surfaceID.uuidString: AgentSnapshot(kind: .claudeCode, executable: "claude", pid: 1)] : [:]
+        return tab
+    }
+
     func testMenuHasItOnAShortcutNothingElseUses() throws {
         _ = NSApplication.shared // The menu points at the app's delegate.
         let items = MainMenuBuilder.build().items.compactMap(\.submenu).flatMap(\.items)
@@ -91,14 +120,14 @@ final class ReopenClosedTabTests: XCTestCase {
         let item = NSMenuItem(title: "", action: #selector(MenuTarget.reopenClosedTab), keyEquivalent: "")
         coord.closedTabs = []
         XCTAssertFalse(MenuTarget.shared.validateMenuItem(item))
-        coord.closedTabs = [(cwd: "/tmp", title: "Fix login")]
+        coord.closedTabs = [ClosedTab(cwd: "/tmp", title: "Fix login")]
         XCTAssertTrue(MenuTarget.shared.validateMenuItem(item))
     }
 
     func testCanBeTriedAgainWhenTheDaemonFails() async {
         let (daemon, coord) = makeDaemon()
         daemon.isFailing = true
-        coord.closedTabs = [(cwd: "/tmp", title: "Fix login")]
+        coord.closedTabs = [ClosedTab(cwd: "/tmp", title: "Fix login")]
         await coord.sessionLifecycleService.reopenLastClosedTab()?.value
         XCTAssertEqual(coord.closedTabs.map(\.title), ["Fix login"])
     }

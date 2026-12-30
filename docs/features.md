@@ -54,7 +54,7 @@ One place to see which agent needs you, for many sessions at once.
 - **Browser** shows a page at the width of the panel, iPhone 16 Plus, iPad mini or MacBook Pro 14″, upright or landscape.
 - **Work sent from your phone** has a row in the project it works in, marked **Claude rc** or **agy rc**.
   Click it to read the conversation and the files it changed; **Continue here** opens it in a terminal.
-- **`⌘⌃T`** brings back the last closed tab; press again for the one before, up to ten since the app started.
+- **`⌘⌃T`** brings back the last closed tab; press again for the one before, up to ten since the app started. An agent that was still running resumes its conversation.
 - **`⌘P` holds past sessions too**: resume, hand off, open a cloud session, or copy the session ID or
   the resume command.
 
