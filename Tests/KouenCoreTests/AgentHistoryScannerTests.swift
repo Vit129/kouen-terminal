@@ -209,6 +209,15 @@ final class AgentHistoryScannerTests: XCTestCase {
                 .makeSyntheticRecord(placement: .background).resumeCommandOverride,
             "claude attach s"
         )
+        // `attach` takes the short id. Given the full one, the CLI reads the line as a prompt.
+        let full = "f5662588-e71e-4dc0-9f2e-fb843281e48f"
+        let listed = AgentHistoryScanner.parseLiveAgentsJSON(Data(#"[{"id":"0a1b2c3d","kind":"background","sessionId":"\#(full)"}]"#.utf8))
+        XCTAssertEqual(listed.first?.makeSyntheticRecord(placement: .background).resumeCommandOverride, "claude attach 0a1b2c3d")
+        XCTAssertEqual(
+            LiveClaudeAgentEntry(sessionId: full, kind: "background", cwd: nil, name: nil, status: nil, startedAt: nil)
+                .makeSyntheticRecord(placement: .background).resumeCommandOverride,
+            "claude attach f5662588", "without a listed id, the start of the session id"
+        )
         XCTAssertNil(
             LiveClaudeAgentEntry(sessionId: "s", kind: "remote-control", cwd: nil, name: nil, status: nil, startedAt: nil)
                 .makeSyntheticRecord(placement: .remoteControl).resumeCommandOverride
