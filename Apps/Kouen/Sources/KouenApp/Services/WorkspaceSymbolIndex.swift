@@ -17,8 +17,13 @@ final class WorkspaceSymbolIndex {
 
     deinit { scanTask?.cancel() }
 
-    func scan(root: String) {
+    func scan(root: String, home: String = NSHomeDirectory()) {
         scanTask?.cancel()
+        guard !FileTreeTextSearch.isTooWide((root as NSString).expandingTildeInPath, home: home) else {
+            scanTask = nil
+            symbols = []
+            return
+        }
         if let cached = rootCache[root] {
             self.symbols = cached
         }
