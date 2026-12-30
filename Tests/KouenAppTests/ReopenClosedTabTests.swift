@@ -66,9 +66,9 @@ final class ReopenClosedTabTests: XCTestCase {
         let items = MainMenuBuilder.build().items.compactMap(\.submenu).flatMap(\.items)
         let item = try XCTUnwrap(items.first { $0.action == #selector(MenuTarget.reopenClosedTab) })
         XCTAssertEqual(item.keyEquivalent, "t")
-        XCTAssertEqual(item.keyEquivalentModifierMask, [.command, .shift])
+        XCTAssertEqual(item.keyEquivalentModifierMask, [.command, .control])
         XCTAssertEqual(items.filter {
-            $0.keyEquivalent.lowercased() == "t" && $0.keyEquivalentModifierMask == [.command, .shift]
+            $0.keyEquivalent.lowercased() == "t" && $0.keyEquivalentModifierMask == [.command, .control]
         }.count, 1)
     }
 
