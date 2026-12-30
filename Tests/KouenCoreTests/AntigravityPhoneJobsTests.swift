@@ -80,6 +80,19 @@ final class AntigravityPhoneJobsTests: XCTestCase {
         XCTAssertEqual(read(), [])
     }
 
+    // [PJ-33][BE-UT]
+    func testManyTerminalConversationsDoNotHideAPhoneJob() throws {
+        let phone = try add(at: "2026-12-29 01:00:00+00:00")
+        for _ in 0..<55 { try add(source: 17) }
+        XCTAssertEqual(read().map(\.id), [phone])
+    }
+
+    // [PJ-34][BE-UT]
+    func testAConversationOpenedWithACapitalIDIsNotListedTwice() throws {
+        let open = try add()
+        XCTAssertEqual(read(open: [open.uppercased()]), [])
+    }
+
     // [PJ-15][BE-UT]
     func testNoStoreGivesNoJobs() {
         XCTAssertEqual(AntigravityPhoneJobs.read(home: home.appendingPathComponent("none"), now: now), [])

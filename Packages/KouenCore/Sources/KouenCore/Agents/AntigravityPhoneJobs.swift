@@ -21,7 +21,7 @@ public enum AntigravityPhoneJobs {
         defer { sqlite3_close(db) }
         let sql = """
             SELECT conversation_id, title, preview, workspace_uris, not_fully_idle, last_modified_time FROM conversation_summaries
-            WHERE non_top_level = 0 AND killed = 0 AND last_modified_time > ? ORDER BY last_modified_time DESC LIMIT 50;
+            WHERE non_top_level = 0 AND killed = 0 AND last_modified_time > ? ORDER BY last_modified_time DESC;
             """
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
@@ -31,11 +31,12 @@ public enum AntigravityPhoneJobs {
         sqlite3_bind_text(statement, 1, since, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
 
         func text(_ column: Int32) -> String { sqlite3_column_text(statement, column).map { String(cString: $0) } ?? "" }
+        let openIDs = Set(openIDs.map { $0.lowercased() })
         var jobs: [PhoneJob] = []
         while sqlite3_step(statement) == SQLITE_ROW {
             let id = text(0)
             // The ID ends up in a file path and a shell command, so it must be a real UUID.
-            guard UUID(uuidString: id) != nil, !openIDs.contains(id), let folder = folder(text(3)),
+            guard UUID(uuidString: id) != nil, !openIDs.contains(id.lowercased()), let folder = folder(text(3)),
                   source(of: id, in: base) == phoneSource else { continue }
             let title = [text(1), text(2)].first { !$0.isEmpty } ?? (folder as NSString).lastPathComponent
             jobs.append(PhoneJob(
