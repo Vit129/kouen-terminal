@@ -1,7 +1,7 @@
 # Kouen Terminal — System Architecture
 
 > Linked docs: [README.md](README.md) | [PRODUCT.md](PRODUCT.md) | [DESIGN.md](DESIGN.md) | [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md)
-> Status: **active**, synced with code through v4.20.11 (P50 + Happy mode) and v4.27.0 decisions.
+> Status: **active**, synced with code through v4.20.11 (P50 + Happy mode), v4.27.0 decisions and the session-first window of v4.32.0.
 
 Kouen leaves workflow orchestration and feature plans to external agent environments; generic session tasks, worktrees, file search and Markdown preview remain independent.
 
@@ -420,6 +420,26 @@ One-line records; reasoning lives in each plan under `agent-memory/plans/`.
 - **Resume/handoff** open and select a real new tab (v4.20.4); handoff progress shows in the tab title (v4.20.3).
 - **Install:** the app bundle is never replaced under a running GUI (v4.20.4). **Settings:** custom endpoints get a Model ID field and Test Connection (v4.20.2).
 - **Happy mode** (v4.20.10–v4.20.11): see the 2026-10-06 and 2026-10-07 entries above.
+
+## Session-first window (v4.31.5 – v4.32.0)
+
+A change of the app layer. The terminal engine, the daemon, the pane tree and the IPC protocol (v23) stayed as they were. What the user sees is in [DESIGN.md](DESIGN.md) § Session-first layout.
+
+| Part | Owner | Boundary to keep |
+|---|---|---|
+| Session names | `AgentTaskTitle` (Core), `AgentTaskTitleStore`, `SessionNameLogic` | Rendering only reads the cache; transcripts load off the main thread. Prompts never leave the Mac |
+| Session list | `SidebarListModel` with `+Unlisted` and `+PhoneJobs` | The sidebar is the only list of sessions. `NeedsUserMark` decides the only coloured dots |
+| Title bar | `SessionTitleBarView`, `SessionTitleBarActions` | Acts on the active pane; its buttons never move |
+| Side panel | `WorkbenchLayout` (sections and geometry, pure), `WorkbenchLayoutController` (AppKit) | Section views are swapped, not recreated, so pages, unsaved text and drafts survive. `SectionLoadDelay` holds Git and GitHub back until the user stays on a session |
+| Browser section | `BrowserPlacement`, `BrowserSectionChrome`, `BrowserViewport` | The browser is still a `.browser` leaf in the pane tree; only where it is drawn moved, so the daemon, MCP and saved layouts did not change |
+| Files and Changes | `FilesSectionView`, `WholeFileDiff`, `DiffLinesView`, `ReviewChangesView`, `ReviewChecksView` | Both draw the same diff lines |
+| Need you | `AgentPermissionPrompt` (Core), `NeedYouModel`, `NeedYouPanelView` | Allow and Deny only for a prompt that is recognised, read from the screen again right before the key is sent |
+| Search window | `PaletteModel`, `PaletteSearchLogic`, `PaletteSources`, `PaletteFileSearch`, `PaletteHistory*` | Slow results (text in files, past sessions) are placed last and move nothing above them |
+| Ranking of past sessions | `AgentHistoryUserText`, `AgentHistoryRelevance`, `AgentHistoryFTSIndex` (`session_user_fts`) | What the user typed outranks tool names and agent answers |
+| Other agents' stores | `AgentStoreReader` | Opened read-only |
+| Phone jobs | `PhoneJob`, `AntigravityPhoneJobs`, `PhoneJobConversation` (Core), `PhoneJobPresenter` | See the next section |
+
+Removed with the old layout: the tab strip as the list of sessions, the History and Fleet tabs, the separate windows for recipes, folders and command history, and the `sessionFirstLayout` setting.
 
 ## Claude sessions from mobile and Desktop
 

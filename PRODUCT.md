@@ -22,7 +22,14 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - **Daemon-persisted sessions/panes** — survive window close, remote/headless SSH
 - **kouen-mcp** — embedded browser with MCP control, scriptable via JavaScriptCore
 - **Multi-agent awareness** — Agents/Tasks/Board UI, per-agent status/color tinting
-- **Session-first layout** — the left list holds only sessions, named after their task; `N need you` lists the ones that wait or failed with the reason; Files, Changes, Checks, Browser and Automations of the current session sit in one side panel; `⌘P` searches everything, past sessions included
+- **Session-first window (v4.32.0)** — sessions on the left, the terminal in the centre, their work on the right:
+  - Sessions are named after their task, so several in one project can be told apart
+  - `N need you` lists the agents that wait or failed, with the reason; a recognised permission prompt can be answered from any session
+  - One side panel holds Files, Changes, Checks, Browser and Automations, beside the terminal or at full size
+  - Files and Changes both show old and new lines, of the whole file or only around the changes
+  - `⌘P` searches sessions, files, text in files, commands and past work; `⌘F` searches where the focus is
+  - The browser shows a page at the size of an iPhone, an iPad or a MacBook
+  - `⌘⇧T` brings back the session closed last
 - Built-in code editor + LSP (21 languages)
 - Sidebar Git workflows, Recipes/Composer/zoxide picker, hint mode
 - One behavior, no modes: sessions persist across quit; optional command prefix (off by default) with panes, copy mode and status line
@@ -74,6 +81,7 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - General consumer distribution (personal fork, not shipped as a product)
 - Non-macOS GUI (daemon/CLI/core build headless on Linux; GUI is macOS 15+ only)
 - Own mobile app or relay. Mobile access relies on each vendor's remote-control app (Claude app / claude.ai/code, ChatGPT for Codex, Antigravity remote control); Codex and Antigravity coverage of CLI sessions launched inside Kouen is not yet verified. The earlier Mobile Connect bridge (P37) and native iOS app (P25) are closed; the bridge code remains, deprecated and off by default. See [ARCHITECTURE.md](ARCHITECTURE.md) § Decisions & ADRs (2026-09-23).
+- The layout before v4.32.0: tab strip, sidebar tabs, History and Fleet tabs, agent shortcut filters, and the Workspace / Project / All scope of History
 - Quick Terminal (⌥Space) and inline AI completion — removed in v4.20.3–v4.20.4
 - IDE features: Run button, debug console, breakpoints, Problems panel
 
@@ -81,4 +89,4 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
 - Multi-session agent workflows (MCP browser control, inline task status) stay stable and usable as a daily driver
 
 ---
-Sourced from README.md and Package.swift as of 2026-07-18; extended 2026-09-21 with the P46 agent safety net and 2026-09-30 with P44–P50 (orchestrator, automations, worktree-first sessions, cross-agent history/handoff, launch modes) — see [ARCHITECTURE.md](ARCHITECTURE.md) § Decisions & ADRs for the reasoning behind each. Synced with code through v4.27.0 on 2026-12-03 (provider registry, execution profiles, Lane B readiness, stray worktree sweep, bounded FTS, repo-aware terminal links).
+Sourced from README.md and Package.swift as of 2026-07-18; extended 2026-09-21 with the P46 agent safety net and 2026-09-30 with P44–P50 (orchestrator, automations, worktree-first sessions, cross-agent history/handoff, launch modes) — see [ARCHITECTURE.md](ARCHITECTURE.md) § Decisions & ADRs for the reasoning behind each. Synced with code through v4.27.0 on 2026-12-03 (provider registry, execution profiles, Lane B readiness, stray worktree sweep, bounded FTS, repo-aware terminal links), and with the session-first window and phone jobs of v4.32.0 on 2026-12-30.

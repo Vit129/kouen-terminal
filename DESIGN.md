@@ -79,7 +79,15 @@ Source: `KouenDesign.swift`
 
 ## Session-first layout
 
-Problem: with many tabs open, tabs and sidebar say where a session is, not what it is doing, so finding the agent that waits means cycling through tabs. Kouen stays a terminal; this changes how sessions are named, listed and answered. Mock: https://claude.ai/artifact/5b5HWLmvtjsj5T2NaBiQ9t (private).
+The only layout since v4.32.0. Kouen stays a terminal; the window is arranged by session instead of by tab.
+
+| Place | What it holds | What it replaced |
+|---|---|---|
+| Sidebar, left | Sessions named by task, grouped by project, and phone jobs. Nothing else | Sidebar tabs for files, history and more; the Projects header and its search field |
+| Title bar, top | The current session's name, search, previous and next, "N need you", split, browser and artifacts, show or hide the side panel | The tab strip, and the buttons on each pane |
+| Terminal, centre | The panes of the session, or the conversation of a phone job | Files and changes that opened left of the terminal |
+| Side panel, right | Files, Changes, Checks, Browser and Automations | File preview, Review Changes, browser panes and the Automations view, each in its own place |
+| Search window, ⌘P | Sessions, files, text in files, commands, recipes, projects and past sessions | Five other search shortcuts, three separate windows and the History tab |
 
 Rules:
 - **Left chooses, centre is the terminal, right shows the work.** The session list lives in one place only: the sidebar.
@@ -89,20 +97,9 @@ Rules:
 - **Two search keys.** ⌘P finds everything, ⌘F finds in the file or terminal that has the focus. A search button stands beside the previous and next buttons, always at the same place. The search window opens in the middle of the window, just under the title bar. Results are grouped: sessions, files, projects and folders, commands, recipes and commands that ran appear at once, best match first; text in files and session history come after typing stops and always stand last, so they move nothing above them. Each group shows a few results. Under the field stand the filters All, Sessions, Files and Commands; Tab goes to the next one and keeps what was typed. New Tab opens a session, as ⌘T does. A file shows its full path, cut in the middle when it is long. Files of the current project come first under the project's name; files of the other projects with an open session follow in a group of their own. A folder opens in a new session instead of typing `cd` when an agent runs in the pane. The filters inside Files, Changes and Automations stay.
 - Colour marks status only.
 
-Steps, each usable alone and shipped alone:
+A session saved with several tabs keeps them: ⌘P lists each one, the next, previous and select-window commands reach them, and "N need you" lists each that waits or failed.
 
-| Step | Change | Status |
-|---|---|---|
-| 1 | Task names on tabs | Built, not yet seen on screen |
-| 2 | Sidebar grouped by project with task names; idle projects take one row | Built, not yet seen on screen |
-| 3 | "N need you" panel: answer from any tab, oldest first | Built, not yet seen on screen |
-| 4 | File preview and Changes move to the right as one side panel with a full-size button; the tab strip becomes a title of the current session | Built, not yet seen on screen |
-| 5 | Files and Changes show the old and the new lines, of the whole file or only around the changes | Built, not yet seen on screen |
-| 6 | Browser and Automations join the side panel, History joins the search window; the sidebar lists only sessions | Built, not yet seen on screen |
-
-This is the only layout. A session saved with several tabs keeps them: ⌘P lists each one, the next, previous and select-window commands reach them, and "N need you" lists each that waits or failed.
-
-### Side panel (steps 4-6)
+### Side panel
 
 - Five tabs, always all there and in this order, also at full size: Files, Changes, Checks, Browser, Automations. The first four belong to the session, the last is the same in all of them. One that is not open yet is dimmed and opens on a click. A narrow panel drops the counts first, then shows icons instead of titles; no tab ever goes away.
 - Terminals left, side panel right. The panel opens at 40% width and the terminals keep at least 320 pt. At full size it covers the terminals, and its tabs switch sections without leaving full size.
@@ -111,16 +108,6 @@ This is the only layout. A session saved with several tabs keeps them: ⌘P list
 - Changes, Files and Browser list what they hold on the left and show the chosen item on the right. Below 440 pt the list goes above the content (Browser uses its tab bar). In Browser the edge between the list and the page can be dragged to see the page as wide as a phone, a tablet or a desktop; a double click puts it back. At full size, or with a single tab, the browser tabs are a row above the page instead, which then has the whole width; they never join the title bar, which is for sessions. The screen button in its toolbar shows the page at the panel's own width (Auto) or at the width of a device: iPhone 16 Plus (430), iPad mini (744) or MacBook Pro 14″ (1512). A narrower page is centred, a wider one is laid out at full width and drawn smaller, text included. The page always fills the panel's height, without empty bars. Landscape uses the long side of the iPhone (932) or iPad (1133) as the width.
 - The sidebar lists sessions and phone jobs, nothing else. Its width is fixed, and the side panel is what the user resizes; ⌘\ still hides the sidebar.
 - A session whose folder is no listed project still has a row: under the group whose source folder holds it, else below all groups.
-
-### Phone jobs
-
-Work sent from the phone runs on this Mac without a terminal.
-
-- A job stands in the project whose folder or worktree it works in, after the sessions; else in the group whose source folder holds it; else at the end under "From your phone". Claude and agy follow the same rule. agy jobs stay for 7 days.
-- The row shows the agent's icon in its colour, dimmed while the job rests, the job's name, then "Claude rc" or "agy rc" and whether it is working, else its age. The folder is named only under "From your phone". The name is the first prompt when the agent has none of its own.
-- A click lays the conversation over the terminals, read-only. They stay alive below it, and no key reaches them. It closes on Escape, on another session or tab, and when a terminal gets the keyboard back.
-- Its header lists the files the job changed; a click opens one. They come from the conversation, because the job's folder may hold many repositories and be none itself.
-- **Continue here** opens the job in a terminal: Claude in a copy, because the phone may still use the original; agy in the same conversation. The new session takes the place of the job's row. The row comes back only when something new happens after that: for Claude when the phone goes on with the original, which the copy does not have; for agy when the conversation changes after its session in Kouen was closed. Kouen cannot remove the original from the phone; the user archives it there.
 - Files holds the file tree next to the open file, so choosing a session on the left shows its files on the right. The branch is named on top of the tree; the folder is named only when it is not the session's own. Closing the last file keeps the tree. The field above the tree finds files by name at once and, when typing stops, text inside the files of that folder below them; a match opens the file at its line. Text search reads the hidden files and folders the two eye buttons show, never what Git ignores. Text is not searched when the folder is the home folder or one above it, and the list says so; it also says when it is still searching or found nothing.
 - A file with changes opens in Files as the whole file with its old and new lines; one button switches to the plain file, and editing does too. Changes shows only the lines around each change and can switch to the whole file. New files have no old lines, so they open plain.
 - Automations is the same in every session and also opens when there is none.
@@ -133,6 +120,16 @@ Work sent from the phone runs on this Mac without a terminal.
 - A new session (⌘T) is never covered by the full-size section of the session it was opened from; that session keeps its own layout. Choosing a project without a session also creates one, but it is going to a place, so an open panel stays open and shows that project. New terminals always go before Files, Changes and Browser, which stay last.
 - The title bar names the session, not the app.
 - With the tab strip gone, everything it offered has another home: rename, pin, split, close and close others in the sidebar row's context menu, new session on the project row, reorder by dragging the sidebar row. The next/previous and number shortcuts do not change.
+
+### Phone jobs
+
+Work sent from the phone runs on this Mac without a terminal.
+
+- A job stands in the project whose folder or worktree it works in, after the sessions; else in the group whose source folder holds it; else at the end under "From your phone". Claude and agy follow the same rule. agy jobs stay for 7 days.
+- The row shows the agent's icon in its colour, dimmed while the job rests, the job's name, then "Claude rc" or "agy rc" and whether it is working, else its age. The folder is named only under "From your phone". The name is the first prompt when the agent has none of its own.
+- A click lays the conversation over the terminals, read-only. They stay alive below it, and no key reaches them. It closes on Escape, on another session or tab, and when a terminal gets the keyboard back.
+- Its header lists the files the job changed; a click opens one. They come from the conversation, because the job's folder may hold many repositories and be none itself.
+- **Continue here** opens the job in a terminal: Claude in a copy, because the phone may still use the original; agy in the same conversation. The new session takes the place of the job's row. The row comes back only when something new happens after that: for Claude when the phone goes on with the original, which the copy does not have; for agy when the conversation changes after its session in Kouen was closed. Kouen cannot remove the original from the phone; the user archives it there.
 
 ## Avoid
 - System accent blue in chrome
