@@ -16,7 +16,7 @@ Per-project memory lives centrally in `~/Git/Personal/unified-memory-vault/memor
 - **Project-local skills** (`.claude/skills/`, when this repo has any) — check first; these specialize/override the global ones for this repo's own conventions.
 - **Global rules** (`~/.claude/rules/`) — behavior/workflow/coding conventions that apply everywhere.
 - **Project-local rules** (`rules/` — `build-release.md`, `concurrency.md`, `ipc-protocol.md`) — check first; these specialize the global ones for this repo's own domain.
-- AppKit/SwiftUI/macOS → `macos-swiftui` | debugging → `9arm-skills:debug-mantra` | review → `9arm-skills:scrutinize`
+- AppKit/SwiftUI/macOS → `macos-swiftui` | debugging → `debug` | review → `sdlc-review`
 
 ## Rules (read when triggered)
 
