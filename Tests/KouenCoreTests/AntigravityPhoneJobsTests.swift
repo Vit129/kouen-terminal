@@ -93,6 +93,13 @@ final class AntigravityPhoneJobsTests: XCTestCase {
         XCTAssertEqual(read(open: [open.uppercased()]), [])
     }
 
+    // [PJ-35][BE-UT]
+    func testKeepsAJobInTheCutoffSecond() throws {
+        let inside = try add(at: "2026-12-29 00:00:00.5+00:00")
+        try add(at: "2026-12-29 00:00:00+00:00")
+        XCTAssertEqual(read().map(\.id), [inside])
+    }
+
     // [PJ-15][BE-UT]
     func testNoStoreGivesNoJobs() {
         XCTAssertEqual(AntigravityPhoneJobs.read(home: home.appendingPathComponent("none"), now: now), [])

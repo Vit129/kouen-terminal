@@ -26,8 +26,9 @@ public enum AntigravityPhoneJobs {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
         defer { sqlite3_finalize(statement) }
-        // Text in UTC, "2026-12-29 23:41:15.758226+00:00", so it also compares as text.
+        // Text in UTC, "2026-12-29 23:41:15.758226+00:00"; match `+00:00` because `Z` sorts after `.` and `+`.
         let since = now.addingTimeInterval(-recent).formatted(.iso8601.dateTimeSeparator(.space))
+            .replacingOccurrences(of: "Z", with: "+00:00")
         sqlite3_bind_text(statement, 1, since, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
 
         func text(_ column: Int32) -> String { sqlite3_column_text(statement, column).map { String(cString: $0) } ?? "" }
