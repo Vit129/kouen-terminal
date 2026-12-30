@@ -4,7 +4,7 @@
 skill-keywords.json is the sole source of truth for the keyword -> skill
 table (there is no separate rules/skill-routing.md in this project — skill
 names here must match a real invocable skill name exactly, e.g. a plugin
-must be prefixed like "9arm-skills:debug-mantra"). Silent no-op on no
+must be prefixed like "agy:rescue"). Silent no-op on no
 match or any error, so a broken hook never blocks a prompt.
 """
 import json

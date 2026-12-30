@@ -1,6 +1,6 @@
 [
   {
-    "skill": "9arm-skills:debug-mantra",
+    "skill": "debug",
     "keywords": ["crash", "zombie", "rl-", "bug", "fix", "debug", "error", "fail", "broken", "nonisolated", "mainactor", "thunk", "use-after-free"]
   },
   {
@@ -12,15 +12,7 @@
     "keywords": ["agy", "antigravity", "second opinion", "delegate to agy"]
   },
   {
-    "skill": "codex:rescue",
-    "keywords": ["codex", "delegate to codex", "let codex"]
-  },
-  {
-    "skill": "copilot:rescue",
-    "keywords": ["copilot", "delegate to copilot", "let copilot"]
-  },
-  {
-    "skill": "9arm-skills:scrutinize",
+    "skill": "sdlc-review",
     "keywords": ["review", "code review", "pr review", "review this diff", "review the changes"]
   }
 ]
