@@ -54,7 +54,7 @@ struct PhoneJobConversationView: View {
             }
             Button("Continue here") { onContinue(model.job) }
                 .help(model.job.agent == .claudeCode
-                    ? "Opens a copy of this conversation in a terminal; the phone keeps the original"
+                    ? "Opens a copy of this conversation in a terminal, which takes its place in the sidebar; the phone keeps the original"
                     : "Opens this conversation in a terminal")
                 .accessibilityIdentifier("btn_continueHere_phoneJob")
             Button("Close", systemImage: "xmark", action: onClose)

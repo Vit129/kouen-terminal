@@ -429,6 +429,7 @@ One-line records; reasoning lives in each plan under `agent-memory/plans/`.
 - **Phone jobs, Claude** (`PhoneJobList`): sessions whose parent is a `claude rc` process in a Kouen pane. `PhoneJobPlaces` puts jobs of both agents in the project or group of their folder.
 - **Phone jobs, agy** (`AntigravityPhoneJobs`): `trajectory_meta.source` is 18 in `conversations/<id>.db` when the phone started it, 17 for a terminal (undocumented; checked on 1,406 files, 2026-12-30). One started in a terminal and continued on the phone stays 17 and is not listed. Reads the last 7 days when agy's folder changes, and once a minute as a fallback. Each conversation's store is opened only once, because opening it touches its `-shm` file, which the watcher would report as the next change.
 - **Conversation** (`PhoneJobConversation`): the last 4 MB of the transcript, and the files its writing tools name. `PhoneJobPresenter` lays it over the terminals.
+- **Continued Claude jobs** (`ClaudeSessionOriginStore.withoutCopied`): a job is left out once its copy is live or has a transcript, unless it works or changed after it was copied.
 - **UI** (`ExternalSessionsModel`): watches the sessions folder while the sidebar exists, so the list is ready when History or the search window opens.
 
 ## Claude artifacts

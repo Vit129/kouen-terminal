@@ -123,8 +123,9 @@ final class ExternalSessionsModel {
     func refresh() async {
         let directory = sessionsDirectory, pids = kouenPIDs(), store = store, agyJobs = agyJobs()
         let (latest, jobs) = await Task.detached(priority: .utility) {
-            (await store.externalRows(registry: .read(directory: directory), kouenPIDs: pids),
-             PhoneJobList.read(directory: directory, kouenPIDs: pids) + agyJobs())
+            let registry = ClaudeLiveSessionRegistry.read(directory: directory)
+            return (await store.externalRows(registry: registry, kouenPIDs: pids),
+                    await store.withoutCopied(PhoneJobList.read(directory: directory, kouenPIDs: pids), registry: registry) + agyJobs())
         }.value
         if rows != latest { rows = latest }
         if phoneJobs != jobs {

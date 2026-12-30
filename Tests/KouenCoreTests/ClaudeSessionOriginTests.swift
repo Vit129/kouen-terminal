@@ -180,6 +180,32 @@ final class ClaudeSessionOriginTests: XCTestCase {
         XCTAssertEqual(rows, [])
     }
 
+    // [PJ-41][BE-UT]
+    func testAPhoneJobLeavesTheListOnceItsCopyTookOver() async throws {
+        let id = UUID().uuidString, copy = UUID().uuidString
+        func job(_ seconds: TimeInterval, working: Bool = false) -> PhoneJob {
+            PhoneJob(id: id, agent: .claudeCode, title: "t", projectPath: "/", isWorking: working, updatedAt: now.addingTimeInterval(seconds))
+        }
+        func isListed(_ job: PhoneJob, _ registry: ClaudeLiveSessionRegistry) async -> Bool {
+            // A new store each time, as after a restart.
+            await store().withoutCopied([job], registry: registry) == [job]
+        }
+        let other = await isListed(job(-60), live(copy, pid: 7))
+        XCTAssertTrue(other, "never continued")
+        await store().markOpened(id: id, origin: nil, copyID: copy, now: now)
+        let notStarted = await isListed(job(-60), nothingLive)
+        XCTAssertTrue(notStarted, "the copy did not start")
+        let replaced = await isListed(job(-60), live(copy, pid: 7))
+        XCTAssertFalse(replaced)
+        let working = await isListed(job(-60, working: true), live(copy, pid: 7))
+        XCTAssertTrue(working, "still working when it was copied")
+        let newer = await isListed(job(60), live(copy, pid: 7))
+        XCTAssertTrue(newer, "the phone went on with it")
+        try transcript(copy, [line("cli")])
+        let copyClosed = await isListed(job(-60), nothingLive)
+        XCTAssertFalse(copyClosed, "the copy is in the history")
+    }
+
     func testHistoryRowsGetTheTag() async throws {
         let id = UUID().uuidString
         let url = try transcript(id, [line("remote-control")])

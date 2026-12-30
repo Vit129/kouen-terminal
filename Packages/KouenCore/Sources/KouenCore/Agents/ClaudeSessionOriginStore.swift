@@ -10,6 +10,9 @@ public actor ClaudeSessionOriginStore {
             var origin: ClaudeSessionOrigin?
             var opened: Bool
             var savedAt: Date
+            /// The newest copy opened in Kouen, and when.
+            var copyID: String?
+            var copiedAt: Date?
         }
         var sessions: [String: Item] = [:]
     }
@@ -66,8 +69,14 @@ public actor ClaudeSessionOriginStore {
     func openedIDs() -> Set<String> { Set(saved.sessions.filter(\.value.opened).keys) }
 
     /// For a copy, also stores its origin: its own transcript will say `cli`.
-    public func markOpened(id: String, origin: ClaudeSessionOrigin?, copyID: String?) {
-        update(id) { $0.opened = true }
+    public func markOpened(id: String, origin: ClaudeSessionOrigin?, copyID: String?, now: Date = Date()) {
+        update(id) {
+            $0.opened = true
+            if let copyID {
+                $0.copyID = copyID
+                $0.copiedAt = now
+            }
+        }
         if let copyID {
             update(copyID) {
                 $0.origin = origin
@@ -75,6 +84,16 @@ public actor ClaudeSessionOriginStore {
             }
         }
         save()
+    }
+
+    /// Leaves out a phone job whose copy in Kouen took over. It stays while the copy did not start, while it
+    /// still works, and comes back when the phone adds something the copy does not have.
+    public func withoutCopied(_ jobs: [PhoneJob], registry: ClaudeLiveSessionRegistry) -> [PhoneJob] {
+        jobs.filter { job in
+            guard !job.isWorking, let item = saved.sessions[job.id], let copyID = item.copyID, let copiedAt = item.copiedAt,
+                  job.updatedAt ?? .distantPast <= copiedAt else { return true }
+            return !registry.entries.contains { $0.sessionID == copyID } && transcriptURL(id: copyID) == nil
+        }
     }
 
     // MARK: - Plan
