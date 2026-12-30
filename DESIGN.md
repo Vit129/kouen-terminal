@@ -116,8 +116,8 @@ This is the only layout. A session saved with several tabs keeps them: ⌘P list
 
 Work sent from the phone runs on this Mac without a terminal.
 
-- A Claude job is a row under the session that runs `claude rc`. An agy job, or one whose session is not found, stands at the end under "From your phone".
-- The row shows the job's name, whether it is working, else its folder and age. The name is the first prompt when the agent has none of its own.
+- A Claude job is a row under the session that runs `claude rc`. An agy job, or one whose session is not found, stands at the end under "From your phone". agy jobs stay for 7 days.
+- The row shows the agent's icon in its colour, dimmed while the job rests, the job's name, whether it is working, else its folder and age. The name is the first prompt when the agent has none of its own.
 - A click lays the conversation over the terminals, read-only. They stay alive below it, and no key reaches them. It closes on Escape, on another session or tab, and when a terminal gets the keyboard back.
 - Its header lists the files the job changed; a click opens one. They come from the conversation, because the job's folder may hold many repositories and be none itself.
 - **Continue here** opens the job in a terminal: Claude in a copy, because the phone may still use the original; agy in the same conversation.

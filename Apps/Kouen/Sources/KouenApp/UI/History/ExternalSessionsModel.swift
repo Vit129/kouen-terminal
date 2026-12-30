@@ -15,6 +15,7 @@ final class ExternalSessionsModel {
 
     @ObservationIgnored private let store: ClaudeSessionOriginStore
     @ObservationIgnored private let sessionsDirectory: URL
+    @ObservationIgnored private let agyDirectory: URL
     @ObservationIgnored private let kouenPIDs: @MainActor () -> Set<Int32>
     @ObservationIgnored private let agyJobs: @MainActor () -> @Sendable () -> [PhoneJob]
     @ObservationIgnored private let launch: @MainActor (DefaultTerminalLaunchRequest) -> Void
@@ -26,6 +27,7 @@ final class ExternalSessionsModel {
     init(
         store: ClaudeSessionOriginStore = .shared,
         sessionsDirectory: URL = ClaudeLiveSessionRegistry.defaultDirectory,
+        agyDirectory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/antigravity-cli"),
         kouenPIDs: @escaping @MainActor () -> Set<Int32> = { ExternalSessionsModel.claudePIDs(in: SessionCoordinator.shared.snapshot) },
         agyJobs: @escaping @MainActor () -> @Sendable () -> [PhoneJob] = {
             let panes = ExternalSessionsModel.agentPIDs(.antigravity, in: SessionCoordinator.shared.snapshot)
@@ -39,6 +41,7 @@ final class ExternalSessionsModel {
     ) {
         self.store = store
         self.sessionsDirectory = sessionsDirectory
+        self.agyDirectory = agyDirectory
         self.kouenPIDs = kouenPIDs
         self.agyJobs = agyJobs
         self.launch = launch
@@ -82,19 +85,20 @@ final class ExternalSessionsModel {
 
     // MARK: - Updates
 
-    func start(fallback: Duration = .seconds(60), pause: Duration = .seconds(2)) {
+    func start(fallback: Duration = .seconds(60), pause: Duration = .seconds(1)) {
         guard updates == nil else { return }
-        let directory = sessionsDirectory.path
+        let roots = [sessionsDirectory.path, agyDirectory.path]
         updates = Task { [weak self] in
             let watcher = FileTreeWatcher()
             let (events, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-            // The timer also covers a folder Claude creates later and rows that turn 24 hours old.
+            // The timer also covers folders created later and rows that turn 24 hours old.
             let timer = Task {
-                var isWatching = false
+                var watched: [String] = []
                 while !Task.isCancelled {
-                    if !isWatching, FileManager.default.fileExists(atPath: directory) {
-                        await watcher.startWatching(rootPath: directory) { continuation.yield() }
-                        isWatching = true
+                    let existing = roots.filter { FileManager.default.fileExists(atPath: $0) }
+                    if existing != watched {
+                        await watcher.startWatching(rootPaths: existing) { continuation.yield() }
+                        watched = existing
                     }
                     continuation.yield()
                     guard (try? await Task.sleep(for: fallback)) != nil else { break }
@@ -103,7 +107,7 @@ final class ExternalSessionsModel {
             for await _ in events {
                 guard let self, !Task.isCancelled else { break }
                 await self.refresh()
-                // Claude rewrites its session file at every status change.
+                // Claude and agy rewrite their local state files on every status change.
                 guard (try? await Task.sleep(for: pause)) != nil else { break }
             }
             timer.cancel()

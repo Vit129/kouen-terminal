@@ -188,4 +188,38 @@ final class ExternalSessionsModelTests: XCTestCase {
         XCTAssertEqual(plan, .unavailable)
         XCTAssertEqual(launched, [])
     }
+
+    // [PJ-36][FE-UT] A change in agy's folder refreshes immediately instead of waiting for the 60s fallback.
+    func testStartWatchesAgyDirectoryForChanges() async throws {
+        let agyDir = dir.appendingPathComponent("agy")
+        try FileManager.default.createDirectory(at: agyDir, withIntermediateDirectories: true)
+        let counter = LockCounter()
+        let watched = ExternalSessionsModel(
+            store: ClaudeSessionOriginStore(fileURL: dir.appendingPathComponent("origins.json"),
+                                            projectsDirectory: dir.appendingPathComponent("projects")),
+            sessionsDirectory: sessions,
+            agyDirectory: agyDir,
+            kouenPIDs: { [] },
+            agyJobs: { { counter.increment(); return [] } },
+            launch: { [unowned self] in launched.append($0) },
+            focusPane: { _ in }
+        )
+        watched.start(fallback: .seconds(60), pause: .milliseconds(100))
+        defer { watched.stop() }
+        let startDeadline = Date().addingTimeInterval(3)
+        while counter.value < 1 && Date() < startDeadline { try await Task.sleep(for: .milliseconds(50)) }
+        let afterInitial = counter.value
+        XCTAssertGreaterThanOrEqual(afterInitial, 1)
+        try Data("x".utf8).write(to: agyDir.appendingPathComponent("conversation_summaries.db"))
+        let deadline = Date().addingTimeInterval(3)
+        while counter.value <= afterInitial && Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertGreaterThan(counter.value, afterInitial, "Expected agy directory change to trigger refresh before 60s fallback")
+    }
+}
+
+private final class LockCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func increment() { lock.lock(); count += 1; lock.unlock() }
 }

@@ -10,7 +10,7 @@ public enum AntigravityPhoneJobs {
     /// continued on the phone keeps 17, so it is not listed.
     static let phoneSource: Int32 = 18
     /// The service keeps every conversation, so only recent ones are listed.
-    static let recent: TimeInterval = 24 * 60 * 60
+    static let recent: TimeInterval = 7 * 24 * 60 * 60
 
     /// Newest first. `openIDs` are conversations a Kouen pane shows already. Does file I/O: never call it on the main thread.
     public static func read(

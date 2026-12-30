@@ -17,7 +17,7 @@ struct PhoneJobRow: View {
             HStack(spacing: KouenDesign.Spacing.sm) {
                 Image(nsImage: AgentIconRenderer.templateOrMonogramImage(for: job.agent, size: 12))
                     .renderingMode(.template)
-                    .foregroundStyle(Color(nsColor: c.textSecondary))
+                    .foregroundStyle(Color(nsColor: NSColor.fromHex(SessionCoordinator.shared.settings.agentColorHex(for: job.agent)) ?? c.textSecondary))
                     .opacity(NeedsUserMark.iconOpacity(for: job.isWorking ? .running : .idle))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(job.title)
