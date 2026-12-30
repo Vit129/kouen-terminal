@@ -26,6 +26,9 @@ enum SidebarSessionRow: Identifiable {
     case projectHeader(SidebarProjectHeaderItem)
     case worktreeDisclosure(projectPath: String, count: Int, isExpanded: Bool)
     case sessionItem(SidebarSessionCardItem)
+    /// `isUnderSession` false: no open session runs it, as with agy's background service.
+    case phoneJob(PhoneJob, isUnderSession: Bool)
+    case phoneJobsHeader
     case divider
 
     var id: String {
@@ -34,6 +37,8 @@ enum SidebarSessionRow: Identifiable {
         case let .projectHeader(p): "proj-\(p.path)"
         case let .worktreeDisclosure(path, _, _): "worktrees-\(path)"
         case let .sessionItem(s): "sess-\(s.id)"
+        case let .phoneJob(job, _): "job-\(job.id)"
+        case .phoneJobsHeader: "phone-jobs"
         case .divider: "divider"
         }
     }
@@ -140,6 +145,11 @@ final class SidebarListModel {
     private(set) var sessions: [SessionGroup] = []
     private var isRebuilding = false
 
+    var phoneJobs: [PhoneJob] = [] {
+        didSet { if phoneJobs != oldValue { scheduleRebuild() } }
+    }
+    /// The job whose conversation is on screen instead of a terminal.
+    var shownJobID: String?
     var projectStore: ProjectStore?
     var gitStatuses: [String: ProjectGitStatus] = [:]
 
@@ -461,7 +471,7 @@ final class SidebarListModel {
                     status: .idle
                 ))
                 if !isCollapsed {
-                    newRows += (unlistedByCategory[category.id] ?? []).map { unlistedSessionRow($0, categoryID: category.id) }
+                    newRows += (unlistedByCategory[category.id] ?? []).flatMap { [unlistedSessionRow($0, categoryID: category.id)] + jobRows(of: $0) }
                     for project in catProjects.sorted(by: { $0.path.lowercased() < $1.path.lowercased() }) {
                         appendProjectAndSessions(project, into: &newRows, identity: identity)
                     }
@@ -473,7 +483,7 @@ final class SidebarListModel {
             if !store.categories.isEmpty && !(uncategorized.isEmpty && unlistedElsewhere.isEmpty) {
                 newRows.append(.divider)
             }
-            newRows += unlistedElsewhere.map { unlistedSessionRow($0, categoryID: nil) }
+            newRows += unlistedElsewhere.flatMap { [unlistedSessionRow($0, categoryID: nil)] + jobRows(of: $0) }
             for project in uncategorized.sorted(by: { $0.path.lowercased() < $1.path.lowercased() }) {
                 appendProjectAndSessions(project, into: &newRows, identity: identity)
             }
@@ -497,6 +507,7 @@ final class SidebarListModel {
 
         activeProjectPath = activeProject?.path
         activeProjectCategoryID = activeProject?.categoryID
+        newRows += looseJobRows()
         rows = newRows
     }
 
@@ -663,6 +674,7 @@ final class SidebarListModel {
                 help: text.help
             )
             result.append(.sessionItem(cardItem))
+            result += jobRows(of: sess)
         }
 
         guard !extraWorktrees.isEmpty else { return }

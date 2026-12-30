@@ -8,6 +8,7 @@ import KouenIPC
 struct SidebarSessionListView: View {
     var model: SidebarListModel
     var onSelect: (SessionID) -> Void
+    var onSelectJob: (PhoneJob) -> Void = { _ in }
     var onOpenProject: (String) -> Void
     var onAddInGroup: (ProjectAddAction, ProjectAddScope) -> Void
     var onReviewGroupMoves: (String) -> Void = { _ in }
@@ -221,6 +222,12 @@ struct SidebarSessionListView: View {
                 }
             )
             .frame(height: 34)
+
+        case let .phoneJob(job, isUnderSession):
+            PhoneJobRow(job: job, isUnderSession: isUnderSession, isSelected: model.shownJobID == job.id) { onSelectJob(job) }
+
+        case .phoneJobsHeader:
+            PhoneJobsHeaderRow()
 
         case .divider:
             SidebarDividerRow()
@@ -526,7 +533,8 @@ private struct SidebarSessionCardRow: View {
 
     var body: some View {
         let c = KouenDesign.chrome
-        let isSelected = card.isSelected
+        // One row stands for what is on screen.
+        let isSelected = card.isSelected && model.shownJobID == nil
 
         let selectedFill = Color(nsColor: c.accent).opacity(c.isDark ? 0.24 : 0.18)
         let selectedBorder = Color(nsColor: c.accent).opacity(0.85)

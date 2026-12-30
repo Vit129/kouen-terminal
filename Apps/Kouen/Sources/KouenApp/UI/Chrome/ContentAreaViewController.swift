@@ -15,6 +15,8 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
     private var filePreview: FilePreviewCoordinator!
     private var paneLifecycle: PaneLifecycleManager!
     private var sideBrowserHost: SideBrowserHost?
+    private let phoneJob = PhoneJobPresenter()
+    private var tabUnderPhoneJob: TabID?
 
     // MARK: - Pass-throughs (callers see these on ContentAreaVC unchanged)
 
@@ -36,6 +38,12 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         let pane = tab.rootPane.allLeaves().first { $0.id == tab.activePaneID }
         return (tab.id.uuidString, pane?.surfaces.first { $0.id == pane?.activeSurfaceID }?.cwd ?? tab.cwd)
     }
+    func showPhoneJob(_ job: PhoneJob, onContinue: @escaping (PhoneJob) -> Void, onClose: @escaping () -> Void) {
+        tabUnderPhoneJob = SessionCoordinator.shared.snapshot.activeWorkspace?.activeTab?.id
+        phoneJob.show(job, over: terminalHost, onContinue: onContinue, onOpenFile: { [weak self] in self?.openFileTab(path: $0) }, onClose: onClose)
+    }
+    func updatePhoneJob(from jobs: [PhoneJob]) { phoneJob.update(from: jobs) }
+    func closePhoneJob() { phoneJob.close() }
     /// Opens a section whose tab was clicked in the side panel.
     func openSection(_ section: WorkbenchSection) {
         switch section {
@@ -252,6 +260,7 @@ final class ContentAreaViewController: NSViewController, TerminalTabBarDelegate 
         let metadataOnly = payload.metadataOnly
         let snap = SessionCoordinator.shared.snapshot
         let activeTab = snap.activeWorkspace?.activeTab
+        if phoneJob.shownJobID != nil, activeTab?.id != tabUnderPhoneJob { phoneJob.close() }
         let switchTab = { [self] in
             sideBrowserHost?.syncWithSnapshot(snap, activeTab: activeTab)
             sideBrowserHost?.prepareForTabSwitch(to: activeTab)

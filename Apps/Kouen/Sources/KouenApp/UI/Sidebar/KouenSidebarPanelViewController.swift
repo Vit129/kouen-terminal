@@ -358,8 +358,10 @@ final class KouenSidebarPanelViewController: NSViewController {
             model: sidebarListModel,
             onSelect: { [weak self] id in
                 guard let self, let wsID = self.activeWorkspaceID else { return }
+                self.closePhoneJob()
                 SessionCoordinator.shared.selectSession(workspaceID: wsID, sessionID: id)
             },
+            onSelectJob: { [weak self] in self?.showPhoneJob($0) },
             onOpenProject: { [weak self] path in
                 self?.openRecentPath(path)
             },
@@ -455,6 +457,7 @@ final class KouenSidebarPanelViewController: NSViewController {
     }
 
     private func setupSessionHistory() {
+        externalSessionsModel.onPhoneJobsChange = { [weak self] in self?.phoneJobsChanged($0) }
         externalSessionsModel.start()
         // ⌘P shows past sessions. One scan at launch, so that its first search finds the latest.
         Task.detached(priority: .utility) { _ = await AgentHistoryScanner.shared.getOrScan(force: true) }

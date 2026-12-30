@@ -20,11 +20,11 @@ final class ExternalSessionsModelTests: XCTestCase {
 
     override func tearDown() async throws { try? FileManager.default.removeItem(at: dir) }
 
-    private func makeModel(kouenPIDs: Set<Int32> = [], focus: @escaping @MainActor (Int32) -> Void = { _ in }) -> ExternalSessionsModel {
+    private func makeModel(kouenPIDs: Set<Int32> = [], agyJobs: [PhoneJob] = [], focus: @escaping @MainActor (Int32) -> Void = { _ in }) -> ExternalSessionsModel {
         ExternalSessionsModel(
             store: ClaudeSessionOriginStore(fileURL: dir.appendingPathComponent("origins.json"),
                                             projectsDirectory: dir.appendingPathComponent("projects")),
-            sessionsDirectory: sessions, kouenPIDs: { kouenPIDs }, launch: { [unowned self] in launched.append($0) },
+            sessionsDirectory: sessions, kouenPIDs: { kouenPIDs }, agyJobs: { { agyJobs } }, launch: { [unowned self] in launched.append($0) },
             focusPane: focus)
     }
 
@@ -143,6 +143,49 @@ final class ExternalSessionsModelTests: XCTestCase {
             let plan = await makeModel().resumeFromHistory(other)
             XCTAssertNil(plan)
         }
+        XCTAssertEqual(launched, [])
+    }
+
+    private func agyJob(folder: String) -> PhoneJob {
+        PhoneJob(id: UUID().uuidString.lowercased(), agent: .antigravity, hostPID: nil, title: "Read the plan", projectPath: folder, isWorking: true, updatedAt: nil)
+    }
+
+    // [PJ-29][FE-UT]
+    func testRefreshPublishesPhoneJobsOnce() async {
+        let job = agyJob(folder: dir.path)
+        let model = makeModel(agyJobs: [job])
+        var published: [[PhoneJob]] = []
+        model.onPhoneJobsChange = { published.append($0) }
+        await model.refresh()
+        await model.refresh()
+        XCTAssertEqual(published, [[job]])
+    }
+
+    // [PJ-30][FE-UT] The phone may still use the original, so Claude gets a copy.
+    func testContinueHereOpensACopyOfAClaudeJob() async throws {
+        let id = try transcript("sdk-cli")
+        try markLive(id, entrypoint: "sdk-cli")
+        let job = PhoneJob(id: id, agent: .claudeCode, hostPID: 1, title: "t", projectPath: dir.path, isWorking: false, updatedAt: nil)
+        let plan = await makeModel().continueHere(job)
+        XCTAssertEqual(plan, .copy)
+        let command = try XCTUnwrap(launched.first?.command)
+        XCTAssertTrue(command.contains(id) && command.contains("--fork-session"), command)
+        XCTAssertEqual(launched.first?.cwd, dir.path)
+    }
+
+    // [PJ-31][FE-UT]
+    func testContinueHereOpensAnAgyConversationOnce() async throws {
+        let job = agyJob(folder: dir.path), model = makeModel()
+        await model.continueHere(job)
+        await model.continueHere(job)
+        XCTAssertEqual(launched.count, 1)
+        XCTAssertTrue(try XCTUnwrap(launched.first?.command).contains("--conversation \(job.id)"))
+    }
+
+    // [PJ-32][FE-UT]
+    func testContinueHereWithoutTheFolderOpensNothing() async {
+        let plan = await makeModel().continueHere(agyJob(folder: "/none"))
+        XCTAssertEqual(plan, .unavailable)
         XCTAssertEqual(launched, [])
     }
 }
