@@ -123,6 +123,17 @@ public enum AgentTaskTitle {
         return try? handle.read(upToCount: maxHeadBytes)
     }
 
+    /// The transcript of a Claude or agy session, nil when there is none on this Mac.
+    static func transcriptURL(
+        kind: AgentKind, sessionID: String, cwd: String?, home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL? {
+        switch kind {
+        case .claudeCode: claudeTranscriptURL(sessionID: sessionID, cwd: cwd, home: home)
+        case .antigravity: antigravityTranscriptURL(sessionID: sessionID, home: home)
+        default: nil
+        }
+    }
+
     private static func claudeTranscriptURL(sessionID: String, cwd: String?, home: URL) -> URL? {
         let fm = FileManager.default
         let projectsDir = home.appendingPathComponent(".claude/projects", isDirectory: true)

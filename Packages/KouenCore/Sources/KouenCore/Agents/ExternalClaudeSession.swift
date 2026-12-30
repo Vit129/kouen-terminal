@@ -44,7 +44,7 @@ public enum ExternalSessionOpenPlan: Equatable, Sendable {
         return .ended
     }
 
-    static func folderExists(_ path: String) -> Bool {
+    public static func folderExists(_ path: String) -> Bool {
         var isDirectory: ObjCBool = false
         return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
     }

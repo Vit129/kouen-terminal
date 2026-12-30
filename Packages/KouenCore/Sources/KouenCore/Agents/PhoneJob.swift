@@ -1,18 +1,22 @@
 import Foundation
+import KouenIPC
 
-/// Work sent from the phone that runs on this Mac under a `claude rc` pane, so it has no terminal of its own.
+/// Work sent from the phone that runs on this Mac without a terminal of its own: under a `claude rc` pane, or
+/// in the background service of `agy remote-control`.
 public struct PhoneJob: Identifiable, Equatable, Sendable {
-    /// The Claude session ID.
+    /// The session or conversation ID of its agent.
     public let id: String
-    /// The `claude rc` process that runs the job, which is what a Kouen pane knows.
-    public let hostPID: Int32
+    public let agent: AgentKind
+    /// The `claude rc` process that runs the job, which is what a Kouen pane knows. nil for agy, whose service has no pane.
+    public let hostPID: Int32?
     public let title: String
     public let projectPath: String
     public let isWorking: Bool
     public let updatedAt: Date?
 
-    public init(id: String, hostPID: Int32, title: String, projectPath: String, isWorking: Bool, updatedAt: Date?) {
+    public init(id: String, agent: AgentKind, hostPID: Int32?, title: String, projectPath: String, isWorking: Bool, updatedAt: Date?) {
         self.id = id
+        self.agent = agent
         self.hostPID = hostPID
         self.title = title
         self.projectPath = projectPath
@@ -51,7 +55,7 @@ public enum PhoneJobList {
                 names[name]?.count == 1 && name != (job.cwd as NSString).lastPathComponent ? name : nil
             }
             return PhoneJob(
-                id: job.entry.sessionID, hostPID: job.host, title: name ?? job.prompt, projectPath: job.cwd,
+                id: job.entry.sessionID, agent: .claudeCode, hostPID: job.host, title: name ?? job.prompt, projectPath: job.cwd,
                 isWorking: job.entry.status == "busy", updatedAt: job.entry.updatedAt ?? job.entry.startedAt)
         }
         .sorted { ($0.updatedAt ?? .distantPast, $0.id) > ($1.updatedAt ?? .distantPast, $1.id) }
