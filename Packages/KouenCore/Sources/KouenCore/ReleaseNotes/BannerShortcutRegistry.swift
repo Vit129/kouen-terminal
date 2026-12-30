@@ -107,7 +107,7 @@ public enum BannerShortcutRegistry {
 
     public static let reopenClosedTab = Keybinding(
         id: "reopenClosedTab", title: "Reopen Closed Tab",
-        modifiers: [.command, .shift], keyChar: "t", showInBanner: false)
+        modifiers: [.command, .control], keyChar: "t", showInBanner: false)
 
     public static let splitRight = Keybinding(
         id: "splitRight", title: "Split Right",

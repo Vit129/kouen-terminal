@@ -481,13 +481,11 @@ final class SessionLifecycleService {
     /// Comes back as a session of its own: a tab inside the current session has no row in the sidebar.
     @discardableResult
     func reopenLastClosedTab() -> Task<Void, Never>? {
-        guard let workspaceID = coord.snapshot.activeWorkspace?.id, let closed = coord.lastClosedTab else { return nil }
-        // Taken now so a second press does not open it twice.
-        coord.lastClosedTab = nil
+        guard let workspaceID = coord.snapshot.activeWorkspace?.id, let closed = coord.closedTabs.popLast() else { return nil }
         return Task {
             let cwd = closed.cwd.isEmpty ? coord.settings.defaultCWD : closed.cwd
             guard let tabID = await newSessionTab(workspaceID: workspaceID, cwd: cwd, name: nil) else {
-                if coord.lastClosedTab == nil { coord.lastClosedTab = closed }
+                coord.closedTabs.append(closed)
                 return
             }
             if !closed.title.isEmpty, closed.title != "Shell" {
@@ -498,6 +496,9 @@ final class SessionLifecycleService {
             coord.selectTab(workspaceID: workspaceID, tabID: tabID)
             coord.setActiveSurface(surfaceID)
             coord.terminalHosts.host(for: surfaceID)?.focusTerminal()
+            if let resume = closed.resume {
+                await coord.requestDaemon(.sendData(surfaceID: surfaceID.uuidString, data: Data((resume + "\r").utf8), origin: .human))
+            }
         }
     }
 
@@ -509,7 +510,12 @@ final class SessionLifecycleService {
     // MARK: - Remembered last closed
 
     func rememberTabForReopen(_ tab: Tab) {
-        coord.lastClosedTab = (cwd: tab.cwd, title: tab.title)
+        let agent = SessionNameLogic.agentSession(for: tab)
+        let resume = agent.map { $0.key.kind.resumeCommand(sessionID: $0.key.sessionID, mode: coord.settings.sessionMode(for: $0.key.kind)) }
+        // A conversation is found from the folder it ran in, which may not be the tab's.
+        let cwd = agent.flatMap { $0.cwd.isEmpty ? nil : $0.cwd } ?? tab.cwd
+        coord.closedTabs.append(ClosedTab(cwd: cwd, title: tab.title, resume: resume))
+        if coord.closedTabs.count > 10 { coord.closedTabs.removeFirst() }
     }
 
     // MARK: - Private

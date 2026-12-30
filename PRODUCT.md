@@ -29,7 +29,7 @@ The maintainer (Vit129). Personal hard fork of `robzilla1738/harness-terminal`, 
   - Files and Changes both show old and new lines, of the whole file or only around the changes
   - `⌘P` searches sessions, files, text in files, commands and past work; `⌘F` searches where the focus is
   - The browser shows a page at the size of an iPhone, an iPad or a MacBook
-  - `⌘⇧T` brings back the session closed last
+  - `⌘⌃T` brings back the session closed last, and again the one before (up to ten), resuming the agent that was running
 - Built-in code editor + LSP (21 languages)
 - Sidebar Git workflows, Recipes/Composer/zoxide picker, hint mode
 - One behavior, no modes: sessions persist across quit; optional command prefix (off by default) with panes, copy mode and status line

@@ -6,6 +6,14 @@ import KouenTerminalKit
 import KouenTheme
 import UserNotifications
 
+/// What it takes to bring a closed session back.
+struct ClosedTab {
+    let cwd: String
+    let title: String
+    /// Shell command that resumes the agent that was running when the tab was closed.
+    var resume: String?
+}
+
 @MainActor
 final class SessionCoordinator: NSObject {
     static let shared = SessionCoordinator()
@@ -31,7 +39,8 @@ final class SessionCoordinator: NSObject {
     var structureRevision = 0
     var appliedThemeKey = ""
     var surfaceIndex: [SurfaceID: (tab: Tab, tabID: TabID)] = [:]
-    var lastClosedTab: (cwd: String, title: String)?
+    /// Newest last. Kept in memory only, so a restart of the app forgets them.
+    var closedTabs: [ClosedTab] = []
     let terminalHosts = TerminalPaneRegistry()
     private var lastDaemonErrorNotice: Date?
     private let snapshotCoalescer = SnapshotCoalescer()
@@ -291,7 +300,7 @@ final class SessionCoordinator: NSObject {
     func closeOtherTabs(keeping keepID: TabID) { sessionLifecycleService.closeOtherTabs(keeping: keepID) }
     func closeTabs(under path: String) async { await sessionLifecycleService.closeTabs(under: path) }
     func reopenLastClosedTab() { sessionLifecycleService.reopenLastClosedTab() }
-    var canReopenClosedTab: Bool { lastClosedTab != nil }
+    var canReopenClosedTab: Bool { !closedTabs.isEmpty }
     func closeActiveWorkspace() { sessionLifecycleService.closeActiveWorkspace() }
     func closeWorkspace(id: WorkspaceID) { sessionLifecycleService.closeWorkspace(id: id) }
 
