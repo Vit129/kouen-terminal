@@ -5,6 +5,34 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.32.0] - 2026-12-30
+
+### Added
+- Bring a closed tab back with Cmd+Shift+T, the Session menu or Cmd+P ([`7800c24`](https://github.com/Vit129/kouen-terminal/commit/7800c24a8074377c5b5307d336a1524eb861870a))
+- Read the jobs a claude rc pane runs for the phone ([`563d237`](https://github.com/Vit129/kouen-terminal/commit/563d23716b3040353d8a843087e13c796515ea01))
+- Read agy's phone jobs and the conversation of any phone job ([`462dac9`](https://github.com/Vit129/kouen-terminal/commit/462dac90407b1110c1825fccce211b0118e488a9))
+- List work sent from the phone in the sidebar, to read and continue it ([`b7083b9`](https://github.com/Vit129/kouen-terminal/commit/b7083b92ada44ca52ddc090f3441ff3e26ffae36))
+- Show phone jobs in the project they work in ([`21e86ac`](https://github.com/Vit129/kouen-terminal/commit/21e86ac2a511411c31cb9c12e79dfe16cab257cb))
+- Let the continued session take the place of a phone job's row ([`0382035`](https://github.com/Vit129/kouen-terminal/commit/0382035a7a538f166e68112a562cef89efe7bdad))
+- Keep a continued agy job out of the sidebar after its session closes ([`170a73d`](https://github.com/Vit129/kouen-terminal/commit/170a73d36e7a6470dc3ac77320e44f0fbd4abfcf))
+
+### Changed
+- Make the session-first layout the only layout ([`8a08bd3`](https://github.com/Vit129/kouen-terminal/commit/8a08bd32156ad9c67007cf755efc853847618802))
+- Watch agy store with FSEvents so phone jobs appear quickly ([`06322af`](https://github.com/Vit129/kouen-terminal/commit/06322af93461c188fd1348daeb7af4879cd16a98))
+
+### Documentation
+- Describe the one window layout ([`8f39ffa`](https://github.com/Vit129/kouen-terminal/commit/8f39ffa7f21ce71442da84d67fbaf4da7e413026))
+- Describe phone jobs and sessions outside every project ([`240c3a9`](https://github.com/Vit129/kouen-terminal/commit/240c3a96e892101ca7d902e6380bf19c6c611b0c))
+- Cover phone jobs everywhere and drop names that left the code ([`5abe473`](https://github.com/Vit129/kouen-terminal/commit/5abe47315e48ac9910b97ee0d2be888f844a3cd4))
+
+### Fixed
+- Give a session outside every project a row in the sidebar ([`f85a809`](https://github.com/Vit129/kouen-terminal/commit/f85a809a2493c8bcc15df7571b38b061f43c74c0))
+- Stop reading the whole home folder for code completion ([`0cfb55e`](https://github.com/Vit129/kouen-terminal/commit/0cfb55e13041d4eb8a8228f9d8f8793560bc2bbf))
+- Keep an agy phone job listed on a day with many terminal conversations ([`ce59707`](https://github.com/Vit129/kouen-terminal/commit/ce59707667e4bfeebb75f47bbdf555516fe80f43))
+- Match UTC +00:00 suffix in agy phone job cutoff query ([`af54a9c`](https://github.com/Vit129/kouen-terminal/commit/af54a9cb5fda4866d4f5f571c7488c751565b9dc))
+- Stop reads of agy's store from causing the next read ([`f3cfbbb`](https://github.com/Vit129/kouen-terminal/commit/f3cfbbbc7601f5d2818fea21c1cf7bfef3c3c2f5))
+
+
 ## [4.31.5] - 2026-12-29
 
 ### Added
