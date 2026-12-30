@@ -77,7 +77,7 @@ kouen-cli install-hooks cursor
 ### Steering agents from a phone
 
 - **Vendor remote-control (default):** `agentSessionModes` in `settings.json` defaults to `remote-control` for Claude Code (`claude --remote-control`), Antigravity (`agy --remote-control` + `agy remote-control start`), and Codex (`codex remote-control start`). Sign in to each CLI once on the Mac and sessions appear in **Claude mobile**, **Antigravity web**, or **Codex in ChatGPT**.
-- **Back at the Mac:** a job started from the phone has a row in the sidebar, in the project it works in, marked **Claude rc** or **agy rc** (agy: last 7 days). One outside every project and group is at the end under "From your phone". Click it to read, **Continue here** to open it in a terminal; that session then takes the place of the row. A Claude job stays in the list on the phone, where you can archive it.
+- **Back at the Mac:** a job started from the phone has a row in the sidebar, in the project it works in, marked **Claude rc** or **agy rc** (agy: last 7 days). One outside every project and group is at the end under "From your phone". Click it to read, **Continue here** to open it in a terminal; that session then takes the place of the row, which comes back only when the job goes on without it. A Claude job stays in the list on the phone, where you can archive it.
 ## 5. Recommended Shell Tools
 
 ```bash

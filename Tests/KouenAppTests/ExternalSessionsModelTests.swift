@@ -25,7 +25,7 @@ final class ExternalSessionsModelTests: XCTestCase {
         ExternalSessionsModel(
             store: ClaudeSessionOriginStore(fileURL: dir.appendingPathComponent("origins.json"),
                                             projectsDirectory: dir.appendingPathComponent("projects")),
-            sessionsDirectory: sessions, kouenPIDs: { kouenPIDs }, agyJobs: { { agyJobs } }, launch: { [unowned self] in launched.append($0) },
+            sessionsDirectory: sessions, kouenPIDs: { kouenPIDs }, agyJobs: { { (agyJobs, []) } }, launch: { [unowned self] in launched.append($0) },
             focusPane: focus)
     }
 
@@ -201,7 +201,7 @@ final class ExternalSessionsModelTests: XCTestCase {
             sessionsDirectory: sessions,
             agyDirectory: agyDir,
             kouenPIDs: { [] },
-            agyJobs: { { counter.increment(); return [] } },
+            agyJobs: { { counter.increment(); return ([], []) } },
             launch: { [unowned self] in launched.append($0) },
             focusPane: { _ in }
         )
@@ -249,7 +249,7 @@ final class ExternalSessionsModelTests: XCTestCase {
             store: ClaudeSessionOriginStore(fileURL: dir.appendingPathComponent("origins.json"),
                                             projectsDirectory: dir.appendingPathComponent("projects")),
             sessionsDirectory: sessions, agyDirectory: base, kouenPIDs: { [] },
-            agyJobs: { { counter.increment(); return AntigravityPhoneJobs.read(home: home) } }
+            agyJobs: { { counter.increment(); return (AntigravityPhoneJobs.read(home: home), []) } }
         )
         watched.start(fallback: .seconds(60), pause: .milliseconds(50))
         defer { watched.stop() }

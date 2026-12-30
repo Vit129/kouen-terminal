@@ -13,11 +13,14 @@ final class ExternalSessionsModel {
     private(set) var phoneJobs: [PhoneJob] = []
     @ObservationIgnored var onPhoneJobsChange: @MainActor ([PhoneJob]) -> Void = { _ in }
 
+    /// The jobs outside Kouen, and the conversations Kouen panes show.
+    typealias AgyJobs = (jobs: [PhoneJob], openIDs: Set<String>)
+
     @ObservationIgnored private let store: ClaudeSessionOriginStore
     @ObservationIgnored private let sessionsDirectory: URL
     @ObservationIgnored private let agyDirectory: URL
     @ObservationIgnored private let kouenPIDs: @MainActor () -> Set<Int32>
-    @ObservationIgnored private let agyJobs: @MainActor () -> @Sendable () -> [PhoneJob]
+    @ObservationIgnored private let agyJobs: @MainActor () -> @Sendable () -> AgyJobs
     @ObservationIgnored private let launch: @MainActor (DefaultTerminalLaunchRequest) -> Void
     @ObservationIgnored private let focusPane: @MainActor (Int32) -> Void
     @ObservationIgnored private let repeatWindow: Duration
@@ -29,9 +32,12 @@ final class ExternalSessionsModel {
         sessionsDirectory: URL = ClaudeLiveSessionRegistry.defaultDirectory,
         agyDirectory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/antigravity-cli"),
         kouenPIDs: @escaping @MainActor () -> Set<Int32> = { ExternalSessionsModel.claudePIDs(in: SessionCoordinator.shared.snapshot) },
-        agyJobs: @escaping @MainActor () -> @Sendable () -> [PhoneJob] = {
+        agyJobs: @escaping @MainActor () -> @Sendable () -> AgyJobs = {
             let panes = ExternalSessionsModel.agentPIDs(.antigravity, in: SessionCoordinator.shared.snapshot)
-            return { AntigravityPhoneJobs.read(openIDs: AntigravityPhoneJobs.openIDs(panePIDs: panes)) }
+            return {
+                let openIDs = AntigravityPhoneJobs.openIDs(panePIDs: panes)
+                return (AntigravityPhoneJobs.read(openIDs: openIDs), openIDs)
+            }
         },
         launch: @escaping @MainActor (DefaultTerminalLaunchRequest) -> Void = {
             SessionCoordinator.shared.sessionLifecycleService.openDefaultTerminalLaunch($0, inNewSession: true)
@@ -124,8 +130,10 @@ final class ExternalSessionsModel {
         let directory = sessionsDirectory, pids = kouenPIDs(), store = store, agyJobs = agyJobs()
         let (latest, jobs) = await Task.detached(priority: .utility) {
             let registry = ClaudeLiveSessionRegistry.read(directory: directory)
+            let agy = agyJobs()
             return (await store.externalRows(registry: registry, kouenPIDs: pids),
-                    await store.withoutCopied(PhoneJobList.read(directory: directory, kouenPIDs: pids), registry: registry) + agyJobs())
+                    await store.withoutCopied(PhoneJobList.read(directory: directory, kouenPIDs: pids), registry: registry)
+                        + store.withoutClosed(agy.jobs, openIDs: agy.openIDs))
         }.value
         if rows != latest { rows = latest }
         if phoneJobs != jobs {
