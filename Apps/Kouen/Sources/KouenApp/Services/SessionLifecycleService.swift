@@ -481,13 +481,11 @@ final class SessionLifecycleService {
     /// Comes back as a session of its own: a tab inside the current session has no row in the sidebar.
     @discardableResult
     func reopenLastClosedTab() -> Task<Void, Never>? {
-        guard let workspaceID = coord.snapshot.activeWorkspace?.id, let closed = coord.lastClosedTab else { return nil }
-        // Taken now so a second press does not open it twice.
-        coord.lastClosedTab = nil
+        guard let workspaceID = coord.snapshot.activeWorkspace?.id, let closed = coord.closedTabs.popLast() else { return nil }
         return Task {
             let cwd = closed.cwd.isEmpty ? coord.settings.defaultCWD : closed.cwd
             guard let tabID = await newSessionTab(workspaceID: workspaceID, cwd: cwd, name: nil) else {
-                if coord.lastClosedTab == nil { coord.lastClosedTab = closed }
+                coord.closedTabs.append(closed)
                 return
             }
             if !closed.title.isEmpty, closed.title != "Shell" {
@@ -509,7 +507,8 @@ final class SessionLifecycleService {
     // MARK: - Remembered last closed
 
     func rememberTabForReopen(_ tab: Tab) {
-        coord.lastClosedTab = (cwd: tab.cwd, title: tab.title)
+        coord.closedTabs.append((cwd: tab.cwd, title: tab.title))
+        if coord.closedTabs.count > 10 { coord.closedTabs.removeFirst() }
     }
 
     // MARK: - Private
