@@ -109,15 +109,15 @@ This is the only layout. A session saved with several tabs keeps them: ⌘P list
 - When there is no room for both, the side panel shrinks first and then becomes a strip whose sections stay one click away. Terminals never shrink below their minimum.
 - The panel header ends with one button, full size or restore. The panel is hidden and brought back as it was by one button at the right end of the title bar, which never moves; opening a section also brings it back. Close is in the context menu of a section's tab. Escape does not leave full size, because terminals and vi editing use it.
 - Changes, Files and Browser list what they hold on the left and show the chosen item on the right. Below 440 pt the list goes above the content (Browser uses its tab bar). In Browser the edge between the list and the page can be dragged to see the page as wide as a phone, a tablet or a desktop; a double click puts it back. At full size, or with a single tab, the browser tabs are a row above the page instead, which then has the whole width; they never join the title bar, which is for sessions. The screen button in its toolbar shows the page at the panel's own width (Auto) or at the width of a device: iPhone 16 Plus (430), iPad mini (744) or MacBook Pro 14″ (1512). A narrower page is centred, a wider one is laid out at full width and drawn smaller, text included. The page always fills the panel's height, without empty bars. Landscape uses the long side of the iPhone (932) or iPad (1133) as the width.
-- The sidebar lists sessions and the phone jobs they run, nothing else. Its width is fixed, and the side panel is what the user resizes; ⌘\ still hides the sidebar.
+- The sidebar lists sessions and phone jobs, nothing else. Its width is fixed, and the side panel is what the user resizes; ⌘\ still hides the sidebar.
 - A session whose folder is no listed project still has a row: under the group whose source folder holds it, else below all groups.
 
 ### Phone jobs
 
 Work sent from the phone runs on this Mac without a terminal.
 
-- A Claude job is a row under the session that runs `claude rc`. An agy job, or one whose session is not found, stands at the end under "From your phone". agy jobs stay for 7 days.
-- The row shows the agent's icon in its colour, dimmed while the job rests, the job's name, whether it is working, else its folder and age. The name is the first prompt when the agent has none of its own.
+- A job stands in the project whose folder or worktree it works in, after the sessions; else in the group whose source folder holds it; else at the end under "From your phone". Claude and agy follow the same rule. agy jobs stay for 7 days.
+- The row shows the agent's icon in its colour, dimmed while the job rests, the job's name, then "Claude rc" or "agy rc" and whether it is working, else its age. The folder is named only under "From your phone". The name is the first prompt when the agent has none of its own.
 - A click lays the conversation over the terminals, read-only. They stay alive below it, and no key reaches them. It closes on Escape, on another session or tab, and when a terminal gets the keyboard back.
 - Its header lists the files the job changed; a click opens one. They come from the conversation, because the job's folder may hold many repositories and be none itself.
 - **Continue here** opens the job in a terminal: Claude in a copy, because the phone may still use the original; agy in the same conversation.

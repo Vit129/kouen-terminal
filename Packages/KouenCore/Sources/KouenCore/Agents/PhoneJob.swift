@@ -7,17 +7,14 @@ public struct PhoneJob: Identifiable, Equatable, Sendable {
     /// The session or conversation ID of its agent.
     public let id: String
     public let agent: AgentKind
-    /// The `claude rc` process that runs the job, which is what a Kouen pane knows. nil for agy, whose service has no pane.
-    public let hostPID: Int32?
     public let title: String
     public let projectPath: String
     public let isWorking: Bool
     public let updatedAt: Date?
 
-    public init(id: String, agent: AgentKind, hostPID: Int32?, title: String, projectPath: String, isWorking: Bool, updatedAt: Date?) {
+    public init(id: String, agent: AgentKind, title: String, projectPath: String, isWorking: Bool, updatedAt: Date?) {
         self.id = id
         self.agent = agent
-        self.hostPID = hostPID
         self.title = title
         self.projectPath = projectPath
         self.isWorking = isWorking
@@ -55,7 +52,7 @@ public enum PhoneJobList {
                 names[name]?.count == 1 && name != (job.cwd as NSString).lastPathComponent ? name : nil
             }
             return PhoneJob(
-                id: job.entry.sessionID, agent: .claudeCode, hostPID: job.host, title: name ?? job.prompt, projectPath: job.cwd,
+                id: job.entry.sessionID, agent: .claudeCode, title: name ?? job.prompt, projectPath: job.cwd,
                 isWorking: job.entry.status == "busy", updatedAt: job.entry.updatedAt ?? job.entry.startedAt)
         }
         .sorted { ($0.updatedAt ?? .distantPast, $0.id) > ($1.updatedAt ?? .distantPast, $1.id) }

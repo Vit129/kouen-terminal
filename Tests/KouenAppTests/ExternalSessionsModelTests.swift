@@ -148,7 +148,7 @@ final class ExternalSessionsModelTests: XCTestCase {
     }
 
     private func agyJob(folder: String) -> PhoneJob {
-        PhoneJob(id: UUID().uuidString.lowercased(), agent: .antigravity, hostPID: nil, title: "Read the plan", projectPath: folder, isWorking: true, updatedAt: nil)
+        PhoneJob(id: UUID().uuidString.lowercased(), agent: .antigravity, title: "Read the plan", projectPath: folder, isWorking: true, updatedAt: nil)
     }
 
     // [PJ-29][FE-UT]
@@ -166,7 +166,7 @@ final class ExternalSessionsModelTests: XCTestCase {
     func testContinueHereOpensACopyOfAClaudeJob() async throws {
         let id = try transcript("sdk-cli")
         try markLive(id, entrypoint: "sdk-cli")
-        let job = PhoneJob(id: id, agent: .claudeCode, hostPID: 1, title: "t", projectPath: dir.path, isWorking: false, updatedAt: nil)
+        let job = PhoneJob(id: id, agent: .claudeCode, title: "t", projectPath: dir.path, isWorking: false, updatedAt: nil)
         let plan = await makeModel().continueHere(job)
         XCTAssertEqual(plan, .copy)
         let command = try XCTUnwrap(launched.first?.command)

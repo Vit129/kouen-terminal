@@ -30,7 +30,7 @@ final class PhoneJobPresenterTests: XCTestCase {
 
     private func show(_ id: String) {
         presenter.show(
-            PhoneJob(id: id, agent: .claudeCode, hostPID: 1, title: "t", projectPath: "/w", isWorking: false, updatedAt: nil),
+            PhoneJob(id: id, agent: .claudeCode, title: "t", projectPath: "/w", isWorking: false, updatedAt: nil),
             over: terminals, onContinue: { _ in }, onOpenFile: { _ in }, onClose: { [unowned self] in closed += 1 })
     }
 

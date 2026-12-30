@@ -18,7 +18,7 @@ final class PhoneJobConversationModel {
         if let latest = jobs.first(where: { $0.id == job.id }) {
             job = latest
         } else if job.isWorking {
-            job = PhoneJob(id: job.id, agent: job.agent, hostPID: job.hostPID, title: job.title,
+            job = PhoneJob(id: job.id, agent: job.agent, title: job.title,
                            projectPath: job.projectPath, isWorking: false, updatedAt: job.updatedAt)
         }
     }

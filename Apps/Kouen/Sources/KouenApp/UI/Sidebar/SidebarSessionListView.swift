@@ -223,8 +223,8 @@ struct SidebarSessionListView: View {
             )
             .frame(height: 34)
 
-        case let .phoneJob(job, isUnderSession):
-            PhoneJobRow(job: job, isUnderSession: isUnderSession, isSelected: model.shownJobID == job.id) { onSelectJob(job) }
+        case let .phoneJob(job, isInTree):
+            PhoneJobRow(job: job, isInTree: isInTree, isSelected: model.shownJobID == job.id) { onSelectJob(job) }
 
         case .phoneJobsHeader:
             PhoneJobsHeaderRow()

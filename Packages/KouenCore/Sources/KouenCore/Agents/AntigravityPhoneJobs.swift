@@ -42,7 +42,7 @@ public enum AntigravityPhoneJobs {
                   source(of: id, in: base) == phoneSource else { continue }
             let title = [text(1), text(2)].first { !$0.isEmpty } ?? (folder as NSString).lastPathComponent
             jobs.append(PhoneJob(
-                id: id, agent: .antigravity, hostPID: nil, title: title, projectPath: folder,
+                id: id, agent: .antigravity, title: title, projectPath: folder,
                 isWorking: sqlite3_column_int(statement, 4) != 0, updatedAt: date(text(5))))
         }
         return jobs

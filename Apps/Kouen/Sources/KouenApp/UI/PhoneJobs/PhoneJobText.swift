@@ -6,11 +6,14 @@ import KouenCore
 enum PhoneJobText {
     static func status(_ job: PhoneJob) -> String { job.isWorking ? "Working" : "Idle" }
 
-    /// "Working · Personal", or "Personal · 5m" when it is idle.
-    static func detail(_ job: PhoneJob, now: Date = Date()) -> String {
-        let folder = (job.projectPath as NSString).lastPathComponent
-        if job.isWorking { return "\(status(job)) · \(folder)" }
-        return [folder, job.updatedAt.map { AgentListFormatter.age(from: $0, to: now) }].compactMap(\.self).joined(separator: " · ")
+    /// What the sidebar calls the program that runs the job.
+    static func runner(_ job: PhoneJob) -> String { job.agent == .antigravity ? "agy rc" : "Claude rc" }
+
+    /// "Claude rc · Working", or "agy rc · 5m" when it is idle, then the folder where the row does not stand in it.
+    static func detail(_ job: PhoneJob, showsFolder: Bool, now: Date = Date()) -> String {
+        let state = job.isWorking ? status(job) : job.updatedAt.map { AgentListFormatter.age(from: $0, to: now) }
+        let folder = showsFolder ? (job.projectPath as NSString).lastPathComponent : nil
+        return [runner(job), state, folder].compactMap(\.self).joined(separator: " · ")
     }
 
     static func origin(_ job: PhoneJob) -> String { "\(job.agent.displayName) on your phone" }

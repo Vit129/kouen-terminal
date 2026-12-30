@@ -5,21 +5,43 @@ import XCTest
 
 @MainActor
 final class PhoneJobRowsTests: XCTestCase {
-    private func job(_ id: String, host: Int32?, agent: AgentKind = .claudeCode, working: Bool = false, updated: Date? = nil) -> PhoneJob {
-        PhoneJob(id: id, agent: agent, hostPID: host, title: "Job \(id)", projectPath: "/work/Personal", isWorking: working, updatedAt: updated)
+    private var root: URL!
+    private var suite = ""
+
+    override func setUp() async throws {
+        root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        for folder in ["Personal/app/.git", "Personal/notes", "elsewhere"] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        suite = UUID().uuidString
     }
 
-    private func session(hosting pid: Int32, cwd: String) -> SessionGroup {
-        var tab = Tab(cwd: cwd)
-        tab.paneAgents = [UUID().uuidString: AgentSnapshot(kind: .claudeCode, executable: "claude", pid: pid)]
-        return SessionGroup(tabs: [tab])
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: root)
+        UserDefaults().removePersistentDomain(forName: suite)
     }
 
-    /// "s" for a session, "  id" for a job under it, "header" and "id" for jobs without a session.
-    private func rows(_ sessions: [SessionGroup], _ jobs: [PhoneJob]) async -> [String] {
+    private func path(_ name: String) -> String { root.appendingPathComponent(name).path }
+
+    private func job(_ id: String, in folder: String = "/work/Personal", agent: AgentKind = .claudeCode, working: Bool = false, updated: Date? = nil) -> PhoneJob {
+        PhoneJob(id: id, agent: agent, title: "Job \(id)", projectPath: folder, isWorking: working, updatedAt: updated)
+    }
+
+    private func groupStore() throws -> ProjectStore {
+        let store = ProjectStore(userDefaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        let category = store.addCategory(name: "Personal", sourceFolder: path("Personal"))
+        store.projects = [ProjectEntry(path: path("Personal/app"), categoryID: category.id)]
+        return store
+    }
+
+    /// "[group]", "project", "- session", "* job" in the tree, "header" and then "job" for the others.
+    private func rows(_ folders: [String], _ jobs: [PhoneJob], store: ProjectStore? = nil, collapse: Bool = false) async -> [String] {
         let model = SidebarListModel()
+        model.projectStore = store
         model.titleStore = AgentTaskTitleStore { _, _, _ in nil }
         model.userNamedTabIDs = { [] }
+        if collapse { model.collapsedGroups = Set(store?.categories.map(\.id) ?? []) }
+        let sessions = folders.map { SessionGroup(tabs: [Tab(cwd: path($0))]) }
         let workspace = Workspace(name: "W", sessions: sessions, activeSessionID: sessions.first?.id)
         model.update(from: SessionSnapshot(workspaces: [workspace], activeWorkspaceID: workspace.id))
         model.phoneJobs = jobs
@@ -31,52 +53,75 @@ final class PhoneJobRowsTests: XCTestCase {
         }
         return model.rows.compactMap {
             switch $0 {
-            case let .sessionItem(card): card.sessionID == nil ? nil : "s"
-            case let .phoneJob(job, isUnderSession): (isUnderSession ? "  " : "") + job.id
+            case let .groupHeader(_, name, _, _, _, _): "[\(name)]"
+            case let .projectHeader(item): item.name
+            case let .sessionItem(card): card.sessionID == nil ? nil : "- session"
+            case let .phoneJob(job, isInTree): (isInTree ? "* " : "") + job.id
             case .phoneJobsHeader: "header"
             default: nil
             }
         }
     }
 
-    private func folder() throws -> String {
-        let url = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
-        return url.path
-    }
-
     // [PJ-20][FE-UT]
-    func testJobsStandUnderTheSessionThatRunsThem() async throws {
-        let sessions = [session(hosting: 10, cwd: try folder()), session(hosting: 20, cwd: try folder())]
-        let result = await rows(sessions, [job("a", host: 20), job("b", host: 10), job("c", host: 20)])
-        XCTAssertEqual(result, ["s", "  b", "s", "  a", "  c"])
+    func testAJobStandsInTheProjectOrGroupOfItsFolder() async throws {
+        let jobs = [
+            job("agy", in: path("Personal/app/Sources"), agent: .antigravity), job("claude", in: path("Personal/app")),
+            job("group", in: path("Personal")), job("notes", in: path("Personal/notes"), agent: .antigravity),
+        ]
+        let result = await rows(["Personal/app"], jobs, store: try groupStore())
+        XCTAssertEqual(result, ["[Personal]", "* group", "* notes", "app", "- session", "* agy", "* claude"])
     }
 
     // [PJ-21][FE-UT]
-    func testAJobWithoutASessionIsListedAtTheEnd() async throws {
-        let result = await rows([session(hosting: 10, cwd: try folder())], [job("agy", host: nil, agent: .antigravity), job("lost", host: 99), job("b", host: 10)])
-        XCTAssertEqual(result, ["s", "  b", "header", "agy", "lost"])
+    func testAJobInNoProjectOrGroupIsListedAtTheEnd() async throws {
+        let result = await rows(["Personal/app"], [job("far", in: path("elsewhere")), job("a", in: path("Personal/app"))], store: try groupStore())
+        XCTAssertEqual(result, ["[Personal]", "app", "- session", "* a", "header", "far"])
     }
 
     // [PJ-22][FE-UT]
     func testNoJobsAddNothing() async throws {
-        let result = await rows([session(hosting: 10, cwd: try folder())], [])
-        XCTAssertEqual(result, ["s"])
+        let result = await rows(["Personal/app"], [], store: try groupStore())
+        XCTAssertEqual(result, ["[Personal]", "app", "- session"])
+    }
+
+    // [PJ-38][FE-UT]
+    func testJobsFollowTheSessionsWhenNoProjectIsStored() async throws {
+        let result = await rows(["Personal/app"], [job("a", in: path("Personal/app")), job("far", in: path("elsewhere"))])
+        XCTAssertEqual(result, ["app", "- session", "* a", "header", "far"])
+    }
+
+    // [PJ-39][FE-UT]
+    func testACollapsedGroupHidesItsJobs() async throws {
+        let result = await rows(["Personal/app"], [job("a", in: path("Personal/app")), job("b", in: path("Personal"))], store: try groupStore(), collapse: true)
+        XCTAssertEqual(result, ["[Personal]"])
+    }
+
+    // [PJ-40][FE-UT]
+    func testAWorktreeCountsAsItsProjectAndTheDeepestFolderWins() {
+        let places = PhoneJobPlaces(
+            [job("tree", in: "/wt/app-fix/Sources"), job("inner", in: "/w/app/inner"), job("sibling", in: "/w/app-two")],
+            projects: [("/w/app", ["/w/app", "/wt/app-fix"]), ("/w/app/inner", ["/w/app/inner"])],
+            categories: [], identity: { $0 })
+        XCTAssertEqual(places.byProject.mapValues { $0.map(\.id) }, ["/w/app": ["tree"], "/w/app/inner": ["inner"]])
+        XCTAssertEqual(places.elsewhere.map(\.id), ["sibling"])
     }
 
     // [PJ-23][FE-UT]
-    func testDetailSaysWorkingOrTheAge() {
+    func testDetailNamesTheProgramThenWorkingOrTheAge() {
         let now = Date(timeIntervalSince1970: 1000)
-        XCTAssertEqual(PhoneJobText.detail(job("a", host: 1, working: true, updated: now), now: now), "Working · Personal")
-        XCTAssertEqual(PhoneJobText.detail(job("a", host: 1, updated: now.addingTimeInterval(-300)), now: now), "Personal · 5m")
-        XCTAssertEqual(PhoneJobText.detail(job("a", host: 1), now: now), "Personal")
+        func detail(_ job: PhoneJob, showsFolder: Bool = false) -> String { PhoneJobText.detail(job, showsFolder: showsFolder, now: now) }
+        let old = now.addingTimeInterval(-300)
+        XCTAssertEqual(detail(job("a", working: true, updated: now)), "Claude rc · Working")
+        XCTAssertEqual(detail(job("a", agent: .antigravity, updated: old)), "agy rc · 5m")
+        XCTAssertEqual(detail(job("a", agent: .antigravity, updated: old), showsFolder: true), "agy rc · 5m · Personal")
+        XCTAssertEqual(detail(job("a")), "Claude rc")
     }
 
     // [PJ-24][FE-UT]
     func testAJobThatLeavesTheListStaysReadableAsIdle() {
-        let model = PhoneJobConversationModel(job: job("a", host: 1, working: true))
-        model.update(from: [job("b", host: 1)])
+        let model = PhoneJobConversationModel(job: job("a", working: true))
+        model.update(from: [job("b")])
         XCTAssertEqual(model.job.id, "a")
         XCTAssertFalse(model.job.isWorking)
     }

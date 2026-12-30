@@ -497,7 +497,7 @@ Or configure a single agent via **Settings ▸ Agents** — each supported agent
 > The window header holds the sidebar toggle and the previous / next session buttons
 > (`MainSplitViewController`). `WorkspacePillView` / `WorkspaceSwitcherPanelView` are dormant.
 
-The sidebar holds sessions and their phone jobs, a title bar names the current one, and the side panel sits right of the terminal. Behaviour and rules: [DESIGN.md](../DESIGN.md).
+The sidebar holds sessions and phone jobs, a title bar names the current one, and the side panel sits right of the terminal. Behaviour and rules: [DESIGN.md](../DESIGN.md).
 
 | Part | Files |
 |------|-------|

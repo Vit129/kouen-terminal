@@ -35,7 +35,7 @@ struct PhoneJobConversationView: View {
                 Text(model.job.title)
                     .font(KouenDesign.Typography.SUI.rowTitle)
                     .foregroundStyle(Color(nsColor: c.textPrimary))
-                Text("\(PhoneJobText.origin(model.job)) · \(PhoneJobText.detail(model.job)) · read-only")
+                Text("\(PhoneJobText.detail(model.job, showsFolder: true)) · read-only")
                     .font(KouenDesign.Typography.SUI.caption)
                     .foregroundStyle(Color(nsColor: c.textSecondary))
             }

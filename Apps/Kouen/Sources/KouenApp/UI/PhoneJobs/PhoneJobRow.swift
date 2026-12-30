@@ -2,10 +2,10 @@ import KouenCore
 import KouenIPC
 import SwiftUI
 
-/// A phone job in the sidebar: under the session that runs it, or in the list of the jobs without one.
+/// A phone job in the sidebar: with the project or group of its folder, or in the list of the others.
 struct PhoneJobRow: View {
     let job: PhoneJob
-    let isUnderSession: Bool
+    let isInTree: Bool
     let isSelected: Bool
     let onSelect: () -> Void
 
@@ -23,7 +23,7 @@ struct PhoneJobRow: View {
                     Text(job.title)
                         .font(KouenDesign.Typography.SUI.body)
                         .foregroundStyle(Color(nsColor: isSelected || isHovered ? c.textPrimary : c.textSecondary))
-                    Text(PhoneJobText.detail(job))
+                    Text(PhoneJobText.detail(job, showsFolder: !isInTree))
                         .font(KouenDesign.Typography.SUI.caption2)
                         .foregroundStyle(Color(nsColor: c.textTertiary))
                 }
@@ -47,7 +47,7 @@ struct PhoneJobRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.leading, KouenDesign.horizontalInset + (isUnderSession ? KouenDesign.Spacing.xxl + KouenDesign.Spacing.md : 0))
+        .padding(.leading, KouenDesign.horizontalInset + (isInTree ? KouenDesign.Spacing.xl : 0))
         .padding(.trailing, KouenDesign.horizontalInset)
         .onHover { isHovered = $0 }
         .help(PhoneJobText.help(job))

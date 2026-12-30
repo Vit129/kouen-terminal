@@ -49,7 +49,6 @@ final class AntigravityPhoneJobsTests: XCTestCase {
         let job = try XCTUnwrap(read().first)
         XCTAssertEqual(read().map(\.id), [phone])
         XCTAssertEqual(job.agent, .antigravity)
-        XCTAssertNil(job.hostPID)
         XCTAssertEqual(job.title, "Review plans")
         XCTAssertEqual(job.projectPath, "/work/My Notes")
         XCTAssertEqual(job.updatedAt, Date(timeIntervalSince1970: 1_798_587_675))

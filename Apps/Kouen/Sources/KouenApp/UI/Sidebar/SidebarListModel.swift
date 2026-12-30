@@ -26,8 +26,8 @@ enum SidebarSessionRow: Identifiable {
     case projectHeader(SidebarProjectHeaderItem)
     case worktreeDisclosure(projectPath: String, count: Int, isExpanded: Bool)
     case sessionItem(SidebarSessionCardItem)
-    /// `isUnderSession` false: no open session runs it, as with agy's background service.
-    case phoneJob(PhoneJob, isUnderSession: Bool)
+    /// `isInTree` false: no project or group holds its folder.
+    case phoneJob(PhoneJob, isInTree: Bool)
     case phoneJobsHeader
     case divider
 
@@ -449,6 +449,7 @@ final class SidebarListModel {
             }
             let projectsByCategory = store.categories.map { ($0, shownProjects(in: $0.id)) }
             let uncategorized = shownProjects(in: nil)
+            let places = jobPlaces(for: projectsByCategory.flatMap(\.1) + uncategorized, categories: store.categories, identity: identity)
             let shownIdentities = (projectsByCategory.flatMap(\.1) + uncategorized).map { identity($0.path) }
             // Until git has answered, the folder may still turn out to be a worktree of a listed project.
             let unlisted = sessions.filter { session in
@@ -471,9 +472,10 @@ final class SidebarListModel {
                     status: .idle
                 ))
                 if !isCollapsed {
-                    newRows += (unlistedByCategory[category.id] ?? []).flatMap { [unlistedSessionRow($0, categoryID: category.id)] + jobRows(of: $0) }
+                    newRows += (unlistedByCategory[category.id] ?? []).map { unlistedSessionRow($0, categoryID: category.id) }
+                        + PhoneJobPlaces.rows(places.byCategory[category.id])
                     for project in catProjects.sorted(by: { $0.path.lowercased() < $1.path.lowercased() }) {
-                        appendProjectAndSessions(project, into: &newRows, identity: identity)
+                        appendProjectAndSessions(project, into: &newRows, jobs: places.byProject[identity(project.path)], identity: identity)
                     }
                 }
             }
@@ -483,13 +485,14 @@ final class SidebarListModel {
             if !store.categories.isEmpty && !(uncategorized.isEmpty && unlistedElsewhere.isEmpty) {
                 newRows.append(.divider)
             }
-            newRows += unlistedElsewhere.flatMap { [unlistedSessionRow($0, categoryID: nil)] + jobRows(of: $0) }
+            newRows += unlistedElsewhere.map { unlistedSessionRow($0, categoryID: nil) }
             for project in uncategorized.sorted(by: { $0.path.lowercased() < $1.path.lowercased() }) {
-                appendProjectAndSessions(project, into: &newRows, identity: identity)
+                appendProjectAndSessions(project, into: &newRows, jobs: places.byProject[identity(project.path)], identity: identity)
             }
+            newRows += places.elsewhereRows
         } else {
             // Standalone repos without groups: render directly as project headers
-            var seenProjects = Set<String>()
+            var seenProjects = Set<String>(), entries: [ProjectEntry] = []
             let activeIdentity = activeRoot.map(identity)
             for session in sessions {
                 let sessionPath = repoRootForSession(session)
@@ -501,20 +504,34 @@ final class SidebarListModel {
                 if let activeIdentity, activeIdentity == rootIdentity {
                     activeProject = entry
                 }
-                appendProjectAndSessions(entry, into: &newRows, identity: identity)
+                entries.append(entry)
             }
+            let places = jobPlaces(for: entries, categories: [], identity: identity)
+            for entry in entries {
+                appendProjectAndSessions(entry, into: &newRows, jobs: places.byProject[identity(entry.path)], identity: identity)
+            }
+            newRows += places.elsewhereRows
         }
 
         activeProjectPath = activeProject?.path
         activeProjectCategoryID = activeProject?.categoryID
-        newRows += looseJobRows()
         rows = newRows
+    }
+
+    private func jobPlaces(for projects: [ProjectEntry], categories: [ProjectCategory], identity: (String) -> String) -> PhoneJobPlaces {
+        PhoneJobPlaces(
+            phoneJobs,
+            projects: projects.map { project in
+                (identity(project.path), ([project.path] + (projectWorktrees[project.path] ?? []).map(\.path)).map(identity))
+            },
+            categories: categories, identity: identity)
     }
 
     private func appendProjectAndSessions(
         _ project: ProjectEntry,
         into result: inout [SidebarSessionRow],
         preferredSession: SessionGroup? = nil,
+        jobs: [PhoneJob]?,
         identity: (String) -> String
     ) {
         let projectIdentity = identity(project.path)
@@ -674,8 +691,8 @@ final class SidebarListModel {
                 help: text.help
             )
             result.append(.sessionItem(cardItem))
-            result += jobRows(of: sess)
         }
+        result += PhoneJobPlaces.rows(jobs)
 
         guard !extraWorktrees.isEmpty else { return }
         let isExpanded = expandedWorktreeGroups.contains(project.path)

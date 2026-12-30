@@ -91,7 +91,7 @@ final class ExternalSessionsModel {
         updates = Task { [weak self] in
             let watcher = FileTreeWatcher()
             let (events, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-            // The timer also covers folders created later and rows that turn 24 hours old.
+            // The timer also covers folders created later and rows that grow too old.
             let timer = Task {
                 var watched: [String] = []
                 while !Task.isCancelled {

@@ -2,8 +2,8 @@ import Foundation
 import KouenCore
 import KouenIPC
 
-/// Rows for what belongs to no listed project: a session in a folder that is not a repository, such as
-/// the folder that holds all of them, and the phone jobs a session runs.
+/// Rows for a session that belongs to no listed project: its folder is not a repository, such as
+/// the folder that holds all of them.
 extension SidebarListModel {
     /// Whether `session` shows under the project at `projectIdentity`.
     func belongs(_ session: SessionGroup, to projectIdentity: String, identity: (String) -> String) -> Bool {
@@ -16,7 +16,7 @@ extension SidebarListModel {
     }
 
     /// The group whose source folder holds `path`, the closest one first.
-    static func categoryID(holding path: String, in categories: [ProjectCategory], identity: (String) -> String) -> String? {
+    nonisolated static func categoryID(holding path: String, in categories: [ProjectCategory], identity: (String) -> String) -> String? {
         let path = identity(path)
         return categories.compactMap { category -> (id: String, folder: String)? in
             guard let folder = category.sourceFolder.map(identity),

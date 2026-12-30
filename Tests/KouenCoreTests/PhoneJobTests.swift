@@ -23,7 +23,6 @@ final class PhoneJobTests: XCTestCase {
     func testListsOnlyChildrenOfAProcessInAKouenPane() {
         let result = jobs([entry(1), entry(2), entry(3)], parents: [1: host, 2: 999])
         XCTAssertEqual(result.map(\.title), ["Prompt 1"])
-        XCTAssertEqual(result.first?.hostPID, host)
     }
 
     // [PJ-02][BE-UT]

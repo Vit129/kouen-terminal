@@ -2,19 +2,33 @@ import Foundation
 import KouenCore
 import KouenIPC
 
-/// Where phone jobs stand in the session list.
-extension SidebarListModel {
-    /// The jobs that `claude rc` runs in a pane of `session`.
-    func jobRows(of session: SessionGroup) -> [SidebarSessionRow] {
-        guard !phoneJobs.isEmpty else { return [] }
-        let hosts = ExternalSessionsModel.agentPIDs(.claudeCode, in: session.tabs)
-        return phoneJobs.filter { $0.hostPID.map(hosts.contains) ?? false }.map { .phoneJob($0, isUnderSession: true) }
+/// Where phone jobs stand in the session list: with the project or group whose folder they work in.
+struct PhoneJobPlaces {
+    /// By the project's resolved path.
+    var byProject: [String: [PhoneJob]] = [:]
+    var byCategory: [String: [PhoneJob]] = [:]
+    /// Jobs in a folder that no project or group holds, so that none goes unseen.
+    var elsewhere: [PhoneJob] = []
+
+    /// `projects` are resolved paths, each with the folders that count as the project: itself and its worktrees.
+    init(_ jobs: [PhoneJob], projects: [(path: String, folders: [String])], categories: [ProjectCategory], identity: (String) -> String) {
+        let folders = projects.flatMap { project in project.folders.map { (folder: $0, project: project.path) } }
+        for job in jobs {
+            let path = identity(job.projectPath)
+            let holder = folders.filter { path == $0.folder || path.hasPrefix($0.folder + "/") }.max { $0.folder.count < $1.folder.count }
+            if let holder {
+                byProject[holder.project, default: []].append(job)
+            } else if let category = SidebarListModel.categoryID(holding: job.projectPath, in: categories, identity: identity) {
+                byCategory[category, default: []].append(job)
+            } else {
+                elsewhere.append(job)
+            }
+        }
     }
 
-    /// Jobs that no session of this workspace runs, so that none goes unseen.
-    func looseJobRows() -> [SidebarSessionRow] {
-        let hosts = ExternalSessionsModel.agentPIDs(.claudeCode, in: sessions.flatMap(\.tabs))
-        let loose = phoneJobs.filter { job in !(job.hostPID.map(hosts.contains) ?? false) }
-        return loose.isEmpty ? [] : [.phoneJobsHeader] + loose.map { .phoneJob($0, isUnderSession: false) }
+    static func rows(_ jobs: [PhoneJob]?) -> [SidebarSessionRow] { (jobs ?? []).map { .phoneJob($0, isInTree: true) } }
+
+    var elsewhereRows: [SidebarSessionRow] {
+        elsewhere.isEmpty ? [] : [.phoneJobsHeader] + elsewhere.map { .phoneJob($0, isInTree: false) }
     }
 }
