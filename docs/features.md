@@ -52,6 +52,9 @@ One place to see which agent needs you, for many sessions at once.
 - **Files** shows the tree beside the open file, old and new lines together. The field above the tree finds file names and
   text inside files. It reads the hidden files the two eye buttons show, not what Git ignores, and only names in the home folder.
 - **Browser** shows a page at the width of the panel, iPhone 16 Plus, iPad mini or MacBook Pro 14″, upright or landscape.
+- **Work sent from your phone** has a row too: a Claude job under the session that runs `claude rc`, an agy job under
+  "From your phone". Click it to read the conversation and the files it changed; **Continue here** opens it in a terminal.
+- **`⌘⇧T`** brings back the last closed tab.
 - **`⌘P` holds past sessions too**: resume, hand off, open a cloud session, or copy the session ID or
   the resume command.
 

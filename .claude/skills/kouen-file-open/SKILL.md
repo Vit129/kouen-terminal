@@ -12,7 +12,7 @@ last_improved: 2026-10-18
 Ask first how it was opened — there are three separate paths:
 
 1. **cmd+click in terminal output** → `URLDetection.detectFilePath` (`Packages/KouenTerminalEngine/.../URLDetection.swift`). A bare filename (no `/`) is a link only if its extension is in `knownFileExtensions`; a missing extension means cmd+click silently does nothing. Paths with `/` always match.
-2. **File explorer / sidebar** → `FileViewRouting.usesQuickLook(ext:)`, shared by `FileEditorView` and `FileViewerViewController`: text/code → editor (language map in `MarkdownPreviewView.codeExtensionToLanguage`), images/PDF/office/RAW → QuickLook. The user override `quicklook-extensions.json` (app support) still wins.
+2. **File explorer / sidebar** → `FileViewRouting.usesQuickLook(ext:)`, used by `FileEditorView`: text/code → editor (language map in `MarkdownPreviewView.codeExtensionToLanguage`), images/PDF/office/RAW → QuickLook. The user override `quicklook-extensions.json` (app support) still wins.
 3. **Finder "Open With" / external open** → `ExternalOpenKind`.
 
 Adding a file type usually touches 1 and 2.
