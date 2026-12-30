@@ -71,6 +71,23 @@ kouen-terminal/
 | Tests | `Tests/*Tests/`, `Tests/KouenBenchmarks/`, `Tests/KouenUITests/`, `Scripts/tests/` | SwiftPM unit/integration tests, benchmarks, XCUITests, and shell script tests |
 | Tooling & docs | `Scripts/`, `docs/`, `rules/` | Build/preview/release scripts, user/architecture guides, project rules |
 
+## Where the window's parts live
+
+Under `Apps/Kouen/Sources/KouenApp/UI/` unless a path is given. Rules for each part: [ARCHITECTURE.md](ARCHITECTURE.md) § Session-first window.
+
+| Part of the window | Folder | Start reading at |
+|---|---|---|
+| Session list, projects and groups | `Sidebar/` | `KouenSidebarPanelViewController.swift`, `SidebarListModel.swift`, `SidebarSessionListView.swift` |
+| Title bar and session names | `Terminal/`, `Services/AgentTaskTitleStore.swift` (app folder) | `SessionTitleBarView.swift`, `SessionNameLogic.swift` |
+| Side panel frame, Files and Browser sections | `SidePanel/` | `WorkbenchLayout.swift`, `WorkbenchLayoutController.swift`, `FilesSectionView.swift` |
+| Changes and Checks sections | `Review/` | `ReviewChangesView.swift`, `ReviewChecksView.swift`, `WholeFileDiff.swift` |
+| File tree and editor | `FileTree/`, `FileEditor/` | `FileTreeTextMatches.swift`, `FileChangesOverlay.swift` |
+| Search window (⌘P) | `CommandPalette/` | `CommandPaletteController.swift`, `PaletteModel.swift`, `PaletteSearchLogic.swift` |
+| Past sessions and sessions from other devices | `History/` | `AgentSessionCommands.swift`, `ExternalSessionsModel.swift` |
+| "N need you" | `NeedYou/` | `NeedYouLogic.swift`, `NeedYouModel.swift` |
+| Phone jobs | `PhoneJobs/` | `PhoneJobPresenter.swift`, `PhoneJobRow.swift` |
+| Reading agents' transcripts and stores | `Packages/KouenCore/Sources/KouenCore/Agents/` | `AgentTaskTitle.swift`, `AgentHistoryRelevance.swift`, `PhoneJob.swift` |
+
 ## Module Inventory
 
 | Module | Path | Role | Target Platform |
