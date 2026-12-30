@@ -253,13 +253,13 @@ public struct AgentSessionRecord: Identifiable, Sendable, Equatable {
     /// Copies this record with a live placement/status attached, deriving the matching resume
     /// override. Used by `scanAll()` to enrich a transcript-derived record once a `claude
     /// agents --json` row matches it by session id.
-    func withLivePlacement(_ placement: AgentSessionPlacement, status: String?) -> AgentSessionRecord {
+    func withLivePlacement(_ placement: AgentSessionPlacement, status: String?, shortID: String? = nil) -> AgentSessionRecord {
         AgentSessionRecord(
             id: id, agentKind: agentKind, title: title, projectPath: projectPath, projectName: projectName,
             gitBranch: gitBranch, modelName: modelName, messageCount: messageCount, updatedAt: updatedAt,
             firstPrompt: firstPrompt, latestTurns: latestTurns, transcriptPath: transcriptPath,
             worktreeAvailable: worktreeAvailable, placement: placement, liveStatus: status,
-            resumeCommandOverride: AgentSessionRecord.resumeOverride(placement: placement, sessionID: id),
+            resumeCommandOverride: AgentSessionRecord.resumeOverride(placement: placement, sessionID: id, shortID: shortID),
             surfaceTag: surfaceTag,
             topicSegments: topicSegments,
             usage: usage
@@ -278,17 +278,16 @@ public struct AgentSessionRecord: Identifiable, Sendable, Equatable {
 
     /// `nil` for `.local`/`.remoteControl` — both resolve through the ordinary
     /// `agentKind.resumeCommand`/`ClaudeSessionMode` path already.
-    fileprivate static func resumeOverride(placement: AgentSessionPlacement, sessionID: String) -> String? {
+    fileprivate static func resumeOverride(placement: AgentSessionPlacement, sessionID: String, shortID: String?) -> String? {
         switch placement {
         // `--teleport`, not `--cloud <id>`: attaching to an existing cloud session with
         // `--cloud` only works together with `-p` (it posts one message and exits). Teleport
         // pulls the session and its branch into this pane, which is what a resume should do.
         case .cloud: return "claude --teleport \(sessionID)"
-        // `claude attach <id>` per `claude --help`: "<id> is the short id that `claude --bg`
-        // prints and `claude agents` lists" — assumed to be the same `sessionId` this scanner
-        // reads from `claude agents --json`, since that's the only id field the listing has.
-        // Not verified against a real `--bg` session (none available to test against here).
-        case .background: return "claude attach \(sessionID)"
+        // `attach` takes the short id that `claude agents --json` lists as `id`; on 2.1.358 it is
+        // the first 8 characters of the session id. The CLI reads a line with the full id as a
+        // prompt and starts a new conversation.
+        case .background: return "claude attach \(shortID ?? String(sessionID.prefix(8)))"
         case .local, .remoteControl, .vscode: return nil
         }
     }
@@ -302,6 +301,8 @@ struct LiveClaudeAgentEntry: Sendable {
     let name: String?
     let status: String?
     let startedAt: Date?
+    /// The listing's `id`, what `claude attach` takes.
+    var shortID: String? = nil
 
     /// `nil` for `"interactive"` (and any future/unrecognized kind) — a plain local session is
     /// already fully covered by `scanClaude()`'s transcript walk, so merging it in here would
@@ -339,7 +340,7 @@ struct LiveClaudeAgentEntry: Sendable {
             worktreeAvailable: FileManager.default.fileExists(atPath: resolvedCwd),
             placement: placement,
             liveStatus: status,
-            resumeCommandOverride: AgentSessionRecord.resumeOverride(placement: placement, sessionID: sessionId)
+            resumeCommandOverride: AgentSessionRecord.resumeOverride(placement: placement, sessionID: sessionId, shortID: shortID)
         )
     }
 }
@@ -718,7 +719,7 @@ public actor AgentHistoryScanner {
         for entry in live {
             guard let placement = entry.placement else { continue }
             if let existing = byID[entry.sessionId] {
-                byID[entry.sessionId] = existing.withLivePlacement(placement, status: entry.status)
+                byID[entry.sessionId] = existing.withLivePlacement(placement, status: entry.status, shortID: entry.shortID)
             } else {
                 byID[entry.sessionId] = entry.makeSyntheticRecord(placement: placement)
                 order.append(entry.sessionId)
@@ -1075,7 +1076,8 @@ public actor AgentHistoryScanner {
                 cwd: obj["cwd"] as? String,
                 name: obj["name"] as? String,
                 status: obj["status"] as? String,
-                startedAt: startedAt
+                startedAt: startedAt,
+                shortID: obj["id"] as? String
             )
         }
     }
