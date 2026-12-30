@@ -448,7 +448,7 @@ Shell env: `/usr/bin/env KOUEN_SURFACE=<uuid> $SHELL -l`
 
 **Detection:** `AgentDetector` + daemon `AgentScanner` (~1.5s) on process tree from shell PID. Kinds: codex, claude-code, cursor, pi, hermes, openclaw, opencode, aider, gemini, goose, generic. **`install-hooks`** writes configs for six agents (codex, claude-code, cursor, pi, hermes, openclaw); it **deep-merges** into the agent's existing config (e.g. `~/.claude/settings.json`) — never overwrites — and is idempotent (`JSONMerge.deepMerge` in KouenCore, covered by `KouenCoreTests`). Codex's hooks use the event/matcher shape (NOT the inert `on_pause`/`on_done` keys) **and** `install` enables `[features] hooks = true` in `~/.codex/config.toml` (Codex won't load `hooks.json` otherwise — mirrors the Skillz integration). Agents with no shell-command hook mechanism (opencode, aider, gemini, goose) are **not** installable — they notify via the hook-independent activity path once detected. The install logic lives in **`KouenCore.AgentHookInstaller`** (`install`/`isInstalled`/`installableAgents`, `homeOverride` for tests), shared by the CLI shim (`AgentHookInstallerCLI`) **and** the GUI's per-agent "Install hooks" button (Settings ▸ Agents) — no shelling out, no duplication.
 
-**OSC 9;4 progress pipeline:** `TerminalProgressReport` (engine, `KouenTerminalEngine`) parses `ESC ] 9 ; 4 ; <state> ; <value> ST` (ConEmu/Ghostty/Windows Terminal semantics) and invokes `onProgress` on the surface view. `SurfaceProgressTracker` (`@MainActor`, app-local, never persisted) aggregates reports per surface and expires them after a hardcoded **15 s stale timeout** (re-armed by each keep-alive) — matching Ghostty's cleanup window for programs that die without sending the remove. `TabPillView` reads `SurfaceProgressTracker.shared.isActive(_:)` and paints the **working dot** (Ghostty-style tiny indicator before the tab title) while the report is live. **Fallback for agents that don't emit OSC 9;4** (e.g. Codex): the tab dot also lights when `tab.agent?.activity == .working` and the tab is not already `.waiting` — the activity comes from `AgentDetector` / `AgentScanner` output recency via the daemon. An explicit OSC 9;4 report always outranks the fallback.
+**OSC 9;4 progress pipeline:** `TerminalProgressReport` (engine, `KouenTerminalEngine`) parses `ESC ] 9 ; 4 ; <state> ; <value> ST` (ConEmu/Ghostty/Windows Terminal semantics) and invokes `onProgress` on the surface view. `SurfaceProgressTracker` (`@MainActor`, app-local, never persisted) aggregates reports per surface and expires them after a hardcoded **15 s stale timeout** (re-armed by each keep-alive) — matching Ghostty's cleanup window for programs that die without sending the remove. `ActivityAssertionManager` and `AwakeCoordinator` read it to keep the Mac awake; nothing draws it. Session rows show whether an agent works from `tab.agent?.activity`, which comes from `AgentDetector` / `AgentScanner` output recency via the daemon.
 
 **Title fallback:** `AgentTitleInference.kind(from: tab.title)` when proc-tree misses agent (sidebar/tab use `tab.agent?.kind ?? inference`).
 
@@ -461,14 +461,14 @@ kouen-cli notify --surface "$KOUEN_SURFACE" --body "Approval required"
 
 Per-agent guides: [docs/agent-hooks/](agent-hooks/). Daemon hooks (`hooks.json`): `after-new-tab`, `after-new-session`, `after-kill-tab`, `after-split-pane`, `after-kill-pane`, `after-resize-pane`, `pane-exited`, `client-attached`, `client-detached`, `agent-state-changed`, `notification-posted` (full list in [docs/COMMANDS.md](COMMANDS.md)).
 
-**UI:** `SessionCardRowView`, `TabPillView`, **`AgentChipView`** in sidebar/session rows when agent kind is detected or inferred (static chip, not activity-gated), `NotificationBellButton` / `NotificationDropdownPanelView`, `Cmd+Shift+U` opens the notifications inbox (skips still-`working` agents when jumping). OS banners gated per-event by `notificationEvents` then by `systemNotificationsEnabled`, and presented in-process through `DesktopNotifier` so the banner is attributed to Kouen.
+**UI:** agent icons in the session rows (`SidebarSessionListView`, dimmed while the agent rests), `NotificationDropdownPanelView`, `Cmd+Shift+U` opens the notifications inbox (skips still-`working` agents when jumping). OS banners gated per-event by `notificationEvents` then by `systemNotificationsEnabled`, and presented in-process through `DesktopNotifier` so the banner is attributed to Kouen.
 
 
 **Notification delivery (one path):** `SessionCoordinator.deliverAgentAlert(event:title:body:)` is the single sink. It first gates on the per-event "which events notify me" choice (`settings.isEventEnabled(event)`, backed by `notificationEvents`), then honors the two delivery toggles — banner (`systemNotificationsEnabled`) and chime (`notificationSoundEnabled`). The `NotificationEvent` cases and their sites: `.agentWaiting` — the explicit `kouen-cli notify` path (`pushNewRemoteNotifications`, rich message, owns `.waiting` tabs) plus `terminalHostDidRequestDesktopNotification`; `.agentFinished` — the **hook-independent** `pushAgentActivityNotifications` path firing on the agent-activity `working → idle/awaiting` edge (the AI stopped producing output), so a ping lands for **any detected agent under any shell** with no hook install; `.bell` — `terminalHostDidRingBell`; `.commandFinished` — `terminalHostDidFinishCommand`. The activity path skips `.waiting` tabs (so the two never double-fire), skips the pane you're actively watching, and has a 30s per-surface cooldown so a streaming agent can't spam. Only the OS banner is gated by these settings — the in-app sidebar ring/waiting state (`requestDaemon(.notify)`) is independent.
 
-**Chrome icon buttons (one source of truth):** every circular chrome button — `NotificationBellButton`, the sidebar toggle, footer gear/＋/palette, tab-strip ＋/overflow (all `SoftIconButton`) — paints through **`KouenDesign.applyIconButtonChrome(to:bounds:isHovered:)`**: a subtle `surfaceElevated` disc + `borderStrong` rim (the same as the adjacent search field), flat (no drop shadow), hover lifts toward foreground. They follow the theme like the session cards instead of floating as opaque near-black discs. The **active top-tab pill** (`TabPillView.applyChrome`) is painted identically to the **selected session card** (`SessionCardRowView`): accent-tinted fill + accent rim + `elevation1` + card radius, so the tab strip and the side tab read as one system.
+**Chrome icon buttons (one source of truth):** every circular chrome button (`SoftIconButton`, such as the sidebar toggle) — paints through **`KouenDesign.applyIconButtonChrome(to:bounds:isHovered:)`**: a subtle `surfaceElevated` disc + `borderStrong` rim (the same as the adjacent search field), flat (no drop shadow), hover lifts toward foreground. They follow the theme like the session cards instead of floating as opaque near-black discs.
 
-**Brand icons:** `AgentChipView`, `TabPillView`, the `MenuBarController` menu, and Settings ▸ Agents render each agent's mark from **`AgentIconArt`** via **`SVGPathParser`** → `CGPath` and **`AgentIconRenderer`** (`templateImage` tintable by `contentTintColor`; `coloredImage` baked for `NSMenuItem`; `monogramTemplate` for the text-only fallback). Sources (attribution in [docs/THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)): **lobe-icons** `@lobehub/icons-static-svg` (MIT) for `codex`, `claude`, `cursor`, `openclaw`, `opencode`, `gemini`, `goose`; a **vendor brand mark** (matching the Skillz app) for `pi` (Inflection). No bundled raster assets — vector, crisp at any size, the same procedural approach as the box-drawing. Agents with no mark (Hermes, Aider) fall back to a tinted two-letter monogram (`AgentIconRenderer.monogramTemplate`); the per-agent color override tints it. **Hermes** uses the monogram deliberately: its official mark is a detailed portrait that is illegible at the 14–18px sizes the icon is shown at.
+**Brand icons:** the session rows, the `MenuBarController` menu, and Settings ▸ Agents render each agent's mark from **`AgentIconArt`** via **`SVGPathParser`** → `CGPath` and **`AgentIconRenderer`** (`templateImage` tintable by `contentTintColor`; `coloredImage` baked for `NSMenuItem`; `monogramTemplate` for the text-only fallback). Sources (attribution in [docs/THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)): **lobe-icons** `@lobehub/icons-static-svg` (MIT) for `codex`, `claude`, `cursor`, `openclaw`, `opencode`, `gemini`, `goose`; a **vendor brand mark** (matching the Skillz app) for `pi` (Inflection). No bundled raster assets — vector, crisp at any size, the same procedural approach as the box-drawing. Agents with no mark (Hermes, Aider) fall back to a tinted two-letter monogram (`AgentIconRenderer.monogramTemplate`); the per-agent color override tints it. **Hermes** uses the monogram deliberately: its official mark is a detailed portrait that is illegible at the 14–18px sizes the icon is shown at.
 
 **MCP (Model Context Protocol):** `kouen-mcp` is a JSON-RPC 2.0 MCP server (stdin/stdout transport) that lets AI agents call Kouen as a tool provider — direction is **agent → Kouen**, opposite of the shelved ACP sidebar. 27 tools across 6 categories: session/pane control, file I/O, git, workbench, browser pane, and agent orchestration. The binary ships at `Kouen.app/Contents/MacOS/kouen-mcp` in production builds (alongside `kouen-cli` and `KouenDaemon`). Tool policy gating: dangerous tools (control, shell) are blocked by default; enable via `~/Library/Application Support/Kouen/mcp-policy.json` → `"allowControl": true` or `KOUEN_MCP_ALLOW_CONTROL=1` env var.
 
@@ -487,19 +487,17 @@ Or configure a single agent via **Settings ▸ Agents** — each supported agent
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ Search 🔔 ▢   │ Tab bar (pills +)                      │
-│ Session cards  ├────────────────────────────────────────┤
-│                │ Terminal panes (native renderer)       │
-│ Footer         │ Status line (FormatString)             │
-└────────────────┴────────────────────────────────────────┘
+│ ▢ ◀ ▶         │ Title bar: session · need you · ▢      │
+│ Session rows   ├──────────────────────────┬─────────────┤
+│                │ Terminal panes           │ Side panel  │
+│ Footer         │ Status line              │             │
+└────────────────┴──────────────────────────┴─────────────┘
 ```
 
-> Sidebar header is **search field + notification bell + sidebar toggle** (single active
-> workspace — the workspace pill / switcher and footer "new workspace" button are dormant,
-> not wired into the UI; `WorkspacePillButton` / `WorkspaceSwitcherPanelView` stay in
-> `KouenSidebarPanelViewController` for easy re-enable).
+> The window header holds the sidebar toggle and the previous / next session buttons
+> (`MainSplitViewController`). `WorkspacePillView` / `WorkspaceSwitcherPanelView` are dormant.
 
-**Session-first layout** (`KouenSettings.sessionFirstLayout`, on by default; `SidebarSessionRowMenu.sessionFirstAtLaunch` holds the value read at launch, so a change needs a restart). The diagram above shows the old layout; with this one the tab bar is a title bar, the sidebar holds only sessions, and the side panel sits right of the terminal. Behaviour and rules: [DESIGN.md](../DESIGN.md). Both layouts must keep working.
+The sidebar holds sessions and phone jobs, a title bar names the current one, and the side panel sits right of the terminal. Behaviour and rules: [DESIGN.md](../DESIGN.md).
 
 | Part | Files |
 |------|-------|
@@ -508,20 +506,21 @@ Or configure a single agent via **Settings ▸ Agents** — each supported agent
 | Need you | `UI/NeedYou/` |
 | Side panel and its browser | `UI/SidePanel/` (`BrowserPlacement`, `SideBrowserHost`, `FilesSectionView`) |
 | Text search in the file tree | `UI/FileTree/FileTreeTextMatches` |
+| Phone jobs | `PhoneJob`, `AntigravityPhoneJobs`, `PhoneJobConversation` (KouenCore); `ExternalSessionsModel`; rows in `SidebarListModel+PhoneJobs`; conversation in `UI/PhoneJobs/` |
+| Sessions outside every project | `SidebarListModel+Unlisted` |
 | Past sessions in `Cmd+P` | `PaletteHistoryLogic`, `PaletteHistoryCommands`, `PaletteHistoryPreview` |
 
 | Component | File | Notes |
 |-----------|------|-------|
 | Window shell | `MainWindowController` | Root window, chrome palette |
 | Main menu | `MainMenuBuilder` | Global shortcuts (Cmd+P, …) |
-| Main split | `MainSplitViewController` | Snapshot observer; sidebar collapse via `SplitChromeDelegate.allowFullCollapse` (divider min drops to 0 for a programmatic collapse, stays 200 for user drags) + a tab-strip toggle button; traffic-light leading inset applies to `WindowTitleStripView` (via `ContentAreaViewController.setTabBarLeadingInset`) when the sidebar collapses — the tab bar itself receives inset 0 (it sits below the title strip, already clear of the lights) |
+| Main split | `MainSplitViewController` | Snapshot observer; fixed sidebar width, collapsed and restored via `SplitChromeDelegate` |
 | Sidebar | `KouenSidebarPanelViewController` | Sessions, agents |
-| Tab bar | `TerminalTabBarView` | `SoftIconButton`: `isBordered = false` for `+` |
+| Title bar | `TerminalTabBarView` hosting `SessionTitleBarBody` | Current session, new tab, need-you, split/browser/side-panel buttons |
 | Terminals | `ContentAreaViewController` | Pane mount on structure change |
 | Copy mode | `KouenCopyMode`, `TerminalHostView` / `KouenTerminalSurfaceView` | Shared reducer over engine grids; vim/emacs tables; yank to pasteboard + buffer |
 | Status line | `StatusLineView` | `OptionStore` + `FormatString` |
-| Notifications | `NotificationBellButton`, `NotificationDropdownPanelView` | Waiting-tab badge + dropdown |
-| Title strip | `WindowTitleStripView` | Draggable strip above the tab bar (30 pt); shows active tab's `folder · basename` (Ghostty-style); hidden while an agent owns the pane; traffic-light leading inset slides in via `setLeadingInset` when sidebar collapses; hosted by `ContentAreaViewController` |
+| Notifications | `NotificationDropdownPanelView`, `AgentInboxPanelView` | Notifications inbox, agent inbox |
 | Window edge border | `WindowBorderOverlayView` | Click-through hairline overlay on the window's inner edge; color/opacity from `windowBorderHex` / `windowBorderOpacity` settings; auto-hidden in fullscreen |
 | Scrollbar | `TerminalScrollbarView` | Transient auto-hide overlay scrollbar in `TerminalHostView`; purely decorative (click-through, no track chrome); shares debounced-fade timing with `ResizeHUDView` |
 | Resize HUD | `ResizeHUDView` | Live grid-size overlay shown during resize; gated by `resize-overlay` setting (suppressed on first open); hosted by `TerminalHostView` via `onGridSizeWillChange` callback |
@@ -540,10 +539,9 @@ Or configure a single agent via **Settings ▸ Agents** — each supported agent
 | Keybindings | `KeybindingsService` | Load/merge `keybindings.json` |
 | Pane registry | `TerminalPaneRegistry` | Reuse `TerminalHostView` by `SurfaceID` |
 | Pane lookup | `TerminalPaneRegistryAccess` | `@MainActor` lookup by `SurfaceID` |
-| Shell tracker | `SurfaceShellTracker` | cwd polling via proc tree |
 | Daemon fallback | `DaemonLauncher` | Starts daemon when launchd unavailable |
 | Terminal | `TerminalHostView` | Hosts `KouenTerminalSurfaceView`; daemon I/O |
-| Settings UI | `SettingsViewController`, `KeyRecorderView`, `LiveTerminalPreview`, `KouenControls` | Standalone native macOS Settings window via `SettingsWindowController` (not embedded); rebuilt per open; standard titled window, sidebar vibrancy, native search, and pages **Appearance · Colors · Terminal · Keys · Agents · Advanced** as grouped preference sections. Form controls in `KouenControls.swift` use system semantic colors and the user accent so the window tracks macOS light/dark appearance while keeping Kouen-specific controls for sliders, swatches, segmented choices, and searchable selects. `LiveTerminalPreview` remains a theme-true mini pane. **Agents** page = per-agent rows (icon + matched executables + color swatch + one-click Install hooks). **Advanced** = curated daemon-owned `OptionStore` options (status format, mouse, base-index, monitor, repeat-time, pane borders…) read/written via `showOptions`/`setOption` IPC. |
+| Settings UI | `SettingsWindowController`, `SettingsRootView`, `KeyRecorderView` | Standalone native macOS Settings window via `SettingsWindowController` (not embedded); rebuilt per open; standard titled window, sidebar vibrancy, native search, and pages **Appearance · Colors · Terminal · Keys · Agents · Advanced** as grouped preference sections. Form controls use system semantic colors and the user accent so the window tracks macOS light/dark appearance while keeping Kouen-specific controls for sliders, swatches, segmented choices, and searchable selects. **Agents** page = per-agent rows (icon + matched executables + color swatch + one-click Install hooks). **Advanced** = curated daemon-owned `OptionStore` options (status format, mouse, base-index, monitor, repeat-time, pane borders…) read/written via `showOptions`/`setOption` IPC. |
 | Daemon | `SurfaceRegistry`, `RealPty`, `DaemonServer` | Session authority |
 | Core | `SessionEditor`, `CommandParser`, `OptionStore`, `HookRegistry`, `PasteBufferStore`, `FormatString` | |
 
@@ -627,7 +625,7 @@ Full shortcut reference (global menu + prefix table + copy mode): [docs/KEYBINDI
 | `connection failed` | Daemon down | Open app or check launchd |
 | Not true black | Hex stripped or missing | Fix importer; re-import terminal config |
 | Blue sidebar | Wrong material | `.underWindowBackground` / glass |
-| Tab shows `Shell` | cwd not updating | `SurfaceShellTracker`, `displayTitle` |
+| Tab shows `Shell` | cwd not updating | `refreshSurfaceMetadata` in the daemon, `displayTitle` |
 | cwd in daemon, stale UI | No metadata refresh | `refreshMetadata()` |
 | `+` dead | Button bezel | `isBordered = false` |
 | All tabs waiting | `markWaiting` bug | Filter by surface key |
@@ -636,7 +634,6 @@ Full shortcut reference (global menu + prefix table + copy mode): [docs/KEYBINDI
 | Blur does nothing | Window opaque | Blur is a window-wide CGS `WindowBlur`; set `backgroundOpacity` < 1 so the canvas + chrome show it |
 | Blur squares the corners / dark hairline seam around the window | the root `contentView` was forced layer-backed (`wantsLayer`) — via `makeClear` in `MainSplitViewController.loadView` **or** `applyChrome` — making the window layer-backed → CGS blur clipped to the contentView rectangle, not the rounded frame (dark seam at the rounded edge, hard at the corners as blur thins) | No site may layer-back the root contentView: `loadView` keeps it a plain `NSView`, `applyChrome` must not `makeClear` it, `applyTransparency` must not touch its layer (and never corner-clip it). Leave it non-layer-backed so the system rounds the frame + blur |
 | Hard dark corner edge on a translucent window when blur is low/off | macOS derives the window drop-shadow from the content's *rectangular* alpha → a dark band hugging the rounded frame, hidden by a strong blur but sharpening as blur drops (the "edge that won't go away") | `applyTransparency` sets `window.hasShadow = isOpaque` + `invalidateShadow()`: translucent windows shed the shadow (the blur gives separation), opaque windows keep it |
-| Dragging a tab moves the whole window | the tab strip sits in the `.fullSizeContentView` titlebar drag region and AppKit treats a pill drag as a window move | `TabPillView.mouseDownCanMoveWindow = false` — pills reorder via their own `mouseDragged` → `onDragChanged`; the empty tab-bar background keeps the default `true` so it still drags the window |
 | Sidebar won't fully collapse | Divider min clamped at 200 | Set `SplitChromeDelegate.allowFullCollapse` during the programmatic collapse so the divider can reach 0 |
 | No agent chip | Proc-tree miss | `AgentTitleInference` |
 | First-run tour / what's-new banner missing or repeating | `version-state.json` out of sync, or banner suppressed | One-shot per build: daemon records the build in `version-state.json` when the first *user-created* surface consumes it (`SurfaceRegistry.injectVersionBannerIfPending`; rendered by `TerminalBanner`, notes from `GeneratedReleaseNotes.swift`). Delete the file to re-show; `update-banner off` option suppresses. Only `KouenDaemonMain` enables it (`DaemonServer(enableVersionBanner: true)`) — embedded/test registries never banner |

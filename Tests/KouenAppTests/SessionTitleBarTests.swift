@@ -33,10 +33,10 @@ final class SessionTitleBarTests: XCTestCase {
     }
 
     // Behaviour 6
-    func testStripHasNoWaitingButtonBesideTheNeedYouPill() throws {
+    func testTitleBarHasNoWaitingButtonBesideTheNeedYouPill() throws {
         let source = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Apps/Kouen/Sources/KouenApp/UI/Terminal/TerminalTabBarView.swift")
+            .appendingPathComponent("Apps/Kouen/Sources/KouenApp/UI/Terminal/SessionTitleBarView.swift")
         let code = try String(contentsOf: source, encoding: .utf8)
 
         XCTAssertFalse(code.contains(") waiting\""))

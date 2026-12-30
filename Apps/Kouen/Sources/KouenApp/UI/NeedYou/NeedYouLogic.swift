@@ -103,8 +103,8 @@ enum NeedYouLogic {
         return "Waiting for you"
     }
 
-    static func shouldShowChangesButton(isSessionFirstLayout: Bool, isDirty: Bool?) -> Bool {
-        isSessionFirstLayout && isDirty == true
+    static func shouldShowChangesButton(isDirty: Bool?) -> Bool {
+        isDirty == true
     }
 
     static func formatAge(since date: Date?, now: Date) -> String? {

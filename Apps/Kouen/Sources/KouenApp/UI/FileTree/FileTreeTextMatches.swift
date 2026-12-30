@@ -11,7 +11,7 @@ enum FileTreeTextSearch {
         query.count >= shortestQuery && !isTooWide(root, home: home)
     }
 
-    private static func isTooWide(_ root: String, home: String) -> Bool {
+    static func isTooWide(_ root: String, home: String = NSHomeDirectory()) -> Bool {
         let folder = URL(fileURLWithPath: root).standardizedFileURL.path
         let homeFolder = URL(fileURLWithPath: home).standardizedFileURL.path
         return folder == homeFolder || homeFolder.hasPrefix(folder == "/" ? folder : folder + "/")

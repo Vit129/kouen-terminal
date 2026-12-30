@@ -284,7 +284,7 @@ final class NeedYouModelTests: XCTestCase {
         let item = model.items[0]
         XCTAssertEqual(checkCount, 0)
         XCTAssertNil(model.isDirty(for: item))
-        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: true, isDirty: model.isDirty(for: item)))
+        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isDirty: model.isDirty(for: item)))
     }
 
     func testChangesButtonHiddenUntilKnownThenShownWhenDirty() async {
@@ -309,13 +309,13 @@ final class NeedYouModelTests: XCTestCase {
         await fulfillment(of: [started], timeout: 1.0)
 
         XCTAssertNil(model.isDirty(for: item))
-        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: true, isDirty: model.isDirty(for: item)))
+        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isDirty: model.isDirty(for: item)))
 
         continuation?.resume(returning: true)
         await waitUntil { model.isDirty(for: item) == true }
 
         XCTAssertEqual(model.isDirty(for: item), true)
-        XCTAssertTrue(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: true, isDirty: model.isDirty(for: item)))
+        XCTAssertTrue(NeedYouLogic.shouldShowChangesButton(isDirty: model.isDirty(for: item)))
     }
 
     func testChangesButtonHiddenWhenClean() async {
@@ -338,7 +338,7 @@ final class NeedYouModelTests: XCTestCase {
         await waitUntil { model.isDirty(for: item) == false }
 
         XCTAssertEqual(model.isDirty(for: item), false)
-        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isSessionFirstLayout: true, isDirty: model.isDirty(for: item)))
+        XCTAssertFalse(NeedYouLogic.shouldShowChangesButton(isDirty: model.isDirty(for: item)))
     }
 
     func testStaleDirtyResultAfterPanelCloseOrItemRemovalIsIgnored() async {

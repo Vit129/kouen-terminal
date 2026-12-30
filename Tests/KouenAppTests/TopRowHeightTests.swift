@@ -7,35 +7,32 @@ import XCTest
 @MainActor
 final class TopRowHeightTests: XCTestCase {
     func testTitleRowIsAsHighAsTheSidebarsRowUnderATransparentTitlebar() {
-        for sessionFirst in [true, false] {
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 1000, height: 600),
-                styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false
-            )
-            window.isReleasedWhenClosed = false
-            window.titlebarAppearsTransparent = true
-            defer { window.close() }
-            let content = NSView()
-            window.contentView = content
-            let bar = TerminalTabBarView(sessionFirst: sessionFirst)
-            bar.translatesAutoresizingMaskIntoConstraints = false
-            content.addSubview(bar)
-            NSLayoutConstraint.activate([
-                bar.topAnchor.constraint(equalTo: content.topAnchor),
-                bar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-                bar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            ])
-            content.layoutSubtreeIfNeeded()
-            XCTAssertEqual(bar.frame.height, KouenDesign.tabBarHeight, "session-first: \(sessionFirst)")
-            guard sessionFirst else { continue }
-            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            let drawn = drawnRows(of: bar)
-            XCTAssertEqual(drawn.max(), KouenDesign.tabBarHeight - 1, "the line under the row is not at its bottom")
-            // What is left without that line is the need-you count, the tallest item.
-            let items = drawn.filter { $0 < KouenDesign.tabBarHeight - 2 }
-            let middle = ((items.min() ?? 0) + (items.max() ?? 0) + 1) / 2
-            XCTAssertEqual(middle, KouenDesign.tabBarHeight / 2, accuracy: 1, "rows \(items)")
-        }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1000, height: 600),
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.titlebarAppearsTransparent = true
+        defer { window.close() }
+        let content = NSView()
+        window.contentView = content
+        let bar = TerminalTabBarView()
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(bar)
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: content.topAnchor),
+            bar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+        ])
+        content.layoutSubtreeIfNeeded()
+        XCTAssertEqual(bar.frame.height, KouenDesign.tabBarHeight)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let drawn = drawnRows(of: bar)
+        XCTAssertEqual(drawn.max(), KouenDesign.tabBarHeight - 1, "the line under the row is not at its bottom")
+        // What is left without that line is the need-you count, the tallest item.
+        let items = drawn.filter { $0 < KouenDesign.tabBarHeight - 2 }
+        let middle = ((items.min() ?? 0) + (items.max() ?? 0) + 1) / 2
+        XCTAssertEqual(middle, KouenDesign.tabBarHeight / 2, accuracy: 1, "rows \(items)")
     }
 
     func testSearchNoteWrapsInTheFileList() {

@@ -24,17 +24,9 @@ final class SidebarPlacementSyncTests: XCTestCase {
         setenv("KOUEN_HOME", root.path, 1)
         let originalSidebarOnRight = SessionCoordinator.shared.settings.sidebarOnRight
         let originalSidebarVisible = SessionCoordinator.shared.settings.sidebarVisible
-        // This file's assertions are hardcoded against KouenDesign.sidebarWidth (220) — force
-        // that default explicitly rather than just restoring whatever was there, so a leaked
-        // non-nil width from another test (or a real user-drag width on a dev machine's real
-        // settings.json, if this ever ran without KOUEN_HOME isolation) can't silently throw
-        // off every pixel-width expectation in this file.
-        let originalSidebarWidth = SessionCoordinator.shared.settings.sidebarWidth
-        SessionCoordinator.shared.settings.sidebarWidth = nil
         defer {
             SessionCoordinator.shared.settings.sidebarOnRight = originalSidebarOnRight
             SessionCoordinator.shared.settings.sidebarVisible = originalSidebarVisible
-            SessionCoordinator.shared.settings.sidebarWidth = originalSidebarWidth
             if let previousHome { setenv("KOUEN_HOME", previousHome, 1) } else { unsetenv("KOUEN_HOME") }
             try? FileManager.default.removeItem(at: root)
         }
@@ -118,28 +110,16 @@ final class SidebarPlacementSyncTests: XCTestCase {
         }
     }
 
-    /// Regression test for cmd-backslash-sidebar-zero-width: a persisted `sidebarWidth: 0`
-    /// (e.g. from a stuck `allowFullCollapse` letting a real user drag reach 0, see
-    /// `handlePotentialUserSidebarResize`) made `applySidebarVisibility` compute
-    /// `target == 0` for both show and hide — the toggle looked completely dead on every
-    /// press, keyboard and menu alike, on a real release build. `persistedWidth` must now
-    /// clamp to the same floor `SplitChromeDelegate` enforces on user drags, so expanding
-    /// a corrupted-zero-width sidebar still produces a real, visible width.
-    func testCorruptedZeroSidebarWidthStillExpandsToAVisibleWidth() {
+    /// cmd-backslash-sidebar-zero-width: expanding a hidden left sidebar gives a visible width.
+    func testExpandingAHiddenLeftSidebarGivesAVisibleWidth() {
         withTemporaryKouenHome {
             SessionCoordinator.shared.settings.sidebarOnRight = false
             SessionCoordinator.shared.settings.sidebarVisible = false
-            SessionCoordinator.shared.settings.sidebarWidth = 0
             let vc = makeSplitController()
 
             vc.setSidebarVisible(true, animated: false)
 
-            // Bug reproduced would leave content pane at the full 1000pt (sidebar
-            // effectively still 0-width/invisible). The old layout clamps to the same 200pt
-            // floor `SplitChromeDelegate` enforces on manual drags; the session-first
-            // sidebar has a fixed width and never reads the saved one.
-            let expected = SidebarSessionRowMenu.sessionFirstAtLaunch ? KouenDesign.sidebarWidth : 200
-            XCTAssertEqual(vc.contentVC.view.frame.width, 1000 - expected, accuracy: 1)
+            XCTAssertEqual(vc.contentVC.view.frame.width, 1000 - KouenDesign.sidebarWidth, accuracy: 1)
         }
     }
 

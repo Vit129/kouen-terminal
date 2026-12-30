@@ -19,9 +19,7 @@ enum WindowTestConfig {
 
     enum Identifier {
         static let toggleSidebarButton = "btn_toggleSidebar_mainWindow"
-        static let sidebarTabs = "tab_sidebarTabs_sidebar"
-        static let newTabButton = "btn_newTab_tabBar"
-        static let tabItem = "tab_item_tabBar"
+        static let sidebarAddProject = "btn_addProject_projectsSidebar"
         static let commandPaletteSearchField = "field_search_commandPalette"
         static let settingsShowMenuBarIcon = "chk_showMenuBarIcon_appearancePage"
     }

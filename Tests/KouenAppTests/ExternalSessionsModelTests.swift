@@ -1,5 +1,6 @@
 import KouenIPC
 import KouenSettings
+import SQLite3
 import XCTest
 @testable import KouenApp
 @testable import KouenCore
@@ -20,11 +21,11 @@ final class ExternalSessionsModelTests: XCTestCase {
 
     override func tearDown() async throws { try? FileManager.default.removeItem(at: dir) }
 
-    private func makeModel(kouenPIDs: Set<Int32> = [], focus: @escaping @MainActor (Int32) -> Void = { _ in }) -> ExternalSessionsModel {
+    private func makeModel(kouenPIDs: Set<Int32> = [], agyJobs: [PhoneJob] = [], focus: @escaping @MainActor (Int32) -> Void = { _ in }) -> ExternalSessionsModel {
         ExternalSessionsModel(
             store: ClaudeSessionOriginStore(fileURL: dir.appendingPathComponent("origins.json"),
                                             projectsDirectory: dir.appendingPathComponent("projects")),
-            sessionsDirectory: sessions, kouenPIDs: { kouenPIDs }, launch: { [unowned self] in launched.append($0) },
+            sessionsDirectory: sessions, kouenPIDs: { kouenPIDs }, agyJobs: { { (agyJobs, []) } }, launch: { [unowned self] in launched.append($0) },
             focusPane: focus)
     }
 
@@ -145,4 +146,123 @@ final class ExternalSessionsModelTests: XCTestCase {
         }
         XCTAssertEqual(launched, [])
     }
+
+    private func agyJob(folder: String) -> PhoneJob {
+        PhoneJob(id: UUID().uuidString.lowercased(), agent: .antigravity, title: "Read the plan", projectPath: folder, isWorking: true, updatedAt: nil)
+    }
+
+    // [PJ-29][FE-UT]
+    func testRefreshPublishesPhoneJobsOnce() async {
+        let job = agyJob(folder: dir.path)
+        let model = makeModel(agyJobs: [job])
+        var published: [[PhoneJob]] = []
+        model.onPhoneJobsChange = { published.append($0) }
+        await model.refresh()
+        await model.refresh()
+        XCTAssertEqual(published, [[job]])
+    }
+
+    // [PJ-30][FE-UT] The phone may still use the original, so Claude gets a copy.
+    func testContinueHereOpensACopyOfAClaudeJob() async throws {
+        let id = try transcript("sdk-cli")
+        try markLive(id, entrypoint: "sdk-cli")
+        let job = PhoneJob(id: id, agent: .claudeCode, title: "t", projectPath: dir.path, isWorking: false, updatedAt: nil)
+        let plan = await makeModel().continueHere(job)
+        XCTAssertEqual(plan, .copy)
+        let command = try XCTUnwrap(launched.first?.command)
+        XCTAssertTrue(command.contains(id) && command.contains("--fork-session"), command)
+        XCTAssertEqual(launched.first?.cwd, dir.path)
+    }
+
+    // [PJ-31][FE-UT]
+    func testContinueHereOpensAnAgyConversationOnce() async throws {
+        let job = agyJob(folder: dir.path), model = makeModel()
+        await model.continueHere(job)
+        await model.continueHere(job)
+        XCTAssertEqual(launched.count, 1)
+        XCTAssertTrue(try XCTUnwrap(launched.first?.command).contains("--conversation \(job.id)"))
+    }
+
+    // [PJ-32][FE-UT]
+    func testContinueHereWithoutTheFolderOpensNothing() async {
+        let plan = await makeModel().continueHere(agyJob(folder: "/none"))
+        XCTAssertEqual(plan, .unavailable)
+        XCTAssertEqual(launched, [])
+    }
+
+    // [PJ-36][FE-UT] A change in agy's folder refreshes immediately instead of waiting for the 60s fallback.
+    func testStartWatchesAgyDirectoryForChanges() async throws {
+        let agyDir = dir.appendingPathComponent("agy")
+        try FileManager.default.createDirectory(at: agyDir, withIntermediateDirectories: true)
+        let counter = LockCounter()
+        let watched = ExternalSessionsModel(
+            store: ClaudeSessionOriginStore(fileURL: dir.appendingPathComponent("origins.json"),
+                                            projectsDirectory: dir.appendingPathComponent("projects")),
+            sessionsDirectory: sessions,
+            agyDirectory: agyDir,
+            kouenPIDs: { [] },
+            agyJobs: { { counter.increment(); return ([], []) } },
+            launch: { [unowned self] in launched.append($0) },
+            focusPane: { _ in }
+        )
+        watched.start(fallback: .seconds(60), pause: .milliseconds(100))
+        defer { watched.stop() }
+        let startDeadline = Date().addingTimeInterval(3)
+        while counter.value < 1 && Date() < startDeadline { try await Task.sleep(for: .milliseconds(50)) }
+        let afterInitial = counter.value
+        XCTAssertGreaterThanOrEqual(afterInitial, 1)
+        try Data("x".utf8).write(to: agyDir.appendingPathComponent("conversation_summaries.db"))
+        let deadline = Date().addingTimeInterval(3)
+        while counter.value <= afterInitial && Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertGreaterThan(counter.value, afterInitial, "Expected agy directory change to trigger refresh before 60s fallback")
+    }
+
+    // [PJ-37][FE-IT] Opening a store in WAL mode touches its -shm file, which the watcher reports.
+    func testReadingAgysStoreDoesNotCauseTheNextRead() async throws {
+        let home = dir.appendingPathComponent("home"), base = home.appendingPathComponent(".gemini/antigravity-cli")
+        try FileManager.default.createDirectory(at: base.appendingPathComponent("conversations"), withIntermediateDirectories: true)
+        let id = UUID().uuidString.lowercased()
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(base.appendingPathComponent("conversation_summaries.db").path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_exec(db, """
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE conversation_summaries (conversation_id text, title text, preview text, workspace_uris text,
+            not_fully_idle numeric, last_modified_time datetime, non_top_level numeric, killed numeric);
+            INSERT INTO conversation_summaries VALUES ('\(id)','Read','','["file:///work"]',0,
+            strftime('%Y-%m-%d %H:%M:%f','now') || '+00:00',0,0);
+            """, nil, nil, nil), SQLITE_OK)
+        var conversation: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(dir.appendingPathComponent("\(id).db").path, &conversation), SQLITE_OK)
+        defer { sqlite3_close(conversation) }
+        XCTAssertEqual(sqlite3_exec(conversation, """
+            PRAGMA journal_mode=WAL; CREATE TABLE trajectory_meta (source integer); INSERT INTO trajectory_meta VALUES (18);
+            """, nil, nil, nil), SQLITE_OK)
+        // As agy leaves them: the -wal and -shm files stay, and nothing has the store open.
+        for end in ["", "-wal", "-shm"] {
+            try FileManager.default.copyItem(at: dir.appendingPathComponent("\(id).db\(end)"),
+                                             to: base.appendingPathComponent("conversations/\(id).db\(end)"))
+        }
+        XCTAssertEqual(AntigravityPhoneJobs.read(home: home).map(\.id), [id])
+        let counter = LockCounter()
+        let watched = ExternalSessionsModel(
+            store: ClaudeSessionOriginStore(fileURL: dir.appendingPathComponent("origins.json"),
+                                            projectsDirectory: dir.appendingPathComponent("projects")),
+            sessionsDirectory: sessions, agyDirectory: base, kouenPIDs: { [] },
+            agyJobs: { { counter.increment(); return (AntigravityPhoneJobs.read(home: home), []) } }
+        )
+        watched.start(fallback: .seconds(60), pause: .milliseconds(50))
+        defer { watched.stop() }
+        try await Task.sleep(for: .seconds(2))
+        let settled = counter.value
+        try await Task.sleep(for: .seconds(3))
+        XCTAssertLessThanOrEqual(counter.value - settled, 1, "reads: \(counter.value)")
+    }
+}
+
+private final class LockCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func increment() { lock.lock(); count += 1; lock.unlock() }
 }

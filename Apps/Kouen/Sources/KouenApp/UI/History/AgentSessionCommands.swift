@@ -1,7 +1,7 @@
 import AppKit
 import KouenCore
 
-/// What can be done with a past session, shared by the History view and the search window.
+/// What can be done with a past session, from the search window.
 @MainActor
 enum AgentSessionCommands {
     /// shortcut: checked once per launch (menus are built for every row); install or remove a CLI
@@ -24,9 +24,8 @@ enum AgentSessionCommands {
         installedAgentKinds.filter { $0 != .cursor && $0 != kind }.sorted { $0.displayName < $1.displayName }
     }
 
-    static func copyResumeCommand(_ record: AgentSessionRecord, turnIndex: Int? = nil) {
-        var command = record.effectiveResumeCommand(mode: KouenSettings.load().sessionMode(for: record.agentKind))
-        if let turnIndex { command += " # turn \(turnIndex + 1)" }
+    static func copyResumeCommand(_ record: AgentSessionRecord) {
+        let command = record.effectiveResumeCommand(mode: KouenSettings.load().sessionMode(for: record.agentKind))
         copyCommand(command, cwd: record.projectPath)
     }
 

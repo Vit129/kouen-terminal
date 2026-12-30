@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The tab list the session-first layout puts beside a wide enough page.
-/// Nothing is added until `show` is called, so the old layout keeps its look.
+/// The tab list of the Browser section, beside a wide enough page.
+/// Nothing is added until `show` is called, so a pane in the tree keeps its look.
 @MainActor
 final class BrowserSectionChrome {
     let model = BrowserTabListModel()

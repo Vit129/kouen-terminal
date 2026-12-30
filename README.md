@@ -33,4 +33,4 @@ See [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) for the full folder tree, modul
 
 Kouen is a macOS-only app with no built-in mobile client or relay. On mobile, use these tools instead:
 
-- **Claude mobile / Antigravity web / Codex in ChatGPT**: Kouen defaults `agentSessionModes` in `settings.json` to `remote-control` for Claude Code (`claude --remote-control`), Antigravity (`agy --remote-control` + `agy remote-control start`), and Codex (`codex remote-control start` via `AgentRemoteControlDaemonService`). Sign in to each CLI once on the Mac and it shows up in the corresponding mobile/web app.
+- **Claude mobile / Antigravity web / Codex in ChatGPT**: Kouen defaults `agentSessionModes` in `settings.json` to `remote-control` for Claude Code (`claude --remote-control`), Antigravity (`agy --remote-control` + `agy remote-control start`), and Codex (`codex remote-control start` via `AgentRemoteControlDaemonService`). Sign in to each CLI once on the Mac and it shows up in the corresponding mobile/web app. Claude and Antigravity jobs you start from the phone show in the sidebar, to read and continue on the Mac.

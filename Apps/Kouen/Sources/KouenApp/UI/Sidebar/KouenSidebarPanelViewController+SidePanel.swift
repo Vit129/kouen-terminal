@@ -1,6 +1,6 @@
 import AppKit
 
-/// The session-first layout leaves only sessions in the sidebar.
+/// The sidebar lists only sessions; the file tree and Automations sit in the side panel.
 extension KouenSidebarPanelViewController {
     /// Saved projects and discovered worktrees, for the search window.
     func searchableProjects() -> [CommandPaletteController.ProjectCandidate] {

@@ -111,9 +111,12 @@ wrapper that adds the matching flags. It:
 
 ## The reverse direction: a session opened in Claude showing up in Kouen
 
-History (sidebar tab, `kouen history`) scans local transcripts (`~/.claude/projects/*.jsonl`),
+History (`⌘P`, `kouen history`) scans local transcripts (`~/.claude/projects/*.jsonl`),
 so anything that ran on this Mac — Claude Desktop in Local mode, a Remote Control session, a
 `claude` in any terminal — shows up there.
+
+A job sent from the phone to a `claude rc` pane also has a row in the sidebar, in the project it works in, marked "Claude rc":
+click it to read it, **Continue here** to open it in a terminal.
 
 It also runs `claude agents --json` and merges its rows by session id:
 

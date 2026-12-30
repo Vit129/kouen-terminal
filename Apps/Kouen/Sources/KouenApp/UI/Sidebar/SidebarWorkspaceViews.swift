@@ -229,122 +229,6 @@ private final class WorkspaceSwitcherRow: NSView {
     }
 }
 
-// MARK: - Section label
-
-@Observable @MainActor
-final class SidebarSectionModel {
-    var text: String = "SESSIONS"
-    /// true = Sessions tab shows repo name in 11.5pt bold; false = other tabs 10.5pt semibold
-    var isRepoHeader: Bool = true
-    var chromeEpoch: Int = 0
-    var selectedTab: Int = 0
-    var onAddProject: ((ProjectAddAction) -> Void)? = nil
-    var onRefreshProjects: (() async -> Void)? = nil
-    var onAddJob: (() -> Void)? = nil
-}
-
-struct SidebarTabBarView: View {
-    let model: SidebarSectionModel
-    let external: ExternalSessionsModel
-    let onTabChange: (Int) -> Void
-
-    var body: some View {
-        HStack(spacing: 0) {
-            Picker("", selection: Binding(
-                get: { model.selectedTab },
-                set: { newValue in
-                    model.selectedTab = newValue
-                    onTabChange(newValue)
-                }
-            )) {
-                Image(systemName: "terminal").tag(0).help("Sessions")
-                Image(systemName: "folder").tag(1).help("Files")
-                Image(systemName: "bolt.badge.clock").tag(2).help("Automations")
-                Image(systemName: "clock.arrow.circlepath").tag(3).help("Session History")
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 172) // 4 icons (Sessions 0, Files 1, Jobs 2, History 3)
-            .overlay(alignment: .topTrailing) { historyBadge }
-            .accessibilityIdentifier("tab_sidebarTabs_sidebar")
-
-            Spacer()
-        }
-        .contextMenu {
-            let right = SessionCoordinator.shared.settings.sidebarOnRight
-            Button(right ? "Move Sidebar to Left" : "Move Sidebar to Right") {
-                let split = NSApp.keyWindow?.contentViewController as? MainSplitViewController
-                split?.toggleSidebarPosition()
-            }
-        }
-    }
-
-    /// Sessions from mobile & Desktop not opened yet, over the History icon (the last segment).
-    @ViewBuilder
-    private var historyBadge: some View {
-        if !external.rows.isEmpty {
-            Text("\(external.rows.count)")
-                .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(minWidth: 12, minHeight: 12)
-                .background(Capsule().fill(Color(nsColor: KouenDesign.chrome.accent)))
-                .offset(x: -3, y: -3)
-                .allowsHitTesting(false)
-                .accessibilityLabel("\(external.rows.count) new sessions from mobile and Desktop")
-        }
-    }
-}
-
-struct SidebarSectionLabelView: View {
-    let model: SidebarSectionModel
-
-    var body: some View {
-        let _ = model.chromeEpoch
-        let c = KouenDesign.chrome
-        HStack(alignment: .center, spacing: 4) {
-            if model.selectedTab == 0 {
-                Text("PROJECTS")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(Color(nsColor: c.textTertiary))
-            } else if model.selectedTab == 1 {
-                Text("FILES")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(Color(nsColor: c.textTertiary))
-            } else if model.selectedTab == 2 {
-                Text("AUTOMATION")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(Color(nsColor: c.textTertiary))
-            } else if model.selectedTab == 3 {
-                Text("SESSION HISTORY")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(Color(nsColor: c.textTertiary))
-            }
-
-            Spacer()
-
-            if model.selectedTab == 0 {
-                RefreshProjectsButton(identifier: "btn_refreshProjects_projectsSidebar") {
-                    await model.onRefreshProjects?()
-                }
-
-                ProjectAddMenu(scope: .projects) { model.onAddProject?($0) }
-            } else if model.selectedTab == 2 {
-                Button {
-                    model.onAddJob?()
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(Color(nsColor: c.textSecondary))
-                }
-                .buttonStyle(.plain)
-                .help("Create automation")
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .padding(.horizontal, KouenDesign.horizontalInset)
-    }
-}
-
 // MARK: - Footer
 
 @Observable @MainActor
@@ -357,9 +241,7 @@ struct SidebarFooterView: View {
     var quotaPoller: AgentQuotaPoller = .shared
     let onAddAPIKey: () -> Void
     let onNewSession: () -> Void
-    let onPalette: () -> Void
-    /// Set where the title bar has the search field, so the palette button makes room for this.
-    var onAddProject: ((ProjectAddAction) -> Void)?
+    let onAddProject: (ProjectAddAction) -> Void
     var onOpenQuotaDashboard: () -> Void = {}
 
     var body: some View {
@@ -378,11 +260,7 @@ struct SidebarFooterView: View {
                 onOpenDashboard: onOpenQuotaDashboard
             )
             Spacer(minLength: 4)
-            if let onAddProject {
-                ProjectAddMenu(scope: .projects, onSelect: onAddProject)
-            } else {
-                FooterIconButton(symbol: "command", tooltip: "Search Everything (⌘P)", chromeEpoch: epoch, action: onPalette)
-            }
+            ProjectAddMenu(scope: .projects, onSelect: onAddProject)
         }
         // Suppress unused warning — c is read via chromeEpoch-triggered body re-run in subviews
         .background(Color(nsColor: c.sidebarBackground).opacity(0))

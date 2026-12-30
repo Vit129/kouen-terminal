@@ -6,10 +6,8 @@ import KouenCore
 private final class FileEditorTabBarModel {
     var tabs: [FileTabManager.FileTab] = []
     var activeID: FileTabID?
-    var reviewID: FileTabID?
     /// Tabs currently holding unsaved edits (active and background).
     var dirtyTabIDs: Set<FileTabID> = []
-    var useSidePanelPicker = false
     var onSelect: ((FileTabID) -> Void)?
     var onClose: ((FileTabID) -> Void)?
 }
@@ -20,10 +18,6 @@ final class FileEditorTabBarView: NSView {
 
     var onSelect: ((FileTabID) -> Void)? { didSet { model.onSelect = onSelect } }
     var onClose: ((FileTabID) -> Void)? { didSet { model.onClose = onClose } }
-    var useSidePanelPicker: Bool {
-        get { model.useSidePanelPicker }
-        set { model.useSidePanelPicker = newValue }
-    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -42,11 +36,10 @@ final class FileEditorTabBarView: NSView {
 
     var dirtyTabIDs: Set<FileTabID> { model.dirtyTabIDs }
 
-    func reload(tabs: [FileTabManager.FileTab], activeID: FileTabID?, dirtyTabIDs: Set<FileTabID> = [], reviewID: FileTabID? = nil) {
+    func reload(tabs: [FileTabManager.FileTab], activeID: FileTabID?, dirtyTabIDs: Set<FileTabID> = []) {
         if model.tabs != tabs { model.tabs = tabs }
         if model.activeID != activeID { model.activeID = activeID }
         if model.dirtyTabIDs != dirtyTabIDs { model.dirtyTabIDs = dirtyTabIDs }
-        if model.reviewID != reviewID { model.reviewID = reviewID }
     }
 }
 
@@ -55,55 +48,32 @@ private struct FileEditorTabBarBody: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            if model.useSidePanelPicker {
-                GeometryReader { proxy in
-                    let items = FileTabPickerLogic.makeItems(
-                        tabs: model.tabs.map {
-                            FileTabPickerInput(id: $0.id, path: $0.path, isDirty: model.dirtyTabIDs.contains($0.id))
-                        },
-                        activeID: model.activeID
+            GeometryReader { proxy in
+                let items = FileTabPickerLogic.makeItems(
+                    tabs: model.tabs.map {
+                        FileTabPickerInput(id: $0.id, path: $0.path, isDirty: model.dirtyTabIDs.contains($0.id))
+                    },
+                    activeID: model.activeID
+                )
+                if FileTabPickerLogic.usesDropdown(tabCount: model.tabs.count, availableWidth: proxy.size.width) {
+                    FileTabPickerView(
+                        items: items,
+                        onSelect: { model.onSelect?($0) },
+                        onClose: { model.onClose?($0) }
                     )
-                    if FileTabPickerLogic.usesDropdown(tabCount: model.tabs.count, availableWidth: proxy.size.width) {
-                        FileTabPickerView(
-                            items: items,
-                            onSelect: { model.onSelect?($0) },
-                            onClose: { model.onClose?($0) }
-                        )
-                    } else {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 1) {
-                                ForEach(items) { item in
-                                    FileTabPillView(
-                                        id: item.id,
-                                        title: item.displayTitle,
-                                        isActive: item.isActive,
-                                        isDirty: item.isDirty,
-                                        onSelect: { model.onSelect?($0) },
-                                        onClose: { model.onClose?($0) }
-                                    )
-                                }
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 1) {
+                            ForEach(items) { item in
+                                FileTabPillView(
+                                    id: item.id,
+                                    title: item.displayTitle,
+                                    isActive: item.isActive,
+                                    isDirty: item.isDirty,
+                                    onSelect: { model.onSelect?($0) },
+                                    onClose: { model.onClose?($0) }
+                                )
                             }
-                        }
-                    }
-                }
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 1) {
-                        ForEach(model.tabs, id: \.id) { tab in
-                            FileTabPillView(
-                                id: tab.id,
-                                title: tab.title,
-                                isActive: tab.id == model.activeID,
-                                isDirty: model.dirtyTabIDs.contains(tab.id),
-                                onSelect: { model.onSelect?($0) },
-                                onClose: { model.onClose?($0) }
-                            )
-                        }
-                        if let id = model.reviewID {
-                            FileTabPillView(
-                                id: id, title: "Review Changes", isActive: id == model.activeID, isDirty: false,
-                                onSelect: { model.onSelect?($0) }, onClose: { model.onClose?($0) }
-                            )
                         }
                     }
                 }

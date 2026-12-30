@@ -70,7 +70,7 @@ public final class BrowserPaneView: NSView {
     public static var lastDesignModeInfo: [String: Any]?
     /// Called when user taps the close (×) button in the toolbar.
     public var onClosePaneRequested: (() -> Void)?
-    /// Header and tab list of the session-first layout; adds nothing in the old layout.
+    /// Header and tab list of the Browser section; adds nothing to a pane in the tree.
     private(set) var sectionChrome: BrowserSectionChrome!
     var onTabsChanged: (() -> Void)?
     private var urlFieldMaxWidth: NSLayoutConstraint!
@@ -817,7 +817,7 @@ public final class BrowserPaneView: NSView {
         viewportController.pin(webView, to: mainStack)
     }
 
-    /// Dresses the pane for the session-first layout. In the side panel, the panel's tab holds Close.
+    /// Dresses the pane as the Browser section. In the side panel, the panel's tab holds Close.
     func showAsSection(isInPanel: Bool) {
         closePaneButton.isHidden = isInPanel
         for button in [backButton, forwardButton, reloadStopButton, viewSourceButton, viewportButton, darkModeButton, designModeButton] {

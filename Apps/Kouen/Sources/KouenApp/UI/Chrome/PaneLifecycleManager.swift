@@ -39,11 +39,7 @@ final class PaneLifecycleManager {
         let zoomed = zoomedNode(for: tab)
         let displayNode: PaneNode
         if sideBrowserHost != nil {
-            displayNode = BrowserPlacementLogic.displayNode(
-                for: tab,
-                zoomedNode: zoomed,
-                sessionFirstLayout: true
-            )
+            displayNode = BrowserPlacementLogic.displayNode(for: tab, zoomedNode: zoomed)
         } else {
             displayNode = zoomed ?? tab.rootPane
         }

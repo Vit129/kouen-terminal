@@ -50,4 +50,21 @@ final class WorkspaceSymbolIndexTests: XCTestCase {
         let completions = index.completions(prefix: "proc")
         XCTAssertEqual(completions, ["processOrder"])
     }
+
+    /// Reading all of it made macOS ask for access to Music, and the read waited for the answer.
+    func testTheHomeFolderIsNotRead() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let project = home.appendingPathComponent("app")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try "class InsideProject {}".write(to: project.appendingPathComponent("A.swift"), atomically: true, encoding: .utf8)
+
+        let index = WorkspaceSymbolIndex()
+        index.scan(root: project.path, home: home.path)
+        await index.scanTask?.value
+        XCTAssertEqual(index.symbols, ["InsideProject"])
+        index.scan(root: home.path, home: home.path)
+        await index.scanTask?.value
+        XCTAssertEqual(index.symbols, [])
+    }
 }

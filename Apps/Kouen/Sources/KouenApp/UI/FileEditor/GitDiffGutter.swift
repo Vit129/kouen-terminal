@@ -2,9 +2,8 @@ import Foundation
 import KouenCore
 import KouenGit
 
-/// Git-diff gutter parsing shared by `FileEditorView` (read/write) and
-/// `FileViewerViewController` (read-only sidebar preview) — both render the
-/// same `+`/`-`/modified markers via `SyntaxTextView.setDiffLines`.
+/// Git-diff gutter parsing for `FileEditorView`, which renders the `+`/`-`/modified
+/// markers via `SyntaxTextView.setDiffLines`.
 enum GitDiffGutter {
     /// For .diff/.patch files: parse `+`/`-` line prefixes directly from the content.
     static func contentLines(_ text: String) -> [Int: SyntaxTextView.DiffLineType] {

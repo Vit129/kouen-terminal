@@ -22,7 +22,7 @@ The hierarchy, top to bottom:
 | Term | What it is |
 |---|---|
 | **Workspace** | A named group of sessions (one active workspace at a time). |
-| **Session** | A sidebar entry with its own tab bar. Survives quit if pinned/kept. |
+| **Session** | A sidebar entry holding one or more tabs. Survives quit if pinned/kept. |
 | **Tab** | One tab in a session: title, cwd, git branch, agent, and a split tree. |
 | **Pane** | A single terminal (a leaf in the tab's split tree). |
 | **Surface** | The daemon-owned PTY behind a pane (`$KOUEN_SURFACE`). |
@@ -98,8 +98,8 @@ readable without manual renaming.
 
 ## 5. Sessions and workspaces
 
-Sessions are the sidebar rows. The default layout ([features.md](features.md#session-first-layout)) shows a
-title bar with the current session, split into panes; the old layout gives each session its own tab strip. **Sessions are always visible** in the
+Sessions are the sidebar rows. The window ([features.md](features.md#session-first-layout)) shows a
+title bar with the current session, split into panes. **Sessions are always visible** in the
 sidebar rather than something you "attach" to one at a time.
 
 - New session / workspace from the sidebar `+`, the palette, or `kouen-cli new-session` /
@@ -110,7 +110,7 @@ sidebar rather than something you "attach" to one at a time.
 
 **Grouped sessions:** `kouen-cli new-session --group-with <session>` creates an independent session
 sharing the target session's window list (linked windows with shared surfaces). Every member sees the
-same tab bar; opening or closing a tab propagates to all members. Members may have divergent split
+same tabs; opening or closing a tab propagates to all members. Members may have divergent split
 layouts within each shared tab. See [TMUX_PARITY.md](TMUX_PARITY.md#at-parity) for full details.
 
 ---

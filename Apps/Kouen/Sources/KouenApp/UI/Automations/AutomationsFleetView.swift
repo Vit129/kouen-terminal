@@ -128,8 +128,7 @@ struct AutomationsFleetView: View {
                 .buttonStyle(.plain)
                 .help("Refresh jobs")
 
-                // The sidebar has this button in its section label.
-                if SidebarSessionRowMenu.sessionFirstAtLaunch, let onAddJob {
+                if let onAddJob {
                     Button(action: onAddJob) {
                         Image(systemName: "plus")
                             .font(KouenDesign.Typography.SUI.sectionLabel)

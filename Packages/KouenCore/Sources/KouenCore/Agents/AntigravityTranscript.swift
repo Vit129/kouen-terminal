@@ -38,7 +38,7 @@ public enum AntigravityTranscriptLine {
                     var target: String?
                     let params = (tc["args"] as? [String: Any]) ?? (tc["parameters"] as? [String: Any])
                     if let params {
-                        for key in ["TargetFile", "AbsolutePath", "file_path", "path"] {
+                        for key in ["TargetFile", "AbsolutePath", "Path", "file_path", "path"] {
                             if let f = params[key] as? String, !f.isEmpty {
                                 let stripped = f.trimmingCharacters(in: CharacterSet(charactersIn: "\"'\n\r\t "))
                                 target = (stripped as NSString).lastPathComponent
@@ -166,11 +166,13 @@ public enum AntigravitySessionLocator {
         return nil
     }
 
+    /// The conversation named on the command line of `pid`, without looking at its open files.
+    static func conversationIDOnCommandLine(_ pid: Int32) -> String? {
+        runCommandOutput("/bin/ps", arguments: ["-p", String(pid), "-o", "args="]).flatMap(conversationIDFromArgs)
+    }
+
     private static func conversationIDForLivePID(_ pid: Int32) -> String? {
-        if let args = runCommandOutput("/bin/ps", arguments: ["-p", String(pid), "-o", "args="]),
-           let fromArgs = conversationIDFromArgs(args) {
-            return fromArgs
-        }
+        if let fromArgs = conversationIDOnCommandLine(pid) { return fromArgs }
         if let lsofOut = runCommandOutput("/usr/sbin/lsof", arguments: ["-n", "-P", "-F", "n", "-p", String(pid)]),
            let fromFiles = conversationIDFromOpenFiles(lsofOut) {
             return fromFiles

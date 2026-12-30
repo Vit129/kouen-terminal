@@ -248,6 +248,10 @@ enum CommandPaletteController {
             "action.newSession": { if let id = coordinator.snapshot.activeWorkspaceID { coordinator.addSession(to: id) } },
             // What ⌘T does: the tab bar shows sessions, so a tab inside one would hide what is open.
             "action.newTab": { if let id = coordinator.snapshot.activeWorkspaceID { coordinator.addSession(to: id) } },
+            "action.reopenTab": {
+                guard coordinator.canReopenClosedTab else { return DisplayMessage.show("No closed tab to reopen") }
+                coordinator.reopenLastClosedTab()
+            },
             "action.teleport": { split(of: parent)?.teleportCloudSession() },
             "action.newAgentTask": {
                 guard let id = coordinator.snapshot.activeWorkspaceID else { return }
@@ -320,6 +324,7 @@ enum CommandPaletteController {
         let defaultConfigs: [PaletteCommandConfig] = [
             .init(id: "action.newSession",    title: "New Session",               subtitle: "Create a fresh session",                         symbol: "rectangle.stack.badge.plus",         shortcut: "⇧⌘N",      section: "actions"),
             .init(id: "action.newTab",        title: "New Tab",                   subtitle: "Open a new session with a shell",                symbol: "plus.rectangle.on.rectangle",        shortcut: "",          section: "actions"),
+            .init(id: "action.reopenTab",     title: "Reopen Closed Tab",         subtitle: "Bring back the last closed tab or session",      symbol: "arrow.uturn.backward",               shortcut: BannerShortcutRegistry.reopenClosedTab.displayKey, section: "actions"),
             .init(id: "action.teleport",      title: "Teleport Cloud Session",    subtitle: "claude --teleport: continue a cloud session on this Mac", symbol: "icloud.and.arrow.down", shortcut: "", section: "actions"),
             .init(id: "action.newAgentTask",  title: "New Agent Task",            subtitle: "Create an isolated worktree + branch for a named task", symbol: "shippingbox",                  shortcut: "",          section: "actions"),
             .init(id: "action.splitH",        title: "Split Right",               subtitle: "Split the active pane to the right",             symbol: "square.split.2x1",                   shortcut: "⌘D",       section: "actions"),

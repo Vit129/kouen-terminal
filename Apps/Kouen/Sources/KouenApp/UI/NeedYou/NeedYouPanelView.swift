@@ -4,60 +4,55 @@ import KouenIPC
 
 @MainActor
 struct NeedYouPanelView: View {
-    static let estimatedWidth: CGFloat = 112
-
     var model: NeedYouModel
-    /// Keeps the button in place, dimmed, when nothing needs the user.
-    var isAlwaysShown = false
 
+    /// Always there, dimmed when nothing needs the user.
     var body: some View {
-        if isAlwaysShown || !model.items.isEmpty {
-            let count = model.items.count
-            let hasError = model.items.contains { $0.status == .error }
-            let accentColor = Color(nsColor: count == 0 ? KouenDesign.chrome.textTertiary
-                : hasError ? KouenDesign.chrome.danger : KouenDesign.chrome.waiting)
-            let label = "\(count) need you"
+        let count = model.items.count
+        let hasError = model.items.contains { $0.status == .error }
+        let accentColor = Color(nsColor: count == 0 ? KouenDesign.chrome.textTertiary
+            : hasError ? KouenDesign.chrome.danger : KouenDesign.chrome.waiting)
+        let label = "\(count) need you"
 
-            Button {
-                model.setPopoverPresented(!model.isPopoverPresented)
-            } label: {
-                HStack(spacing: KouenDesign.Spacing.xs) {
-                    if count > 0 {
-                        Circle()
-                            .fill(accentColor)
-                            .frame(width: KouenDesign.Spacing.sm, height: KouenDesign.Spacing.sm)
-                    }
-                    Text(label)
-                        .font(KouenDesign.Typography.SUI.badge)
-                        .monospacedDigit()
-                        .lineLimit(1)
+        Button {
+            model.setPopoverPresented(!model.isPopoverPresented)
+        } label: {
+            HStack(spacing: KouenDesign.Spacing.xs) {
+                if count > 0 {
+                    Circle()
+                        .fill(accentColor)
+                        .frame(width: KouenDesign.Spacing.sm, height: KouenDesign.Spacing.sm)
                 }
-                .foregroundStyle(accentColor)
-                .padding(.horizontal, KouenDesign.Spacing.md)
-                .padding(.vertical, KouenDesign.Spacing.xs)
-                .background(
-                    RoundedRectangle(cornerRadius: KouenDesign.Radius.capsule, style: .continuous)
-                        .fill(accentColor.opacity(KouenDesign.chrome.isDark ? 0.14 : 0.10))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: KouenDesign.Radius.capsule, style: .continuous)
-                        .stroke(accentColor.opacity(0.35), lineWidth: 1)
-                )
-                .fixedSize()
+                Text(label)
+                    .font(KouenDesign.Typography.SUI.badge)
+                    .monospacedDigit()
+                    .lineLimit(1)
             }
-            .buttonStyle(.plain)
-            .help("Agents waiting for you or failed (oldest first)")
-            .accessibilityLabel(label)
-            .accessibilityIdentifier("need_you_pill")
-            .popover(
-                isPresented: Binding(
-                    get: { model.isPopoverPresented },
-                    set: { model.setPopoverPresented($0) }
-                ),
-                arrowEdge: .bottom
-            ) {
-                NeedYouPopoverContent(model: model)
-            }
+            .foregroundStyle(accentColor)
+            .padding(.horizontal, KouenDesign.Spacing.md)
+            .padding(.vertical, KouenDesign.Spacing.xs)
+            .background(
+                RoundedRectangle(cornerRadius: KouenDesign.Radius.capsule, style: .continuous)
+                    .fill(accentColor.opacity(KouenDesign.chrome.isDark ? 0.14 : 0.10))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: KouenDesign.Radius.capsule, style: .continuous)
+                    .stroke(accentColor.opacity(0.35), lineWidth: 1)
+            )
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .help("Agents waiting for you or failed (oldest first)")
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("need_you_pill")
+        .popover(
+            isPresented: Binding(
+                get: { model.isPopoverPresented },
+                set: { model.setPopoverPresented($0) }
+            ),
+            arrowEdge: .bottom
+        ) {
+            NeedYouPopoverContent(model: model)
         }
     }
 }
@@ -195,10 +190,7 @@ private struct NeedYouRowView: View {
                 Button("Open terminal", action: onOpen)
                     .buttonStyle(NeedYouSecondaryButtonStyle())
 
-                if NeedYouLogic.shouldShowChangesButton(
-                    isSessionFirstLayout: SidebarSessionRowMenu.sessionFirstAtLaunch,
-                    isDirty: isDirty
-                ) {
+                if NeedYouLogic.shouldShowChangesButton(isDirty: isDirty) {
                     Button("Changes", action: onOpenChanges)
                         .buttonStyle(NeedYouSecondaryButtonStyle())
                 }

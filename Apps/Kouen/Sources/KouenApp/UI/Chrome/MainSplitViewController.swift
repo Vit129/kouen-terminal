@@ -23,12 +23,10 @@ final class MainSplitViewController: NSViewController {
     private var sidebarAnimToken = 0
     private var sidebarDisplayLink: CADisplayLink?
     private var sidebarDisplayLinkTarget: DisplayLinkTarget?
-    private var sidebarWidthSaveWorkItem: DispatchWorkItem?
     private var sidebarVisibilitySaveWorkItem: DispatchWorkItem?
     private var sidebarWidthConstraint: NSLayoutConstraint?
     private var sidebarHorizontalConstraint: NSLayoutConstraint?
     private let headerGroup = NSView()
-    private let appTitleLabel = NSTextField(labelWithString: Bundle.main.bundleIdentifier == "com.vit129.kouen.preview" ? "Kouen Preview" : "Kouen")
     private let sidebarToggle = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
     private let previousSessionButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
     private let nextSessionButton = SoftIconButton(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
@@ -64,7 +62,6 @@ final class MainSplitViewController: NSViewController {
         // re-applied on load; an autosaved divider width would restore a stale
         // collapsed state and fight the settings-driven restore.
         split.delegate = splitDelegate
-        splitDelegate.onResize = { [weak self] in self?.handlePotentialUserSidebarResize() }
 
         // Container is a transparent wrapper so the sidebar.view's own chrome
         // backdrop is the only one in play. Stacking two ChromeBackdrops (one
@@ -107,7 +104,7 @@ final class MainSplitViewController: NSViewController {
         }
         addChild(sidebar)
         addChild(content)
-        if sidebar.isTreeInSidePanel { sidebar.moveListsToSidePanel(of: content) }
+        sidebar.moveListsToSidePanel(of: content)
         split.translatesAutoresizingMaskIntoConstraints = false
         // Layer-back the split so the terminal's CAMetalLayer islands are contained within
         // split.layer rather than promoted to the window CA root as separate islands.
@@ -282,7 +279,6 @@ final class MainSplitViewController: NSViewController {
         else { return }
         // A folder has no preview: show it in the Files tree (re-rooted if it is in another project).
         if isDirectory.boolValue {
-            if !sidebar.isTreeInSidePanel { setSidebarVisible(true, animated: true) }
             sidebar.selectFilesTab(revealPath: path)
             return
         }
@@ -296,7 +292,6 @@ final class MainSplitViewController: NSViewController {
             return
         }
         contentVC.openFileTab(path: path)
-        if !sidebar.isTreeInSidePanel { setSidebarVisible(true, animated: true) }
         sidebar.selectFilesTab(revealPath: path)
     }
 
@@ -309,7 +304,6 @@ final class MainSplitViewController: NSViewController {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), !isDirectory.boolValue else { return }
         contentVC.openFileTab(path: path)
-        if !sidebar.isTreeInSidePanel { setSidebarVisible(true, animated: true) }
         sidebar.selectFilesTab(revealPath: path)
     }
 
@@ -426,7 +420,6 @@ final class MainSplitViewController: NSViewController {
             KouenDesign.makeClear(sidebarContainer)
         }
         edgeDivider.layer?.backgroundColor = resolvedDividerColor().cgColor
-        appTitleLabel.textColor = KouenDesign.chrome.textSecondary
         sidebar.applyChromeColors()
         content.applyChrome()
         statusLine.applyChrome()
@@ -655,17 +648,12 @@ final class MainSplitViewController: NSViewController {
         isWindowFullScreen ? 14 : 76
     }
 
-    /// The app's name with its gap. The session-first title bar names the session instead.
-    private var appTitleWidth: CGFloat {
-        SidebarSessionRowMenu.sessionFirstAtLaunch ? 0 : ceil(appTitleLabel.intrinsicContentSize.width) + 6
-    }
-
     private var collapsedTabBarInset: CGFloat {
-        // title label + sidebar/history toggles + 6pt gaps.
+        // sidebar/history toggles + 6pt gaps.
         // +84 = previous, next and search buttons (26pt each + 2pt gap, ×3) — without
         // this, the collapsed-sidebar tab bar's leading inset stays too narrow and slides on top
         // of the last button, covering it and stealing its clicks.
-        effectiveHeaderLeading + appTitleWidth + 26 + 28 + 84 + 12
+        effectiveHeaderLeading + 26 + 28 + 84 + 12
     }
 
     /// Inset the tab bar by however much of the top-left header group the sidebar doesn't cover:
@@ -703,15 +691,6 @@ final class MainSplitViewController: NSViewController {
         headerGroup.wantsLayer = true
         headerGroup.layer?.zPosition = 1000
 
-        appTitleLabel.translatesAutoresizingMaskIntoConstraints = false
-        appTitleLabel.font = .systemFont(ofSize: 12, weight: .bold)
-        appTitleLabel.textColor = KouenDesign.chrome.textSecondary
-        appTitleLabel.isEditable = false
-        appTitleLabel.isSelectable = false
-        appTitleLabel.drawsBackground = false
-        appTitleLabel.isBezeled = false
-        appTitleLabel.isHidden = SidebarSessionRowMenu.sessionFirstAtLaunch
-
         sidebarToggle.target = self
         sidebarToggle.action = #selector(toggleSidebarButtonClicked)
         sidebarToggle.translatesAutoresizingMaskIntoConstraints = false
@@ -739,7 +718,6 @@ final class MainSplitViewController: NSViewController {
         searchButton.toolTip = "Search Everything (\(BannerShortcutRegistry.commandPalette.displayKey))"
         searchButton.setAccessibilityIdentifier("btn_search_mainWindow")
 
-        headerGroup.addSubview(appTitleLabel)
         headerGroup.addSubview(sidebarToggle)
         headerGroup.addSubview(previousSessionButton)
         headerGroup.addSubview(nextSessionButton)
@@ -755,10 +733,7 @@ final class MainSplitViewController: NSViewController {
             headerGroup.topAnchor.constraint(equalTo: view.topAnchor, constant: 6),
             headerGroup.heightAnchor.constraint(equalToConstant: 26),
 
-            appTitleLabel.leadingAnchor.constraint(equalTo: headerGroup.leadingAnchor),
-            appTitleLabel.centerYAnchor.constraint(equalTo: headerGroup.centerYAnchor),
-
-            sidebarToggle.leadingAnchor.constraint(equalTo: headerGroup.leadingAnchor, constant: appTitleWidth),
+            sidebarToggle.leadingAnchor.constraint(equalTo: headerGroup.leadingAnchor),
             sidebarToggle.centerYAnchor.constraint(equalTo: headerGroup.centerYAnchor),
             sidebarToggle.widthAnchor.constraint(equalToConstant: 26),
             sidebarToggle.heightAnchor.constraint(equalToConstant: 26),
@@ -832,14 +807,7 @@ final class MainSplitViewController: NSViewController {
     func refreshProjects() async { await sidebar.sidebarListModel.refreshProjects() }
 
     func showSessionHistory() {
-        if sidebar.isTreeInSidePanel {
-            CommandPaletteController.present(relativeTo: view.window, filter: .sessions)
-            return
-        }
-        if sidebarContainerView?.isHidden == true || !SessionCoordinator.shared.settings.sidebarVisible {
-            setSidebarVisible(true, animated: true)
-        }
-        sidebar.selectHistoryTab()
+        CommandPaletteController.present(relativeTo: view.window, filter: .sessions)
     }
 
     func toggleSidebar() {
@@ -955,42 +923,6 @@ final class MainSplitViewController: NSViewController {
         }
     }
 
-    /// Fired by `SplitChromeDelegate` on every split-view resize — animations, `viewDidLayout`,
-    /// `setSidebarVisible`, and genuine user divider drags all funnel through this one
-    /// notification with no reliable way to tell them apart by call site: `NSSplitView` doesn't
-    /// guarantee the notification fires synchronously inside `setPosition`, so a "was I the one
-    /// calling setPosition just now" boolean flag can already be back to `false` by the time
-    /// this runs — misclassifying programmatic resizes (including every frame of the open/close
-    /// slide animation) as user drags. `NSEvent.pressedMouseButtons` sidesteps the timing
-    /// question entirely: it's only nonzero while a mouse button is physically held down, which
-    /// is true during an actual divider drag and never true for a menu command, test, or
-    /// animation-driven resize. Debounced — a drag fires this continuously, and writing to disk
-    /// on every pixel would be wasteful.
-    private func handlePotentialUserSidebarResize() {
-        guard !SidebarSessionRowMenu.sessionFirstAtLaunch, NSEvent.pressedMouseButtons & 1 != 0,
-              let panel = sidebarContainerView, !panel.isHidden
-        else { return }
-        updateContentLeadingInset()
-        // Never persist below the delegate's own floor — if `allowFullCollapse` is ever
-        // left stuck true (e.g. an interrupted collapse/expand animation) a real drag can
-        // reach 0 here, which then bricks every future toggle (see
-        // cmd-backslash-sidebar-zero-width: target computes to 0 in both directions).
-        let width = max(Float(SplitChromeDelegate.sidebarMinWidth), Float(panel.frame.width))
-        sidebarWidthConstraint?.constant = CGFloat(width)
-        sidebarLog.debug("handlePotentialUserSidebarResize persisting width=\(width) (raw panel.frame.width=\(panel.frame.width))")
-        sidebarWidthSaveWorkItem?.cancel()
-        let workItem = DispatchWorkItem { [sidebarLog] in
-            SessionCoordinator.shared.settings.sidebarWidth = width
-            do {
-                try SessionCoordinator.shared.settings.save()
-            } catch {
-                sidebarLog.debug("handlePotentialUserSidebarResize save failed: \(String(describing: error))")
-            }
-        }
-        sidebarWidthSaveWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: workItem)
-    }
-
     func toggleSidebarPosition() {
         SessionCoordinator.shared.settings.sidebarOnRight.toggle()
         sidebarVisibilitySaveWorkItem?.cancel()
@@ -1021,22 +953,15 @@ private final class DisplayLinkTarget: NSObject {
 
 @MainActor
 private final class SplitChromeDelegate: NSObject, NSSplitViewDelegate {
-    /// The floor a *user drag* can't shrink the sidebar below, on either side. Also the
-    /// floor `MainSplitViewController` clamps a persisted `sidebarWidth` to before
-    /// treating it as a toggle target — a width below this reaching disk is exactly how
-    /// `cmd-backslash-sidebar-zero-width` bricked every future toggle.
+    /// The floor the sidebar never goes below while it is visible, on either side.
     static var sidebarMinWidth: CGFloat {
         Bundle.main.bundleIdentifier == "com.vit129.kouen.preview" ? 265 : 200
     }
     static var sidebarMaxWidth: CGFloat {
         Bundle.main.bundleIdentifier == "com.vit129.kouen.preview" ? 380 : 320
     }
-    /// The session-first sidebar only lists sessions, so its width is fixed and what the user resizes is
-    /// the side panel. The other layout keeps the width the user dragged to.
-    static var restingSidebarWidth: CGFloat {
-        if SidebarSessionRowMenu.sessionFirstAtLaunch { return KouenDesign.sidebarWidth }
-        return max(sidebarMinWidth, SessionCoordinator.shared.settings.sidebarWidth.map(CGFloat.init) ?? KouenDesign.sidebarWidth)
-    }
+    /// The sidebar only lists sessions, so its width is fixed and what the user resizes is the side panel.
+    static var restingSidebarWidth: CGFloat { KouenDesign.sidebarWidth }
     /// While a programmatic collapse/expand is running, let the divider reach 0 so the
     /// sidebar can fully disappear. At rest it's false, so a *user drag* still floors
     /// at `sidebarMinWidth` and can't shrink the sidebar to an unusable sliver.
@@ -1048,14 +973,6 @@ private final class SplitChromeDelegate: NSObject, NSSplitViewDelegate {
     /// pane correctly. See `setSidebarWidth` for why the divider position itself is
     /// driven by direct frame assignment rather than these constrain values alone.
     weak var sidebarPanel: NSView?
-    /// Fired on every resize (drag or programmatic) — the owner filters for genuine
-    /// user drags via `NSEvent.pressedMouseButtons`.
-    var onResize: (() -> Void)?
-
-    func splitViewDidResizeSubviews(_ notification: Notification) {
-        onResize?()
-    }
-
     func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposedMinimum: CGFloat, ofSubviewAt index: Int) -> CGFloat {
         let right = SessionCoordinator.shared.settings.sidebarOnRight
         let hidden = sidebarPanel?.isHidden ?? false
@@ -1082,10 +999,7 @@ private final class SplitChromeDelegate: NSObject, NSSplitViewDelegate {
     }
 
     func splitView(_ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect, forDrawnRect drawnRect: NSRect, ofDividerAt dividerIndex: Int) -> NSRect {
-        if SidebarSessionRowMenu.sessionFirstAtLaunch { return .zero }
-        var rect = proposedEffectiveRect
-        rect.size.width = 4
-        return rect
+        .zero
     }
 
     // `setHoldingPriority` alone doesn't stick here — with a classic constrainMin/Max

@@ -5,14 +5,22 @@ import KouenSettings
 import Observation
 
 /// Claude sessions from mobile, claude.ai/code and Claude Desktop that were not opened in Kouen yet.
-/// Refreshes while the sidebar exists, not only while History shows, so the tab badge stays current.
+/// Refreshes while the sidebar exists.
 @Observable @MainActor
 final class ExternalSessionsModel {
     private(set) var rows: [ExternalSessionRow] = []
+    /// Work sent from the phone that runs without a terminal, for the sidebar.
+    private(set) var phoneJobs: [PhoneJob] = []
+    @ObservationIgnored var onPhoneJobsChange: @MainActor ([PhoneJob]) -> Void = { _ in }
+
+    /// The jobs outside Kouen, and the conversations Kouen panes show.
+    typealias AgyJobs = (jobs: [PhoneJob], openIDs: Set<String>)
 
     @ObservationIgnored private let store: ClaudeSessionOriginStore
     @ObservationIgnored private let sessionsDirectory: URL
+    @ObservationIgnored private let agyDirectory: URL
     @ObservationIgnored private let kouenPIDs: @MainActor () -> Set<Int32>
+    @ObservationIgnored private let agyJobs: @MainActor () -> @Sendable () -> AgyJobs
     @ObservationIgnored private let launch: @MainActor (DefaultTerminalLaunchRequest) -> Void
     @ObservationIgnored private let focusPane: @MainActor (Int32) -> Void
     @ObservationIgnored private let repeatWindow: Duration
@@ -22,7 +30,15 @@ final class ExternalSessionsModel {
     init(
         store: ClaudeSessionOriginStore = .shared,
         sessionsDirectory: URL = ClaudeLiveSessionRegistry.defaultDirectory,
+        agyDirectory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/antigravity-cli"),
         kouenPIDs: @escaping @MainActor () -> Set<Int32> = { ExternalSessionsModel.claudePIDs(in: SessionCoordinator.shared.snapshot) },
+        agyJobs: @escaping @MainActor () -> @Sendable () -> AgyJobs = {
+            let panes = ExternalSessionsModel.agentPIDs(.antigravity, in: SessionCoordinator.shared.snapshot)
+            return {
+                let openIDs = AntigravityPhoneJobs.openIDs(panePIDs: panes)
+                return (AntigravityPhoneJobs.read(openIDs: openIDs), openIDs)
+            }
+        },
         launch: @escaping @MainActor (DefaultTerminalLaunchRequest) -> Void = {
             SessionCoordinator.shared.sessionLifecycleService.openDefaultTerminalLaunch($0, inNewSession: true)
         },
@@ -31,17 +47,24 @@ final class ExternalSessionsModel {
     ) {
         self.store = store
         self.sessionsDirectory = sessionsDirectory
+        self.agyDirectory = agyDirectory
         self.kouenPIDs = kouenPIDs
+        self.agyJobs = agyJobs
         self.launch = launch
         self.focusPane = focusPane
         self.repeatWindow = repeatWindow
     }
 
     /// Claude processes in Kouen panes.
-    nonisolated static func claudePIDs(in snapshot: SessionSnapshot) -> Set<Int32> {
-        let tabs = snapshot.workspaces.flatMap(\.sessions).flatMap(\.tabs)
+    nonisolated static func claudePIDs(in snapshot: SessionSnapshot) -> Set<Int32> { agentPIDs(.claudeCode, in: snapshot) }
+
+    nonisolated static func agentPIDs(_ kind: AgentKind, in snapshot: SessionSnapshot) -> Set<Int32> {
+        agentPIDs(kind, in: snapshot.workspaces.flatMap(\.sessions).flatMap(\.tabs))
+    }
+
+    nonisolated static func agentPIDs(_ kind: AgentKind, in tabs: [Tab]) -> Set<Int32> {
         let agents = tabs.flatMap { Array(($0.paneAgents ?? [:]).values) + [$0.agent].compactMap { $0 } }
-        return Set(agents.filter { $0.kind == .claudeCode }.compactMap(\.pid))
+        return Set(agents.filter { $0.kind == kind }.compactMap(\.pid))
     }
 
     nonisolated static func location(claudePID pid: Int32, in snapshot: SessionSnapshot) -> (workspace: WorkspaceID, tab: TabID, surface: SurfaceID?)? {
@@ -68,19 +91,20 @@ final class ExternalSessionsModel {
 
     // MARK: - Updates
 
-    func start(fallback: Duration = .seconds(60), pause: Duration = .seconds(2)) {
+    func start(fallback: Duration = .seconds(60), pause: Duration = .seconds(1)) {
         guard updates == nil else { return }
-        let directory = sessionsDirectory.path
+        let roots = [sessionsDirectory.path, agyDirectory.path]
         updates = Task { [weak self] in
             let watcher = FileTreeWatcher()
             let (events, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-            // The timer also covers a folder Claude creates later and rows that turn 24 hours old.
+            // The timer also covers folders created later and rows that grow too old.
             let timer = Task {
-                var isWatching = false
+                var watched: [String] = []
                 while !Task.isCancelled {
-                    if !isWatching, FileManager.default.fileExists(atPath: directory) {
-                        await watcher.startWatching(rootPath: directory) { continuation.yield() }
-                        isWatching = true
+                    let existing = roots.filter { FileManager.default.fileExists(atPath: $0) }
+                    if existing != watched {
+                        await watcher.startWatching(rootPaths: existing) { continuation.yield() }
+                        watched = existing
                     }
                     continuation.yield()
                     guard (try? await Task.sleep(for: fallback)) != nil else { break }
@@ -89,7 +113,7 @@ final class ExternalSessionsModel {
             for await _ in events {
                 guard let self, !Task.isCancelled else { break }
                 await self.refresh()
-                // Claude rewrites its session file at every status change.
+                // Claude and agy rewrite their local state files on every status change.
                 guard (try? await Task.sleep(for: pause)) != nil else { break }
             }
             timer.cancel()
@@ -103,21 +127,43 @@ final class ExternalSessionsModel {
     }
 
     func refresh() async {
-        let directory = sessionsDirectory, pids = kouenPIDs(), store = store
-        let latest = await Task.detached(priority: .utility) {
-            await store.externalRows(registry: .read(directory: directory), kouenPIDs: pids)
+        let directory = sessionsDirectory, pids = kouenPIDs(), store = store, agyJobs = agyJobs()
+        let (latest, jobs) = await Task.detached(priority: .utility) {
+            let registry = ClaudeLiveSessionRegistry.read(directory: directory)
+            let agy = agyJobs()
+            return (await store.externalRows(registry: registry, kouenPIDs: pids),
+                    await store.withoutCopied(PhoneJobList.read(directory: directory, kouenPIDs: pids), registry: registry)
+                        + store.withoutClosed(agy.jobs, openIDs: agy.openIDs))
         }.value
         if rows != latest { rows = latest }
+        if phoneJobs != jobs {
+            phoneJobs = jobs
+            onPhoneJobsChange(jobs)
+        }
     }
 
     // MARK: - Open
 
-    /// Opens a row of the section.
+    /// Opens one of `rows`.
     func open(_ session: ExternalClaudeSession) async {
         await open(id: session.id, projectPath: session.projectPath)
     }
 
-    /// Resume from the History list. Every local Claude session goes through the same rule, whatever
+    /// "Continue here" on a phone job. The phone may still use it, so Claude continues in a copy; agy has one
+    /// conversation that both can write to.
+    @discardableResult
+    func continueHere(_ job: PhoneJob) async -> ExternalSessionOpenPlan {
+        guard job.agent == .antigravity else { return await open(id: job.id, projectPath: job.projectPath) }
+        guard ExternalSessionOpenPlan.folderExists(job.projectPath) else { return .unavailable }
+        if let last = launchedAt[job.id], last.duration(to: .now) < repeatWindow { return .alreadyInKouen }
+        launchedAt[job.id] = .now
+        let mode = KouenSettings.load().sessionMode(for: .antigravity)
+        launch(DefaultTerminalLaunchRequest(
+            command: AgentLaunchCommands.resume(kind: .antigravity, sessionID: job.id, mode: mode), cwd: job.projectPath, title: job.title))
+        return .resume
+    }
+
+    /// Resume from the search window. Every local Claude session goes through the same rule, whatever
     /// its tag: one started in Kouen may be open in Claude Desktop now. nil when the session has its
     /// own resume command (cloud, background) or belongs to another agent.
     func resumeFromHistory(_ record: AgentSessionRecord) async -> ExternalSessionOpenPlan? {

@@ -27,7 +27,7 @@ final class BrowserPlacementTests: XCTestCase {
         var closedPaneIDs: [PaneID] = []
         var createdBrowserIDs: [PaneID] = []
 
-        init(sessionFirst: Bool = true) {
+        init() {
             let coord = SessionCoordinator.shared
             prevSnapshot = coord.snapshot
             prevActiveSurfaceID = coord.activeSurfaceID
@@ -69,18 +69,11 @@ final class BrowserPlacementTests: XCTestCase {
                 terminalHost: terminalHost,
                 topAnchorView: topAnchor
             )
-            if sessionFirst {
-                workbench.setupTerminalConstraints()
-            } else {
-                terminalHost.leadingAnchor.constraint(equalTo: containerView.leadingAnchor).isActive = true
-                terminalHost.trailingAnchor.constraint(equalTo: containerView.trailingAnchor).isActive = true
-            }
+            workbench.setupTerminalConstraints()
 
             lifecycle = PaneLifecycleManager(terminalHost: terminalHost, containerView: containerView)
             sideBrowserHost = SideBrowserHost(containerView: containerView, workbench: workbench)
-            if sessionFirst {
-                lifecycle.sideBrowserHost = sideBrowserHost
-            }
+            lifecycle.sideBrowserHost = sideBrowserHost
             sideBrowserHost.onCloseBrowserPane = { [weak self] paneID in
                 self?.closedPaneIDs.append(paneID)
                 SessionCoordinator.shared.splitPaneCoordinator.closeBrowserPane(paneID: paneID)
@@ -210,31 +203,17 @@ final class BrowserPlacementTests: XCTestCase {
         )
     }
 
-    func testSessionFirstOffLeavesDisplayNodeUnchanged() {
-        let term = PaneLeaf(id: UUID(), surfaceID: UUID(), surfaces: [], activeSurfaceID: nil)
-        let browser = BrowserLeaf(id: UUID(), url: URL(string: "about:blank")!)
-        let root = PaneNode.branch(direction: .horizontal, ratio: 0.6, first: .leaf(term), second: .browser(browser))
-        let tab = Tab(id: UUID(), title: "Legacy", cwd: "/tmp", rootPane: root)
-
-        let display = BrowserPlacementLogic.displayNode(for: tab, zoomedNode: nil, sessionFirstLayout: false)
-        XCTAssertEqual(display, root)
-        XCTAssertEqual(
-            BrowserPlacementLogic.effectiveHosting(for: tab, sessionFirstLayout: false),
-            .paneTree
-        )
-    }
-
     func testBrowserOnlyTabRendersInPaneTreeLogic() {
         let browser = BrowserLeaf(id: UUID(), url: URL(string: "about:blank")!)
         let root = PaneNode.browser(browser)
         let tab = Tab(id: UUID(), title: "OnlyBrowser", cwd: "/tmp", rootPane: root)
 
         XCTAssertEqual(
-            BrowserPlacementLogic.effectiveHosting(for: tab, sessionFirstLayout: true),
+            BrowserPlacementLogic.effectiveHosting(for: tab),
             .paneTree
         )
         XCTAssertEqual(
-            BrowserPlacementLogic.displayNode(for: tab, zoomedNode: nil, sessionFirstLayout: true),
+            BrowserPlacementLogic.displayNode(for: tab, zoomedNode: nil),
             root
         )
     }
@@ -553,19 +532,4 @@ final class BrowserPlacementTests: XCTestCase {
     }
 
     // MARK: - Behaviour 10
-
-    func testLegacyLayoutKeepsBrowserInPaneTreeWithoutSectionChrome() throws {
-        let f = Fixture(sessionFirst: false); defer { f.tearDown() }
-        let (wsID, sID, surf, bID) = (UUID(), UUID(), UUID(), UUID())
-        _ = f.makeHost(surf)
-        let tab = Tab(id: UUID(), title: "Legacy", cwd: "/tmp", rootPane: f.browserTabRoot(surfaceID: surf, browserID: bID))
-        let ses = SessionGroup(id: sID, name: "S", tabs: [tab], activeTabID: tab.id)
-        f.applySnapshot(SessionSnapshot(workspaces: [Workspace(id: wsID, name: "W", sessions: [ses], activeSessionID: sID)], activeWorkspaceID: wsID), structureChanged: true)
-
-        let browser = try XCTUnwrap(f.lifecycle.paneContainer?.collectBrowserPanes()[bID])
-        XCTAssertFalse(browser.closePaneButton.isHidden)
-        browser.setFrameSize(NSSize(width: 1000, height: 600))
-        XCTAssertFalse(browser.sectionChrome.isListShown, "the old layout keeps its tab strip")
-        XCTAssertFalse(f.workbench.isSectionOpen(.browser))
-    }
 }

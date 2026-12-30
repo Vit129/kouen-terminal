@@ -34,15 +34,15 @@ final class KouenSettingsTests: XCTestCase {
         }
     }
 
-    func testSessionFirstLayoutIsOnUnlessTurnedOff() throws {
-        XCTAssertTrue(KouenSettings().sessionFirstLayout)
+    /// Settings files written when the layout was a choice, or the sidebar could be resized.
+    func testFileWithRemovedLayoutKeysStillLoads() throws {
         try withTemporaryKouenHome { root in
             try KouenPaths.ensureDirectories()
             let file = root.appendingPathComponent("settings.json")
-            try Data(#"{ "fontSize": 14 }"#.utf8).write(to: file)
-            XCTAssertTrue(KouenSettings.load().sessionFirstLayout)
-            try Data(#"{ "fontSize": 14, "sessionFirstLayout": false }"#.utf8).write(to: file)
-            XCTAssertFalse(KouenSettings.load().sessionFirstLayout, "the old layout stays available")
+            for value in [true, false] {
+                try Data(#"{ "fontSize": 17, "sessionFirstLayout": \#(value), "sidebarWidth": 275.5 }"#.utf8).write(to: file)
+                XCTAssertEqual(KouenSettings.load().fontSize, 17, "sessionFirstLayout: \(value)")
+            }
         }
     }
 
@@ -72,35 +72,6 @@ final class KouenSettingsTests: XCTestCase {
 
             let settings = KouenSettings.load()
             XCTAssertFalse(settings.sidebarVisible)
-        }
-    }
-
-    func testSidebarWidthDefaultsToNil() {
-        XCTAssertNil(KouenSettings().sidebarWidth)
-        XCTAssertNil(KouenSettings.makeDefaults(imported: nil).sidebarWidth)
-    }
-
-    func testSidebarWidthLoadPreservesUserDragValue() throws {
-        try withTemporaryKouenHome { root in
-            try KouenPaths.ensureDirectories()
-            try Data("""
-            { "fontSize": 14, "sidebarWidth": 275.5 }
-            """.utf8).write(to: root.appendingPathComponent("settings.json"))
-
-            let settings = KouenSettings.load()
-            XCTAssertEqual(settings.sidebarWidth, 275.5)
-        }
-    }
-
-    func testSidebarWidthAbsentFromOlderSettingsFileDecodesAsNil() throws {
-        try withTemporaryKouenHome { root in
-            try KouenPaths.ensureDirectories()
-            try Data("""
-            { "fontSize": 14, "sidebarVisible": true }
-            """.utf8).write(to: root.appendingPathComponent("settings.json"))
-
-            let settings = KouenSettings.load()
-            XCTAssertNil(settings.sidebarWidth, "a settings.json predating this field must load cleanly, not throw/default to a stale width")
         }
     }
 

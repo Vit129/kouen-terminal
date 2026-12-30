@@ -189,10 +189,6 @@ struct SettingsAppearanceView: View {
                 get: { model.settings.sidebarVisible },
                 set: { model.update(\.sidebarVisible, $0) }
             ))
-            Toggle("Session-first layout (after restart)", isOn: Binding(
-                get: { model.settings.sessionFirstLayout },
-                set: { model.update(\.sessionFirstLayout, $0) }
-            ))
             Toggle("Sidebar on right", isOn: Binding(
                 get: { model.settings.sidebarOnRight },
                 set: {

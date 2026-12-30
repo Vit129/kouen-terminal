@@ -73,14 +73,7 @@ public struct KouenSettings: Codable, Sendable, Equatable {
     public var transparentTitlebar: Bool
     public var sidebarVisible: Bool
     public var sidebarOnRight: Bool
-    /// DESIGN.md § Session-first layout, steps 4-6. Off keeps the tab strip, the file split on the
-    /// left and browsers inside the pane tree, so a problem in the new layout has a way back.
-    public var sessionFirstLayout: Bool
     public var sidebarCollapsedOnLaunch: Bool
-    /// User's last drag-resized sidebar width (200...320pt, matching `SplitChromeDelegate`'s
-    /// constrain range). nil until the user actually drags the divider — `KouenDesign.sidebarWidth`
-    /// (220) stays the default so an untouched sidebar doesn't change size across an update.
-    public var sidebarWidth: Float?
     /// Restore the main window's size + position across launches. When false (default),
     /// the window opens at its built-in default size, centered. Window-level only — the
     /// frame is persisted via `NSWindow.setFrameAutosaveName`.
@@ -366,9 +359,7 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         transparentTitlebar: Bool = true,
         sidebarVisible: Bool = true,
         sidebarOnRight: Bool = false,
-        sessionFirstLayout: Bool = true,
         sidebarCollapsedOnLaunch: Bool = false,
-        sidebarWidth: Float? = nil,
         restoreWindowSize: Bool = false,
         showMenuBarIcon: Bool = true,
         backgroundOpacity: Float = 0.63,
@@ -445,9 +436,7 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         self.transparentTitlebar = transparentTitlebar
         self.sidebarVisible = sidebarVisible
         self.sidebarOnRight = sidebarOnRight
-        self.sessionFirstLayout = sessionFirstLayout
         self.sidebarCollapsedOnLaunch = sidebarCollapsedOnLaunch
-        self.sidebarWidth = sidebarWidth
         self.restoreWindowSize = restoreWindowSize
         self.showMenuBarIcon = showMenuBarIcon
         self.backgroundOpacity = backgroundOpacity
@@ -611,9 +600,7 @@ public struct KouenSettings: Codable, Sendable, Equatable {
         transparentTitlebar = try container.decodeIfPresent(Bool.self, forKey: .transparentTitlebar) ?? fallback.transparentTitlebar
         sidebarVisible = try container.decodeIfPresent(Bool.self, forKey: .sidebarVisible) ?? fallback.sidebarVisible
         sidebarOnRight = try container.decodeIfPresent(Bool.self, forKey: .sidebarOnRight) ?? fallback.sidebarOnRight
-        sessionFirstLayout = try container.decodeIfPresent(Bool.self, forKey: .sessionFirstLayout) ?? fallback.sessionFirstLayout
         sidebarCollapsedOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .sidebarCollapsedOnLaunch) ?? fallback.sidebarCollapsedOnLaunch
-        sidebarWidth = try container.decodeIfPresent(Float.self, forKey: .sidebarWidth) ?? fallback.sidebarWidth
         restoreWindowSize = try container.decodeIfPresent(Bool.self, forKey: .restoreWindowSize) ?? fallback.restoreWindowSize
         showMenuBarIcon = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? true
         backgroundOpacity = try container.decodeIfPresent(Float.self, forKey: .backgroundOpacity) ?? fallback.backgroundOpacity

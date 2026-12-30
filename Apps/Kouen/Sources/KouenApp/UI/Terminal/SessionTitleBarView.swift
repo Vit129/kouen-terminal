@@ -3,7 +3,7 @@ import KouenCore
 import KouenIPC
 import SwiftUI
 
-/// What the title bar of the session-first layout says about the current session.
+/// What the title bar says about the current session.
 struct SessionTitleBarContent: Equatable {
     let tabID: TabID
     let sessionID: SessionID?
@@ -70,7 +70,7 @@ struct SessionTitleBarBody: View {
             }
 
             // Always there, and before the buttons: a longer count must not push them.
-            NeedYouPanelView(model: model.needYouModel, isAlwaysShown: true)
+            NeedYouPanelView(model: model.needYouModel)
 
             SessionTitleBarActions(tabID: content?.tabID, status: content?.status)
 
@@ -94,6 +94,9 @@ struct SessionTitleBarBody: View {
             guard model.taskRefreshWorkspaces != workspaces else { return }
             model.taskRefreshWorkspaces = workspaces
             model.scheduleTaskRefresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openNeedYouPanel)) { _ in
+            model.needYouModel.setPopoverPresented(true)
         }
         .onReceive(NotificationCenter.default.publisher(for: NotificationBus.shared.tasksChanged)) { _ in
             model.scheduleTaskRefresh()

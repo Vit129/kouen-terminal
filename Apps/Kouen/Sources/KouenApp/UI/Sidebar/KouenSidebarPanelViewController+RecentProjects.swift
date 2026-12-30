@@ -145,12 +145,6 @@ extension KouenSidebarPanelViewController {
         return min(preferred, max(120, available))
     }
 
-    @objc func openPalette() {
-        if let window = view.window {
-            CommandPaletteController.present(relativeTo: window)
-        }
-    }
-
     @objc func openSettings() {
         SettingsWindowController.show()
     }

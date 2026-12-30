@@ -71,7 +71,7 @@ final class FileEditorViewQuickLookRoutingTests: XCTestCase {
         XCTAssertFalse(view.isShowingSyntaxView)
     }
 
-    // MARK: - Extension routing (shared by FileEditorView and FileViewerViewController)
+    // MARK: - Extension routing (FileEditorView)
 
     func testQuickLookExtensionGroups() {
         let ql = ["xlsx", "xls", "pdf", "png", "jpg", "jpeg", "heif", "heic",

@@ -7,7 +7,6 @@ struct ReviewChangesView: View {
     let cwd: String
     @Bindable var draft: ReviewDraft
     /// Off where pull request feedback has its own Checks section.
-    var showsPRFeedback = true
     var filesCounted: (Int) -> Void = { _ in }
     let openFile: (String) -> Void
 
@@ -53,9 +52,6 @@ struct ReviewChangesView: View {
                     }
                 }
                 if !draft.notes.isEmpty { commentsView(changes) }
-                if showsPRFeedback {
-                    PRFeedbackView(root: changes.root, model: draft.prFeedback, targets: liveTargets)
-                }
             }
             if changes == nil {
                 refreshButton.padding(KouenDesign.Spacing.md)

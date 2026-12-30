@@ -32,8 +32,8 @@ IDE = has tooling bound to source code **as something to run/debug**, as a first
 
 Orca has none of these despite being VS-Code-shaped — it's an agent-orchestrator wearing an
 IDE's window chrome (explorer tree, side panels, tabs), not an IDE. That chrome (sidebar
-tabs, file tree, split panes) is *not* the dividing line — Kouen already has sidebar tabs
-(Sessions/Files/Jobs/History) and that alone doesn't make it an IDE either.
+tabs, file tree, split panes) is *not* the dividing line — Kouen already has a file tree and
+a side panel, and that alone doesn't make it an IDE either.
 
 **The actual test for any new Kouen feature:** does it require a Run button, a
 breakpoint/Debug Console, or a Problems panel showing inline compiler/LSP errors bound to a
@@ -151,9 +151,9 @@ Workflow plans and agent-specific state are external to Kouen.
 - **Write-origin Guard:** Every PTY write is tagged `human` or `automation`; an automation write is refused when a human typed there within 1.5 s, or the tab sits on a protected branch or a dirty checkout without worktree isolation. (_Avoid_: Permission prompt, Lock)
 - **History / Handoff:** History lists past Claude Code, Codex, Antigravity, Copilot and VS Code Copilot Chat sessions in one view. Resume reopens one in a new tab; Handoff has the source agent write a note, then continues the work in another agent. (_Avoid_: Session restore, Fork Conversation (that splits a live pane))
 - **Origin:** Where a Claude session was started: Kouen, Mobile/Web or Desktop. It never changes, and a copy keeps its original's. (_Avoid_: Placement (where a session runs now))
-- **Session-first layout:** The default window layout (`sessionFirstLayout`, read once at launch): the sidebar lists only sessions, a title bar replaces the tab strip, and `UI/SidePanel` shows the current session's files, changes, checks, browser and automations. (_Avoid_: IDE mode, New UI)
+- **Phone job:** Work sent from the phone that runs on this Mac without a terminal, under `claude rc` or `agy remote-control`. (_Avoid_: Mobile session, Remote session)
+- **Session-first layout:** The window layout: the sidebar lists only sessions and phone jobs, a title bar names the current one, and `UI/SidePanel` shows its files, changes, checks, browser and automations. (_Avoid_: IDE mode, New UI)
 - **Need you:** The sessions whose agent waits for the user or failed (`UI/NeedYou`), oldest first. (_Avoid_: Inbox, Fleet)
-- **Fleet:** Sidebar tab flattening every live session across every workspace, needs-attention first. (_Avoid_: Task Dashboard, Notification inbox (⌘⌃I))
 - **Review Changes:** The worktree diff and its draft comments, shown beside the terminal. Review feedback is sent to a selected agent pane in the same checkout.
 - **Shader Preset:** A pre-built, Kouen-authored GPU visual effect (e.g. CRT/scanline/bloom) toggled on/off in Settings. (_Avoid_: Custom shader, User shader script)
 - **Automation:** A scheduled agent launch (`repoPath` + `agent` + `prompt` + `intervalMinutes`), MCP-addressable via `kouen-mcp`. (_Avoid_: Cron job, System daemon)
@@ -228,6 +228,7 @@ after every turn is not — a multi-minute suite on every turn would make agents
 stalled. `tier2` stays a deliberate `kouen-cli verify tier2` invocation, never automatic.
 
 **2026-09-21 — Fleet sidebar tab: a notification destination, not a primary browsing surface.**
+(Removed with the old layout; "N need you" answers what it was for.)
 Fleet flattens every live tab across every workspace into one sortable list. Its value only shows
 up with multiple concurrent agents across multiple workspaces/worktrees — a single-workspace,
 few-tab session sees no visible difference from the existing Sessions tab. Kept as a full tab
@@ -265,7 +266,7 @@ unbuilt feature), but gets more expensive the more kouen-specific UX (Fleet, Att
 implicitly assumes "the phone story is someone else's problem." Trade-off accepted knowingly: no
 unified cross-vendor mobile dashboard (Orca's actual differentiator) — a phone user checking on
 4 concurrent agents needs 3 different apps (Claude, ChatGPT, Antigravity), each showing only its
-own vendor's sessions, not kouen's Fleet view.
+own vendor's sessions, not kouen's need-you list.
 
 **2026-09-24 — Claude Code sessions default to `--cloud`; History reads `claude agents --json`
 back for the reverse direction.** Two additions on top of the decision above, both still inside
@@ -403,8 +404,8 @@ One-line records; reasoning lives in each plan under `agent-memory/plans/`.
 
 - **P44 Autonomous Orchestrator (v4.14.0):** a CLI agent session decomposes a goal into Tasks, spawns Worker sessions via `kouenSpawnWorker`, and drives each toward merge-ready with a bounded auto-fix loop; task status shows inline on session tabs/sidebar instead of a clickable board. The Agent Swarm Core fleet (v4.16.0) was removed in IPC v22; multi-agent orchestration moved to agent-bridge.
 - **P41 Automations / Jobs view (v4.17.0):** scheduled agent launches, addressable through `kouen-mcp` (`kouenAutomation*`), shown in a Jobs fleet view.
-- **P45 Worktree lineage & History:** the sidebar History tab hosts the session history view in the old layout; in the session-first layout past sessions live in the search window (`PaletteHistoryLogic`, `PaletteHistoryCommands`, `PaletteHistoryPreview`). View → Show Session History opens whichever applies. Worktrees are first-class sessions with base/drift tracking; `AgentHistoryScanner` indexes Claude Code, Codex, Antigravity, Copilot and VS Code Copilot Chat, with resume and cross-agent handoff (v4.20.0).
-- **P46 Agentic dev env:** checkpoints, `kouen undo`/`verify`, write-origin guards, Fleet tab, Turn Diff Reviewer, Quick Context Injector (see the 2026-09-21 entries above).
+- **P45 Worktree lineage & History:** past sessions live in the search window (`PaletteHistoryLogic`, `PaletteHistoryCommands`, `PaletteHistoryPreview`); View → Show Session History opens it. Worktrees are first-class sessions with base/drift tracking; `AgentHistoryScanner` indexes Claude Code, Codex, Antigravity, Copilot and VS Code Copilot Chat, with resume and cross-agent handoff (v4.20.0).
+- **P46 Agentic dev env:** checkpoints, `kouen undo`/`verify`, write-origin guards, Fleet tab (removed with the old layout), Turn Diff Reviewer, Quick Context Injector (see the 2026-09-21 entries above).
 - **P47 Primary-tree fix:** auto-isolate no longer leaves the primary checkout squatting on a feature branch.
 - **P48 Session navigation buttons (v4.18.2):** started as an MRU switch-history stack (`SessionHistoryNavigator`), replaced in `93362f0f` by the existing `selectAdjacentSession` — ◀ ▶ buttons, Session menu, palette and ⌘⇧[ / ⌘⇧] share one implementation. Order is list order, not visit order.
 - **P49 Architectural hardening (v4.18.4):** IPC wire contracts split into `KouenIPC`; write `origin:` is non-defaulted; `TaskStore` owns its own status invariants; `KouenMCP`/`KouenCLI` no longer depend on `KouenDaemonCore`.
@@ -425,6 +426,10 @@ One-line records; reasoning lives in each plan under `agent-memory/plans/`.
 - **Origin** (`ClaudeSessionOrigin`, `ClaudeSessionOriginStore`): the first `entrypoint` in a transcript proves Mobile/Web (`remote-control`) or Desktop (`claude-desktop`). `cli` proves nothing, so Kouen records the sessions its own panes start, and the id and origin of each copy, in `claude-session-origins.json`. A fork rewrites the entrypoint and keeps no link to its original, which is why the origin is saved before the launch. The tag is added after the History scan and is never written to the history cache.
 - **Liveness** (`ClaudeLiveSessionRegistry`): `~/.claude/sessions/<pid>.json`, an undocumented Claude Code file. Anything unreadable means "unknown", never "not running".
 - **Opening** (`ExternalSessionOpenPlan`): resume when the session has ended; fork when it is live elsewhere, because two processes on one session overwrite each other's messages. For a Mobile/Web or Desktop session, "unknown" and "written in the last two minutes" also mean fork. The plan is decided at the click from the live files, never from the row or its tag, and Resume in the History list uses it for every local Claude session. A repeat click within 20 seconds is ignored, because Claude lists a new process only after it has started.
+- **Phone jobs, Claude** (`PhoneJobList`): sessions whose parent is a `claude rc` process in a Kouen pane. `PhoneJobPlaces` puts jobs of both agents in the project or group of their folder.
+- **Phone jobs, agy** (`AntigravityPhoneJobs`): `trajectory_meta.source` is 18 in `conversations/<id>.db` when the phone started it, 17 for a terminal (undocumented; checked on 1,406 files, 2026-12-30). One started in a terminal and continued on the phone stays 17 and is not listed. Reads the last 7 days when agy's folder changes, and once a minute as a fallback. Each conversation's store is opened only once, because opening it touches its `-shm` file, which the watcher would report as the next change.
+- **Conversation** (`PhoneJobConversation`): the last 4 MB of the transcript, and the files its writing tools name. `PhoneJobPresenter` lays it over the terminals.
+- **Continued jobs** (`ClaudeSessionOriginStore`, which keeps them for both agents): `withoutCopied` leaves out a Claude job once its copy is live or has a transcript, unless it works or changed after it was copied. `withoutClosed` leaves out an agy job that a pane showed, unless it changed after that pane closed. While the pane is open, `AntigravityPhoneJobs.read` leaves it out.
 - **UI** (`ExternalSessionsModel`): watches the sessions folder while the sidebar exists, so the list is ready when History or the search window opens.
 
 ## Claude artifacts

@@ -10,6 +10,12 @@ public actor ClaudeSessionOriginStore {
             var origin: ClaudeSessionOrigin?
             var opened: Bool
             var savedAt: Date
+            /// The newest copy opened in Kouen, and when.
+            var copyID: String?
+            var copiedAt: Date?
+            /// agy continues in the same conversation: whether a pane shows it, and when that ended.
+            var isInPane: Bool?
+            var closedAt: Date?
         }
         var sessions: [String: Item] = [:]
     }
@@ -66,8 +72,14 @@ public actor ClaudeSessionOriginStore {
     func openedIDs() -> Set<String> { Set(saved.sessions.filter(\.value.opened).keys) }
 
     /// For a copy, also stores its origin: its own transcript will say `cli`.
-    public func markOpened(id: String, origin: ClaudeSessionOrigin?, copyID: String?) {
-        update(id) { $0.opened = true }
+    public func markOpened(id: String, origin: ClaudeSessionOrigin?, copyID: String?, now: Date = Date()) {
+        update(id) {
+            $0.opened = true
+            if let copyID {
+                $0.copyID = copyID
+                $0.copiedAt = now
+            }
+        }
         if let copyID {
             update(copyID) {
                 $0.origin = origin
@@ -75,6 +87,35 @@ public actor ClaudeSessionOriginStore {
             }
         }
         save()
+    }
+
+    /// Leaves out a phone job whose copy in Kouen took over. It stays while the copy did not start, while it
+    /// still works, and comes back when the phone adds something the copy does not have.
+    public func withoutCopied(_ jobs: [PhoneJob], registry: ClaudeLiveSessionRegistry) -> [PhoneJob] {
+        jobs.filter { job in
+            guard !job.isWorking, let item = saved.sessions[job.id], let copyID = item.copyID, let copiedAt = item.copiedAt,
+                  job.updatedAt ?? .distantPast <= copiedAt else { return true }
+            return !registry.entries.contains { $0.sessionID == copyID } && transcriptURL(id: copyID) == nil
+        }
+    }
+
+    /// Leaves out an agy job that was continued in a Kouen pane and closed there, until something new happens
+    /// in it. `openIDs` are the conversations in panes now. A job that was working when its pane closed stopped with it.
+    public func withoutClosed(_ jobs: [PhoneJob], openIDs: Set<String>, now: Date = Date()) -> [PhoneJob] {
+        let openIDs = Set(openIDs.map { $0.lowercased() })
+        for id in openIDs where saved.sessions[id]?.isInPane != true { update(id) { $0.isInPane = true } }
+        for (id, item) in saved.sessions where item.isInPane == true && !openIDs.contains(id) {
+            update(id) {
+                $0.isInPane = false
+                // The file keeps whole seconds, rounded down, and agy writes once more when it ends.
+                $0.closedAt = now.addingTimeInterval(1)
+            }
+        }
+        save()
+        return jobs.filter { job in
+            guard let closedAt = saved.sessions[job.id.lowercased()]?.closedAt else { return true }
+            return job.updatedAt ?? .distantPast > closedAt
+        }
     }
 
     // MARK: - Plan

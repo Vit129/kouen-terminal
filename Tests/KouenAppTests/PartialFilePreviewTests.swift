@@ -101,17 +101,6 @@ final class PartialFilePreviewTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: small, encoding: .utf8), "changed")
     }
 
-    func testSidebarViewerShowsAPartAndProtectsTheFile() async throws {
-        let url = try write("history.jsonl", lines: 20_000)
-        let viewer = FileViewerViewController()
-        viewer.loadViewIfNeeded()
-        viewer.load(path: url.path)
-        try await wait("part") { viewer.isPartial && viewer.isShowingSyntaxView }
-        XCTAssertEqual(viewer.partialBannerText, "Last 1 MB of 2 MB · read-only")
-        viewer.loadMore()
-        try await wait("whole file") { !viewer.isPartial }
-    }
-
     private func show(_ view: NSView) -> NSWindow {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -150,10 +139,13 @@ final class PartialFilePreviewTests: XCTestCase {
     }
 
     func testCompletedCodeFileStaysText() async throws {
-        let viewer = FileViewerViewController()
-        viewer.loadViewIfNeeded()
-        viewer.load(path: try write("data.json", lines: 12_000).path)
+        let viewer = FileEditorView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        viewer.load(path: try write("data.json", lines: 60_000).path)
         try await wait("part") { viewer.isPartial && viewer.isShowingSyntaxView }
+        for size in ["2 MB", "4 MB"] {
+            viewer.loadMore()
+            try await wait(size) { viewer.partialBannerText.contains(size) }
+        }
         viewer.loadMore()
         try await wait("whole file") { !viewer.isPartial }
         XCTAssertTrue(viewer.isShowingSyntaxView)
@@ -161,14 +153,14 @@ final class PartialFilePreviewTests: XCTestCase {
 
     /// A log that keeps growing must not take the keyboard from the terminal.
     func testReloadAfterAChangeOnDiskDoesNotTakeFocus() async throws {
-        let url = try write("live.log", lines: 12_000)
-        let viewer = FileViewerViewController()
+        let url = try write("live.log", lines: 60_000)
         let window = show(NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 400)))
-        viewer.view.frame = window.contentView!.bounds
+        let viewer = FileEditorView(frame: window.contentView!.bounds)
         let terminal = NSTextView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
-        window.contentView?.addSubview(viewer.view)
+        window.contentView?.addSubview(viewer)
         window.contentView?.addSubview(terminal)
         viewer.load(path: url.path)
+        viewer.focusActiveView()
         try await wait("part") { viewer.isPartial && viewer.isShowingSyntaxView }
         XCTAssertFalse(window.firstResponder === window, "opening the file focuses it")
 

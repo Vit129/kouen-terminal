@@ -22,7 +22,7 @@ final class FileEditorView: NSView {
     var partialBannerText: String { banner.text }
     private let modeToggleButton = KouenDesign.softIconButton(symbol: "pencil", tooltip: "Edit Markdown (⌘E)", size: 26)
     private let commentButton = KouenDesign.softIconButton(symbol: "text.bubble", tooltip: "Add Comment on Document (⌥⌘M)", size: 26)
-    /// Set by the session-first Files section: a changed file opens with its old lines too.
+    /// Set by the Files section: a changed file opens with its old lines too.
     private(set) var changes: FileChangesOverlay?
     private let changesButton = KouenDesign.softIconButton(symbol: "plus.forwardslash.minus", tooltip: "Show Changes", size: 26)
     private let messageLabel = NSTextField(labelWithString: "")
@@ -935,8 +935,17 @@ final class FileEditorView: NSView {
         refreshReviewDrawer()
     }
 
+    private static func previewTypeName(forPath path: String) -> String {
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        let ext = url.pathExtension.lowercased()
+        if ["mermaid", "mmd"].contains(ext) { return "Mermaid" }
+        if DelimitedTextParser.isDelimited(fileExtension: ext) { return "Table" }
+        if let lang = MarkdownPreviewView.language(forFile: url) { return lang.capitalized }
+        return "Markdown"
+    }
+
     private func updateModeButtonUI() {
-        let typeName = FileViewerViewController.previewTypeName(forPath: filePath)
+        let typeName = Self.previewTypeName(forPath: filePath)
         if isMarkdownEditMode, changes?.isShown != true {
             modeToggleButton.setSymbol("eye", accessibilityDescription: "Preview \(typeName) (⌘E)", pointSize: 12, weight: .medium)
             modeToggleButton.toolTip = "Preview \(typeName) (⌘E)"

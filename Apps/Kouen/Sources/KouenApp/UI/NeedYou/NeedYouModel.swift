@@ -93,7 +93,7 @@ final class NeedYouModel {
                 }
             },
             checkDirty: { cwd in
-                guard SidebarSessionRowMenu.sessionFirstAtLaunch, !cwd.isEmpty, !Task.isCancelled else {
+                guard !cwd.isEmpty, !Task.isCancelled else {
                     return false
                 }
                 let job = Task.detached(priority: .utility) {

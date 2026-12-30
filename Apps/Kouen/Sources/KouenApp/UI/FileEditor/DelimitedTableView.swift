@@ -1,8 +1,8 @@
 import AppKit
 import KouenCore
 
-/// Read-only table for CSV/TSV files, shared by `FileEditorView` and `FileViewerViewController`.
-/// Text mode (⌘E in either host) stays the place to search and edit.
+/// Read-only table for CSV/TSV files in `FileEditorView`.
+/// Text mode (⌘E) stays the place to search and edit.
 @MainActor
 final class DelimitedTableView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     /// shortcut: every NSTableColumn costs layout time, so only the first 200 are shown;

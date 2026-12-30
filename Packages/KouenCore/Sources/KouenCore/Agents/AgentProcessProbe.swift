@@ -39,14 +39,30 @@ enum AgentProcessProbe {
 
     static func startTime(pid: Int32) -> Date? {
         #if canImport(Darwin)
-        var info = proc_bsdinfo()
-        let size = MemoryLayout<proc_bsdinfo>.stride
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(size)) == size else { return nil }
-        return Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec) + TimeInterval(info.pbi_start_tvusec) / 1_000_000)
+        return info(pid: pid).map {
+            Date(timeIntervalSince1970: TimeInterval($0.pbi_start_tvsec) + TimeInterval($0.pbi_start_tvusec) / 1_000_000)
+        }
         #else
         return nil
         #endif
     }
+
+    static func parentPID(of pid: Int32) -> Int32? {
+        #if canImport(Darwin)
+        return info(pid: pid).map { Int32(bitPattern: $0.pbi_ppid) }
+        #else
+        return nil
+        #endif
+    }
+
+    #if canImport(Darwin)
+    private static func info(pid: Int32) -> proc_bsdinfo? {
+        var info = proc_bsdinfo()
+        let size = MemoryLayout<proc_bsdinfo>.stride
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(size)) == size else { return nil }
+        return info
+    }
+    #endif
 }
 
 extension CodexSessionLocator {

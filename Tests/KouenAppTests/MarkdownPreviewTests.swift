@@ -49,24 +49,6 @@ final class MarkdownPreviewTests: XCTestCase {
         view.update(markdown: "# Updated Title")
     }
 
-    func testSidebarFileViewerUsesMarkdownPreviewForMarkdown() {
-        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tempDir) }
-
-        let mdFile = tempDir.appendingPathComponent("test.md")
-        try? "# Hello Sidebar".write(to: mdFile, atomically: true, encoding: .utf8)
-
-        let vc = FileViewerViewController()
-        _ = vc.view
-        vc.load(path: mdFile.path)
-
-        // Toggle to edit mode
-        vc.toggleMarkdownMode()
-        // Toggle back
-        vc.toggleMarkdownMode()
-    }
-
     func testCodeExtensionsRecognition() {
         XCTAssertTrue(MarkdownPreviewView.isSupportedCodeExtension("swift"))
         XCTAssertTrue(MarkdownPreviewView.isSupportedCodeExtension("py"))

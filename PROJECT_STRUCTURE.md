@@ -18,7 +18,7 @@ kouen-terminal/
       Services/                        App-level coordinators (DaemonClient, SSHTunnelManager, etc.)
       Settings/                        Settings window views and controllers
       UI/                              Chrome, Sidebar, Terminal, Diff, Review, FileTree, FileEditor,
-                                       Agents, Automations, CommandPalette, History, NeedYou, Notifications,
+                                       Agents, Automations, CommandPalette, History, NeedYou, Notifications, PhoneJobs,
                                        SidePanel, Shared
   Packages/
     CKouenSys/                         C shim for variadic ioctl and POSIX PTY helpers
@@ -94,7 +94,7 @@ kouen-terminal/
 | `KouenOnboarding` | `Packages/KouenOnboarding/` | First-run onboarding flow | macOS |
 | `KouenTerminalRenderer` | `Packages/KouenTerminalRenderer/` | CoreText & Metal glyph atlas, GPU frame builder, wide-gamut sRGB/Display P3 | macOS |
 | `KouenTerminalKit` | `Packages/KouenTerminalKit/` | AppKit terminal host view (`TerminalHostView`, gesture/input handling, pane overlay placement) | macOS |
-| `KouenApp` | `Apps/Kouen/Sources/KouenApp/` | Native macOS application: windows, sidebar, Fleet/Jobs/History views, diff and file editor | macOS |
+| `KouenApp` | `Apps/Kouen/Sources/KouenApp/` | Native macOS application: windows, sidebar, side panel, search window, Automations, diff and file editor | macOS |
 
 ## Structure deviations
 
