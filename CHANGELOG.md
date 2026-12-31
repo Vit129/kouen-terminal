@@ -5,6 +5,18 @@ All notable changes to Kouen are documented here. The format is based on
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each released version
 has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 [GitHub Releases](https://github.com/Vit129/kouen-terminal/releases).
+## [4.32.1] - 2026-12-31
+
+### Added
+- Reopen up to ten closed sessions, one per press ([`45b3846`](https://github.com/Vit129/kouen-terminal/commit/45b3846d4e35c7e5ce6a095dca3ad5385f89b3e2))
+- Resume the running agent when a closed session is reopened ([`326827a`](https://github.com/Vit129/kouen-terminal/commit/326827a7fc232b4edb2113c2edd80d5813611f76))
+
+### Fixed
+- Move Reopen Closed Tab to Cmd+Ctrl+T ([`785e84d`](https://github.com/Vit129/kouen-terminal/commit/785e84d334cb6598af5df11438904c1d97bf0b34))
+- Attach to a background Claude session by its short id ([`d773b1e`](https://github.com/Vit129/kouen-terminal/commit/d773b1e14b5068d2eff85dee0912a25238855b69))
+- Stop the launch crash when an image, PDF or Office file is restored ([`8ad455f`](https://github.com/Vit129/kouen-terminal/commit/8ad455fade199a7f5f2a599e6d7a53d1c30d2dda))
+
+
 ## [4.32.0] - 2026-12-30
 
 ### Added
