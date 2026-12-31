@@ -16,7 +16,6 @@ has a matching `vX.Y.Z` tag and a signed, notarized DMG on
 - Attach to a background Claude session by its short id ([`d773b1e`](https://github.com/Vit129/kouen-terminal/commit/d773b1e14b5068d2eff85dee0912a25238855b69))
 - Stop the launch crash when an image, PDF or Office file is restored ([`8ad455f`](https://github.com/Vit129/kouen-terminal/commit/8ad455fade199a7f5f2a599e6d7a53d1c30d2dda))
 
-
 ## [4.32.0] - 2026-12-30
 
 ### Added
