@@ -1073,10 +1073,11 @@ final class FileEditorView: NSView {
         markdownPreviewView.releaseWebView()
     }
 
-    /// QLPreviewView keeps a QuickLook XPC session alive until `close()` is called.
+    /// QLPreviewView keeps a QuickLook XPC session alive until `close()` is called, but `close()`
+    /// aborts the app when the view is not in a window; there, dropping the item releases it.
     private func closeQuickLook() {
         for case let preview as QLPreviewView in quickLookContainer.subviews {
-            preview.close()
+            if preview.window != nil { preview.close() } else { preview.previewItem = nil }
             preview.removeFromSuperview()
         }
     }

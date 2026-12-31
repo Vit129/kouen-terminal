@@ -145,6 +145,29 @@ final class SectionListTests: XCTestCase {
         XCTAssertFalse(section.showsEditor, "a file of another session must not stay on screen")
     }
 
+    /// At launch the window does not exist yet when the tree arrives, and closing a Quick Look view
+    /// outside a window aborts the app on every launch.
+    func testTreeArrivingAfterARestoredQuickLookFileDoesNotAbort() throws {
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 1200, height: 800))
+        let (terminal, divider) = (NSView(), NSView())
+        container.addSubview(terminal)
+        container.addSubview(divider)
+        let files = FilePreviewCoordinator(
+            containerView: container, terminalHost: terminal, tabBarDivider: divider
+        )
+        files.setupInitialLeadingConstraint()
+        files.switchToTab(tabID: "t")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
+        try Data("%PDF-1.4".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        files.openFileTab(path: url.path)
+        XCTAssertNil(container.window)
+
+        files.fileTreeView = NSView()
+        XCTAssertTrue(files.filesContentViewForTesting is FilesSectionView)
+        XCTAssertEqual(files.currentFilePath, url.path)
+    }
+
     func testPanelAlwaysShowsAllTabsAndAsksToOpenAClosedOne() {
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 1200, height: 800))
         let (terminal, divider) = (NSView(), NSView())
