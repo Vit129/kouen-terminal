@@ -10,7 +10,8 @@ Native macOS-first, monochrome/near-black chrome, "Liquid Glass" vibrancy. Delib
 ## Colors
 Source: `KouenChrome` / `KouenChromePalette` (`Apps/Kouen/Sources/KouenApp/UI/Chrome/KouenChrome.swift`)
 - Tokens: `textPrimary`, `textSecondary`, `surfaceElevated`, `border`, `borderStrong`, `paneDivider`, `sidebarBackground`, `terminalBackground`, `accent`, `accentSoft`, `danger`, `waiting`, `idleStatus`, `isDark`
-- The palette is derived from the active theme's background/foreground (`KouenChromePalette.from`). `accent` is the theme cursor color, or the foreground blended 30% toward a soft blue when no cursor color is set — never `NSColor.controlAccentColor`. `waiting`, `danger` and the success color are fixed soft sRGB values.
+- The palette is derived from the active theme's background/foreground (`KouenChromePalette.from`). `accent` is the theme cursor color, or the foreground blended 30% toward a soft blue when no cursor color is set — never `NSColor.controlAccentColor`. `waiting`, `danger` and the success color start from fixed soft sRGB values.
+- Contrast: `textSecondary`, `textTertiary` and the status colors stay at 4.5:1 or more on the chrome and on a selected row, in every theme whose own foreground allows it. `build` raises the alpha or shifts the status color only when needed (`RGBColor.ensuringContrast`); `ChromeContrastTests` checks all bundled themes.
 - Status/agent color-coding: `StatusDotView.Style` = idle / waiting / running / done / error / accent / `agent(hex:)` / `agentWorking(hex:)`; board columns are colored via `extension BoardColumnKind` in `KouenDesign.swift` (enum lives in `KouenCommands`)
 
 ## Typography

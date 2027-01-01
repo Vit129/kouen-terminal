@@ -119,8 +119,8 @@ final class CellColorResolverTests: XCTestCase {
     func testContrastRatioBlackOnWhiteIsMax() {
         let white = KouenTheme.RGBColor(red: 255, green: 255, blue: 255)
         let black = KouenTheme.RGBColor(red: 0, green: 0, blue: 0)
-        XCTAssertEqual(CellColorResolver.contrastRatio(black, white), 21, accuracy: 0.01)
-        XCTAssertEqual(CellColorResolver.contrastRatio(white, white), 1, accuracy: 0.01)
+        XCTAssertEqual(RGBColor.contrastRatio(black, white), 21, accuracy: 0.01)
+        XCTAssertEqual(RGBColor.contrastRatio(white, white), 1, accuracy: 0.01)
     }
 
     func testMinimumContrastOfOneIsByteIdentical() {
@@ -143,7 +143,7 @@ final class CellColorResolverTests: XCTestCase {
         let cell = TerminalGridCell(codepoint: 0x41,
                                     foreground: .rgb(r: 60, g: 60, b: 60), background: .rgb(r: 10, g: 10, b: 10))
         let r = resolver.resolve(cell)
-        XCTAssertGreaterThanOrEqual(CellColorResolver.contrastRatio(r.foreground, r.background), 7 - 0.05)
+        XCTAssertGreaterThanOrEqual(RGBColor.contrastRatio(r.foreground, r.background), 7 - 0.05)
         // The background is untouched; only the foreground is lifted (toward white on a dark bg).
         XCTAssertEqual(r.background, RGBColor(red: 10, green: 10, blue: 10))
         XCTAssertGreaterThan(Int(r.foreground.red), 60)
@@ -183,7 +183,7 @@ final class CellColorResolverTests: XCTestCase {
         // The actual ghost-text pattern this floor targets: no explicit color at all.
         let ghostText = TerminalGridCell(codepoint: 0x20, foreground: .none, background: .rgb(r: 5, g: 5, b: 5), faint: true)
         XCTAssertGreaterThanOrEqual(
-            CellColorResolver.contrastRatio(resolver.resolve(ghostText).foreground, resolver.resolve(ghostText).background),
+            RGBColor.contrastRatio(resolver.resolve(ghostText).foreground, resolver.resolve(ghostText).background),
             4.5 - 0.05,
             "default-colored faint text (real ghost/autosuggestion text) still gets the legibility floor"
         )

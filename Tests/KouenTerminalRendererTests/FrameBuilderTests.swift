@@ -372,7 +372,7 @@ final class FrameBuilderTests: XCTestCase {
             blue: UInt8(min(255, max(0, (fg.blue * 255).rounded())))
         )
         XCTAssertGreaterThanOrEqual(
-            CellColorResolver.contrastRatio(fgRGB, selBg), 4.4,
+            RGBColor.contrastRatio(fgRGB, selBg), 4.4,
             "selected-cell fg must meet the contrast floor against the selection background"
         )
     }

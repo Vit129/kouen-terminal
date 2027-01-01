@@ -87,6 +87,53 @@ public struct RGBColor: Equatable, Sendable, Hashable {
     }
 }
 
+// MARK: - WCAG contrast
+
+public extension RGBColor {
+    /// WCAG relative luminance (0…1).
+    var relativeLuminance: Double {
+        func channel(_ v: UInt8) -> Double {
+            let s = Double(v) / 255
+            return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
+    }
+
+    /// WCAG contrast ratio between two colors (1…21). Symmetric.
+    static func contrastRatio(_ a: RGBColor, _ b: RGBColor) -> Double {
+        let la = a.relativeLuminance, lb = b.relativeLuminance
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    /// Lift this color toward black or white (whichever raises contrast vs `background`) by the
+    /// minimal amount needed to meet `ratio`. Returns self when it already passes, or the
+    /// extreme as a best effort when even that can't reach the ratio (a mid-tone background).
+    func ensuringContrast(against background: RGBColor, ratio: Double) -> RGBColor {
+        guard Self.contrastRatio(self, background) < ratio else { return self }
+        let target: RGBColor = background.relativeLuminance < 0.5
+            ? RGBColor(red: 255, green: 255, blue: 255)
+            : RGBColor(red: 0, green: 0, blue: 0)
+        guard Self.contrastRatio(target, background) >= ratio else { return target }
+        var lo = 0.0, hi = 1.0
+        for _ in 0 ..< 12 { // binary search the minimal blend toward the target
+            let mid = (lo + hi) / 2
+            if Self.contrastRatio(blended(toward: target, fraction: mid), background) >= ratio { hi = mid }
+            else { lo = mid }
+        }
+        return blended(toward: target, fraction: hi)
+    }
+
+    /// The opacity (at least `minimum`) at which this color, drawn over `background`, meets
+    /// `ratio`. Returns 1 when even the opaque color can't.
+    func opacity(over background: RGBColor, ratio: Double, minimum: Double) -> Double {
+        for percent in Int((minimum * 100).rounded()) ..< 100 {
+            let alpha = Double(percent) / 100
+            if Self.contrastRatio(background.blended(toward: self, fraction: alpha), background) >= ratio { return alpha }
+        }
+        return 1
+    }
+}
+
 extension RGBColor: Codable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()

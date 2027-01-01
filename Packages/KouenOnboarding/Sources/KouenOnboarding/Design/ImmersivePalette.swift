@@ -32,7 +32,7 @@ enum ImmersivePalette {
 
     static let textPrimary = foreground
     static let textSecondary = foreground.withAlphaComponent(0.66)
-    static let textTertiary = foreground.withAlphaComponent(0.40)
+    static let textTertiary = foreground.withAlphaComponent(0.50)
 
     static let rowSelectedFill = foreground.withAlphaComponent(0.08)
     static let rowHoverFill = foreground.withAlphaComponent(0.05)
@@ -96,7 +96,7 @@ enum ImmersivePalette {
         static let borderStrong = Color.white.opacity(0.14)
         static let textPrimary = Color.white
         static let textSecondary = Color.white.opacity(0.66)
-        static let textTertiary = Color.white.opacity(0.40)
+        static let textTertiary = Color.white.opacity(0.50)
         static let success = Color(.sRGB, red: 0.59, green: 0.83, blue: 0.55, opacity: 1)
         static let warning = Color(.sRGB, red: 0.96, green: 0.78, blue: 0.32, opacity: 1)
         static let danger  = Color(.sRGB, red: 0.93, green: 0.49, blue: 0.55, opacity: 1)

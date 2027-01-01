@@ -1,5 +1,6 @@
 import AppKit
 import KouenTerminalKit
+import KouenTheme
 
 @MainActor
 struct KouenChromePalette {
@@ -87,8 +88,19 @@ struct KouenChromePalette {
         // When the window is transparent, chrome text at reduced alpha becomes invisible
         // against bright wallpapers. Boost alpha proportional to transparency.
         let alphaBoost = 1 - min(1, max(0, opacity))  // 0 when opaque, up to 1 when fully transparent
-        let secondaryAlpha = min(1.0, 0.66 + alphaBoost * 0.34)
-        let tertiaryAlpha = min(1.0, 0.40 + alphaBoost * 0.60)
+        // Small chrome text must stay readable in every theme, on the plain chrome and on a
+        // selected row: alphas rise, and status colors shift, only when needed.
+        let selectedRow = blend(background, toward: foreground, fraction: isDark ? 0.08 : 0.10)
+        let surfaces = [rgb(background), rgb(selectedRow)]
+        let text = rgb(foreground)
+        func textAlpha(ratio: Double, minimum: Double) -> Double {
+            surfaces.reduce(minimum) { max($0, text.opacity(over: $1, ratio: ratio, minimum: minimum)) }
+        }
+        func readable(_ status: NSColor) -> NSColor {
+            color(from: surfaces.reduce(rgb(status)) { $0.ensuringContrast(against: $1, ratio: 4.5) }.hexString)
+        }
+        let secondaryAlpha = min(1.0, textAlpha(ratio: 6, minimum: 0.66) + alphaBoost * 0.34)
+        let tertiaryAlpha = min(1.0, textAlpha(ratio: 4.5, minimum: 0.40) + alphaBoost * 0.60)
 
         return KouenChromePalette(
             isDark: isDark,
@@ -107,9 +119,9 @@ struct KouenChromePalette {
             rowSelectedFill: foreground.withAlphaComponent(isDark ? 0.08 : 0.10),
             rowHoverFill: foreground.withAlphaComponent(isDark ? 0.045 : 0.065),
             iconHoverFill: foreground.withAlphaComponent(isDark ? 0.08 : 0.10),
-            waiting: waiting,
-            danger: danger,
-            success: success,
+            waiting: readable(waiting),
+            danger: readable(danger),
+            success: readable(success),
             idleStatus: idle
         )
     }
@@ -124,6 +136,12 @@ struct KouenChromePalette {
         let g = CGFloat((value >> 8) & 0xff) / 255
         let b = CGFloat(value & 0xff) / 255
         return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+    }
+
+    private static func rgb(_ color: NSColor) -> KouenTheme.RGBColor {
+        guard let c = color.usingColorSpace(.sRGB) else { return KouenTheme.RGBColor(red: 255, green: 255, blue: 255) }
+        func byte(_ v: CGFloat) -> UInt8 { UInt8((min(max(v, 0), 1) * 255).rounded()) }
+        return KouenTheme.RGBColor(red: byte(c.redComponent), green: byte(c.greenComponent), blue: byte(c.blueComponent))
     }
 
     private static func blend(_ base: NSColor, toward: NSColor, fraction: CGFloat) -> NSColor {
