@@ -375,7 +375,7 @@ public struct FrameBuilder {
     /// when minimum contrast is off (ratio 1) — byte-identical to the pre-contrast path.
     private func contrasted(_ fg: RGBColor, against bg: RGBColor) -> RGBColor {
         guard resolver.minimumContrast > 1 else { return fg }
-        return CellColorResolver.ensureContrast(foreground: fg, background: bg, ratio: resolver.minimumContrast)
+        return fg.ensuringContrast(against: bg, ratio: resolver.minimumContrast)
     }
 
     /// Build a frame with an optional linear selection. The original entry point — kept so

@@ -113,7 +113,7 @@ public struct CellColorResolver: Sendable {
         }
 
         if effectiveMinContrast > 1, !cell.invisible {
-            fg = Self.ensureContrast(foreground: fg, background: bg, ratio: effectiveMinContrast)
+            fg = fg.ensuringContrast(against: bg, ratio: effectiveMinContrast)
         }
 
         // 4: inverse swaps.
@@ -140,39 +140,6 @@ public struct CellColorResolver: Sendable {
         case 0x1FB00...0x1FBFF: return true  // Symbols for Legacy Computing
         default: return false
         }
-    }
-
-    /// WCAG relative luminance of an sRGB color (0…1).
-    static func relativeLuminance(_ c: RGBColor) -> Double {
-        func channel(_ v: UInt8) -> Double {
-            let s = Double(v) / 255
-            return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * channel(c.red) + 0.7152 * channel(c.green) + 0.0722 * channel(c.blue)
-    }
-
-    /// WCAG contrast ratio between two colors (1…21). Symmetric.
-    static func contrastRatio(_ a: RGBColor, _ b: RGBColor) -> Double {
-        let la = relativeLuminance(a), lb = relativeLuminance(b)
-        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-    }
-
-    /// Lift `foreground` toward black or white (whichever raises contrast vs `background`) by the
-    /// minimal amount needed to meet `ratio`. Returns the original when it already passes, or the
-    /// extreme as a best effort when even that can't reach the ratio (a mid-tone background).
-    static func ensureContrast(foreground fg: RGBColor, background bg: RGBColor, ratio: Double) -> RGBColor {
-        guard contrastRatio(fg, bg) < ratio else { return fg }
-        let target: RGBColor = relativeLuminance(bg) < 0.5
-            ? RGBColor(red: 255, green: 255, blue: 255)
-            : RGBColor(red: 0, green: 0, blue: 0)
-        guard contrastRatio(target, bg) >= ratio else { return target }
-        var lo = 0.0, hi = 1.0
-        for _ in 0 ..< 12 { // binary search the minimal blend toward the target
-            let mid = (lo + hi) / 2
-            if contrastRatio(fg.blended(toward: target, fraction: mid), bg) >= ratio { hi = mid }
-            else { lo = mid }
-        }
-        return fg.blended(toward: target, fraction: hi)
     }
 
     /// Resolve a single logical color to RGB (palette / truecolor / default). Public so
