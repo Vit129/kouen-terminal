@@ -204,8 +204,8 @@ public enum BannerShortcutRegistry {
         modifiers: [.command, .option], keyChar: "f",
         showInBanner: false)
 
-    public static let tabOverview = Keybinding(
-        id: "tabOverview", title: "Tab Overview",
+    public static let toggleSidePanel = Keybinding(
+        id: "toggleSidePanel", title: "Show or Hide Side Panel",
         modifiers: [.command, .shift], keyChar: "\\",
         showInBanner: false)
 

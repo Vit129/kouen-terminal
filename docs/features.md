@@ -8,7 +8,7 @@ This fork started from upstream (currently v1.12.1) and has since diverged subst
 
 - **AI browser control via MCP** — `kouen-mcp` exposes tools like `kouenBrowserOpen` and `kouenBrowserSnapshot` (full list under [AI Browser Control](mcp-tools.md)) so agents can drive the embedded browser pane directly. Upstream has no browser pane and no MCP server.
 - **A built-in code editor with LSP** across 21 languages, with vi ex commands `gd` / `K` / `:errors` working against the live session (see [Editor & LSP](#editor--lsp)). Upstream's sidebar is session/tab lists only — no file editor, no LSP.
-- **A denser navigation layer** — one search for everything (`⌘P`), Composer (`⌘⇧E`), tab overview (`⌘⇧\`), and hint mode (`⌘⇧U`) — none of these shortcuts exist upstream.
+- **A denser navigation layer** — one search for everything (`⌘P`), Composer (`⌘⇧E`), and hint mode (`⌘⇧U`) — none of these shortcuts exist upstream.
 - **JavaScriptCore-based scripting** (see [Stack](#stack)) — upstream has no scripting layer at all.
 
 None of this is a knock on the original — it's a different, more actively-maintained branch, kept for personal use rather than as a distributed product.

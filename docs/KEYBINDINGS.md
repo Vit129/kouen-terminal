@@ -93,9 +93,9 @@ These are fixed `NSMenuItem` bindings defined in `MainMenuBuilder` — not prefi
 | Review Changes | `⌘L` |
 | Review Last Checkpoint (`y` accept · `r` revert to checkpoint · `esc` dismiss) | Menu only |
 | Toggle sidebar | `⌘\` |
+| Show or hide the side panel | `⌘⇧\` |
 | Bring a full-size side panel section back and split | `⌘D` / `⌘⇧D` |
 | Open Lazygit on right / bottom | `⌘G` / `⌘⇧G` |
-| Tab overview | `⌘⇧\` |
 | Composer | `⌘⇧E` |
 | Fork tab | `⌘⇧K` |
 | Floating terminal | `⌘⌥F` |

@@ -41,7 +41,7 @@ struct SessionTitleBarActions: View {
             }
             .disabled(tabID == nil)
             // History and Automations also open without a session, so this one always works.
-            button("sidebar.right", "Show or Hide Side Panel", id: "btn_sidePanel_titleBar") {
+            button("sidebar.right", "Show or Hide Side Panel (⌘⇧\\)", id: "btn_sidePanel_titleBar") {
                 (anchor.view?.window?.contentViewController as? MainSplitViewController)?.contentVC.toggleSidePanel()
             }
         }
