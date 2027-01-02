@@ -203,6 +203,8 @@ enum MainMenuBuilder {
         view.submenu?.addItem(scrollbackSearchItem)
         let sidebarItem = menuItem("Toggle Sidebar", action: #selector(MenuTarget.toggleSidebar), binding: BannerShortcutRegistry.toggleSidebar)
         view.submenu?.addItem(sidebarItem)
+        let sidePanelItem = menuItem("Show or Hide Side Panel", action: #selector(MenuTarget.toggleSidePanel), binding: BannerShortcutRegistry.toggleSidePanel)
+        view.submenu?.addItem(sidePanelItem)
         let historyItem = NSMenuItem(title: "Show Session History", action: #selector(MenuTarget.showSessionHistory), keyEquivalent: "")
         historyItem.target = MenuTarget.shared
         view.submenu?.addItem(historyItem)
@@ -220,8 +222,6 @@ enum MainMenuBuilder {
         view.submenu?.addItem(viModeItem)
         let floatingPaneItem = menuItem("Floating Terminal", action: #selector(MenuTarget.openFloatingPane), binding: BannerShortcutRegistry.floatingPane)
         view.submenu?.addItem(floatingPaneItem)
-        let tabOverviewItem = menuItem("Tab Overview", action: #selector(MenuTarget.tabOverview), binding: BannerShortcutRegistry.tabOverview)
-        view.submenu?.addItem(tabOverviewItem)
         let forkTabItem = menuItem("Fork Tab", action: #selector(MenuTarget.forkTab), binding: BannerShortcutRegistry.forkTab)
         view.submenu?.addItem(forkTabItem)
         let automationsItem = NSMenuItem(title: "Automations Fleet Monitor…", action: #selector(MenuTarget.openAutomations), keyEquivalent: "")
@@ -758,6 +758,12 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
         }
     }
 
+    @objc func toggleSidePanel() {
+        let windows = [NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 } + NSApp.windows
+        let split = windows.lazy.compactMap { $0.contentViewController as? MainSplitViewController }.first
+        split?.contentVC.toggleSidePanel()
+    }
+
     @objc func addToQueue() {
         guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
         SessionCoordinator.shared.enqueueCommand(text)
@@ -777,7 +783,6 @@ final class MenuTarget: NSObject, NSMenuItemValidation, NSMenuDelegate {
     @objc func importLayout() { LayoutFileStore.importLayout() }
     @objc func toggleViMode() { SessionCoordinator.shared.toggleViMode() }
     @objc func openFloatingPane() { FloatingPaneController.shared.toggle() }
-    @objc func tabOverview() { TabOverviewController.shared.toggle() }
     @objc func forkTab() { SessionCoordinator.shared.forkTab() }
 
     @objc func toggleSidebar() {
